@@ -213,7 +213,8 @@ class Watcher:
         self.tmp = os.environ.get("TMP_DIR") or tempfile.gettempdir()
         Path(self.tmp).mkdir(parents=True, exist_ok=True)
         self.db = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
-        self.db.execute(STATE_SQL)
+        if self.db.execute("SELECT 1 FROM pg_class WHERE relname = 'autopilot_state'").fetchone() is None:
+            self.db.execute(STATE_SQL)  # least-privilege roles may not CREATE; initdb/04 makes the table
 
     def brand_of(self, f: dict) -> str | None:
         for parent in f.get("parents") or []:

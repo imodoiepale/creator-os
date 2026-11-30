@@ -285,7 +285,8 @@ def transcribe_job(job_id: str, source_id: str, src_key: str) -> dict:
 class Orchestrator:
     def __init__(self) -> None:
         self.db = connect()
-        self.db.execute(STATE_SQL)
+        if self.db.execute("SELECT 1 FROM pg_class WHERE relname = 'autopilot_state'").fetchone() is None:
+            self.db.execute(STATE_SQL)  # least-privilege roles may not CREATE; initdb/04 makes the table
         self.store = Storage()
         self.gpu = MockRunPod(self.store) if os.environ.get("MOCK_RUNPOD") == "1" else RunPod()
         self.pool = ThreadPoolExecutor(max_workers=MAX_CLAUDE, thread_name_prefix="claude")
