@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_IDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
 import { useNav } from './nav';
 import { useEffect, useState } from 'react';
 import type { Storyline } from '@/lib/storylines';
@@ -24,7 +25,7 @@ function stepOf(u: Upload): number {
 export function StudioHome() {
   const nav = useNav();
   const { notify, brand: current } = useReview();
-  const [brand, setBrand] = useState<Brand>(current === 'depthme' ? 'depthme' : 'dan');
+  const [brand, setBrand] = useState<Brand>(isBrand(current) ? current : DEFAULT_BRAND);
   const [uploads, setUploads] = useState<Upload[] | null>(null);
   const [data, setData] = useState<{ storylines: Storyline[]; drafts: StudioPiece[]; ai: boolean } | null>(null);
   const [storyline, setStoryline] = useState('teaching');
@@ -39,7 +40,7 @@ export function StudioHome() {
     const t = setInterval(load, 20_000);
     return () => clearInterval(t);
   }, [notify, current]);
-  useEffect(() => { setBrand(current === 'depthme' ? 'depthme' : 'dan'); }, [current]);
+  useEffect(() => { setBrand(isBrand(current) ? current : DEFAULT_BRAND); }, [current]);
 
   const create = async (ai: boolean) => {
     setBusy(ai ? 'ai' : 'blank');
@@ -54,8 +55,8 @@ export function StudioHome() {
   };
   const sl = data?.storylines.find((s) => s.id === storyline);
   const lines = (data?.storylines || [])
-    .filter((s) => !(s.brand === 'depthme' && brand === 'dan'))
-    .sort((a, b) => Number(b.brand === brand || (brand === 'depthme' && b.brand === 'both')) - Number(a.brand === brand || (brand === 'depthme' && a.brand === 'both')));
+    .filter((s) => !s.brand || s.brand === 'both' || s.brand === brand || s.brand === DEFAULT_BRAND)
+    .sort((a, b) => Number(b.brand === brand || (brand !== DEFAULT_BRAND && b.brand === 'both')) - Number(a.brand === brand || (brand !== DEFAULT_BRAND && a.brand === 'both')));
 
   return (
     <div className="page studio">
@@ -98,8 +99,8 @@ export function StudioHome() {
         <h2 className="card-h"><IconCarousel size={22} /> New carousel</h2>
         <label className="lbl">For</label>
         <div className="brand-pick">
-          {(['dan', 'depthme'] as Brand[]).map((b) => (
-            <button key={b} className={`brand-opt ${brand === b ? 'on' : ''}`} onClick={() => { setBrand(b); if (b === 'depthme') setStoryline('depthme-benefit'); }}>
+          {BRAND_IDS.map((b) => (
+            <button key={b} className={`brand-opt ${brand === b ? 'on' : ''}`} onClick={() => { setBrand(b); const own = data?.storylines.find((s) => s.brand === b); if (own) setStoryline(own.id); }}>
               <BrandAvatar brand={b} size={30} />
               <span><b>{BRANDS[b].name}</b><i>{BRANDS[b].handle}</i></span>
             </button>
@@ -110,7 +111,7 @@ export function StudioHome() {
           {lines.map((s) => (
             <button key={s.id} className={`sl ${storyline === s.id ? 'on' : ''}`} onClick={() => setStoryline(s.id)}>
               <b>{s.name}</b>
-              {s.brand === 'depthme' ? <em className="sl-tag">DepthMe</em> : null}
+              {s.brand && s.brand !== 'both' && s.brand !== DEFAULT_BRAND ? <em className="sl-tag">{BRANDS[s.brand]?.name || s.brand}</em> : null}
               <span>{s.pitch}</span>
               <i>{s.slides.length} slides</i>
             </button>

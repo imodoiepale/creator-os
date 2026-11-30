@@ -1,4 +1,5 @@
 'use client';
+import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import { useCallback, useEffect, useState } from 'react';
 import type { Piece } from '@/lib/types';
 import { api, fmtWhen } from './api';
@@ -92,7 +93,7 @@ function QueueCard({ p, onRetry }: { p: Piece; onRetry: () => Promise<void> }) {
             const st = ref?.state || (p.status === 'approved' ? 'waiting' : 'QUEUE');
             return (
               <span key={pl} className={`q-plat st-${st}`}>
-                <PlatformIcon p={ref?.platform || pl.split(':').pop()!} size={16} />{ref?.brand === 'depthme' || pl.startsWith('depthme:') ? <em className="dm-tag">DM</em> : null} {st === 'PUBLISHED' && ref?.releaseURL ? <a href={ref.releaseURL} target="_blank" rel="noreferrer">live ↗</a> : st.toLowerCase()}
+                <PlatformIcon p={ref?.platform || pl.split(':').pop()!} size={16} />{(() => { const b = ref?.brand || pl.split(':')[0]; return b !== DEFAULT_BRAND && BRANDS[b] ? <em className="dm-tag">{BRANDS[b].initial.toUpperCase()}</em> : null; })()} {st === 'PUBLISHED' && ref?.releaseURL ? <a href={ref.releaseURL} target="_blank" rel="noreferrer">live ↗</a> : st.toLowerCase()}
               </span>
             );
           })}

@@ -11,7 +11,9 @@
     "hash-password": "node scripts/hash-password.mjs",
     "local:db": "node scripts/dev-db.mjs",
     "local:seed": "node scripts/seed-local.mjs",
-    "local:postiz": "node scripts/mock-postiz.mjs"
+    "local:postiz": "node scripts/mock-postiz.mjs",
+    "prebuild": "node -e \"try{require('fs').copyFileSync('../brands.json','brands.json')}catch{}\"",
+    "check:brands": "node scripts/check-brands.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",

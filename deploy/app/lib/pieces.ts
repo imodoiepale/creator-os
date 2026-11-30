@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { q, tx } from './db';
 import { mediaUrl } from './storage';
 import { normTags, type ApproveBody, type Format, type Piece, type Stats, type UndoToken } from './types';
@@ -106,7 +107,7 @@ const snapOf = (r: Snap): UndoToken['snapshot'] => ({ title: r.title, caption: r
 export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
   const [fmt] = await q<{ format: string; brand: Brand }>(`SELECT format, brand FROM pieces WHERE id=$1`, [id]);
   // channels "<brand>:<platform>"; older clients send only platforms (= the piece's own brand)
-  const channels = [...new Set((b.channels?.length ? b.channels : (b.platforms || []).map((p) => `${fmt?.brand || 'dan'}:${p}`)))]
+  const channels = [...new Set((b.channels?.length ? b.channels : (b.platforms || []).map((p) => `${fmt?.brand || DEFAULT_BRAND}:${p}`)))]
     .filter((k) => { const c = parseChannelKey(k); return !!c && !(fmt?.format === '4x5' && c.platform === 'youtube'); });
   const platforms = [...new Set(channels.map((k) => parseChannelKey(k)!.platform))];
   if (!platforms.length) throw new ActionError('pick at least one platform', 400);

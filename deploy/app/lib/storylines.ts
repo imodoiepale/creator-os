@@ -6,7 +6,7 @@ import type { SlideLayout } from './types';
 
 export interface Storyline {
   id: string;
-  brand?: 'dan' | 'depthme' | 'both';
+  brand?: string; // a brand id, or 'both' = every brand
   name: string;
   pitch: string;          // one line shown in the studio
   slides: { layout: SlideLayout; job: string; maxWords: number }[];

@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
 import { BRANDS, type Brand } from './brands';
 import { notify } from './notify';
@@ -35,7 +36,7 @@ async function remoteDataUri(url: string): Promise<string | null> {
 
 export const sbCacheKey = (id: string | number) => `storyblocks/images/${String(id).replace(/[^0-9a-zA-Z_-]/g, '')}.jpg`;
 
-const HANDLE = (brand?: Brand) => (brand === 'depthme' ? BRANDS.depthme.handle : process.env.CAROUSEL_HANDLE || BRANDS.dan.handle);
+const HANDLE = (brand?: Brand) => (brand && brand !== DEFAULT_BRAND && BRANDS[brand] ? BRANDS[brand].handle : process.env.CAROUSEL_HANDLE || BRANDS[DEFAULT_BRAND].handle);
 
 export function pointNumbers(slides: Slide[]): Map<number, number> {
   const m = new Map<number, number>();

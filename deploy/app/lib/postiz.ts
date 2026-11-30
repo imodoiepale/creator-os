@@ -1,3 +1,4 @@
+import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import { openAsBlob } from 'node:fs';
 import path from 'node:path';
 import { BRAND_IDS, isBrand, type Brand } from './brands';
@@ -146,19 +147,20 @@ const PLATFORM_MATCH: Record<Platform, string[]> = {
   tiktok: ['tiktok'],
 };
 
-/** Which brand a Postiz channel belongs to: its Postiz client group ("DepthMe" -> depthme), else Dan. */
+/** Which brand a Postiz channel belongs to: its Postiz customer name matched to brands.json postizCustomer, else the default brand. */
 export function brandOf(i: Integration): Brand {
-  return /depth/i.test(i.customer?.name || '') ? 'depthme' : 'dan';
+  const c = (i.customer?.name || '').toLowerCase();
+  return BRAND_IDS.find((b) => BRANDS[b].postizCustomer.toLowerCase() === c) || DEFAULT_BRAND;
 }
 
 export type ChannelMap = Record<Brand, Partial<Record<Platform, Integration>>>;
 
 /** brand -> platform -> channel. Pins: POSTIZ_INTEGRATION_<BRAND>_<PLATFORM> (and the old POSTIZ_INTEGRATION_<PLATFORM> for Dan). */
 export function channelsByBrand(list: Integration[]): ChannelMap {
-  const out: ChannelMap = { dan: {}, depthme: {} };
+  const out: ChannelMap = Object.fromEntries(BRAND_IDS.map((b) => [b, {}]));
   for (const b of BRAND_IDS) {
     for (const p of PLATFORMS) {
-      const pin = process.env[`POSTIZ_INTEGRATION_${b.toUpperCase()}_${p.toUpperCase()}`] || (b === 'dan' ? process.env[`POSTIZ_INTEGRATION_${p.toUpperCase()}`] : undefined);
+      const pin = process.env[`POSTIZ_INTEGRATION_${b.toUpperCase()}_${p.toUpperCase()}`] || (b === DEFAULT_BRAND ? process.env[`POSTIZ_INTEGRATION_${p.toUpperCase()}`] : undefined);
       const found = pin
         ? list.find((i) => i.id === pin)
         : list.find((i) => !i.disabled && PLATFORM_MATCH[p].includes(i.identifier) && brandOf(i) === b);

@@ -42,9 +42,8 @@ async function rules(): Promise<string> {
 
 export interface DraftOpts { storyline: string; brief: string; slideCount?: number; brand?: Brand }
 
-const DEPTHME = `This carousel is for the DepthMe brand account (${BRANDS.depthme.handle}), not Dan's personal account. DepthMe is Dan Mejia's meditation and inner-work app and the home of his book "Your Perception Is F*cking Up Your Life". Write as the brand ("we" / "DepthMe"), quoting Dan where useful. Show what the reader gains (calmer mind, seeing their perception clearly, a daily practice) and how the app or the book helps, concretely, without hype or medical claims. The CTA can point to the app or the book (link in bio).`;
-
-const brandNote = (b?: Brand) => (b === 'depthme' ? `\n\n${DEPTHME}` : '');
+const note = (b?: Brand) => (b && BRANDS[b]?.drafterNote?.replace('{handle}', BRANDS[b].handle)) || '';
+const brandNote = (b?: Brand) => (note(b) ? `\n\n${note(b)}` : '');
 
 const SYSTEM = `You write Instagram and TikTok carousel posts for Dan Mejia, a former Buddhist monk turned creator (meditation, Buddhist wisdom, perception, monk life, travel lessons) and founder of the meditation app DepthMe.
 Voice: warm, direct, plain words, short sentences, no clichés, no emojis on slides, no hashtags on slides. Never invent facts about Dan's life beyond what the brief gives; when unsure, write the lesson, not a fake anecdote. Never mention MIT or any instructor training.
@@ -64,7 +63,7 @@ export async function draftCarousel(opts: DraftOpts): Promise<Draft> {
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'high', format: betaZodOutputFormat(DraftSchema) },
-    system: [{ type: 'text', text: `${SYSTEM}\n\n<research_rules>\n${await rules()}\n</research_rules>`, cache_control: { type: 'ephemeral' } }, ...(opts.brand === 'depthme' ? [{ type: 'text' as const, text: DEPTHME }] : [])],
+    system: [{ type: 'text', text: `${SYSTEM}\n\n<research_rules>\n${await rules()}\n</research_rules>`, cache_control: { type: 'ephemeral' } }, ...(note(opts.brand) ? [{ type: 'text' as const, text: note(opts.brand) }] : [])],
     messages: [
       {
         role: 'user',

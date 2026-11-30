@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { createDraft, listStudio } from '@/lib/studio';
 import { STORYLINES } from '@/lib/storylines';
 import { brandParam } from '@/lib/brands';
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { storyline?: string; topic?: string; brief?: string; ai?: boolean; brand?: string };
-  const brand = brandParam(b.brand) || 'dan';
+  const brand = brandParam(b.brand) || DEFAULT_BRAND;
   const storyline = b.storyline || STORYLINES[0].id;
   const topic = (b.topic || '').trim().slice(0, 200);
   try {

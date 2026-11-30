@@ -61,10 +61,21 @@ GPU_RETRIES = int(os.environ.get("GPU_RETRIES", "2"))
 PLAN_RETRIES = int(os.environ.get("PLAN_RETRIES", "1"))
 TICK_S = float(os.environ.get("TICK_S", "5"))
 FIX_GRACE_S = float(os.environ.get("FIX_GRACE_S", "15"))
-APP_URL = f"https://app.{os.environ['DOMAIN']}" if os.environ.get("DOMAIN") else "the swipe app"
+APP_URL = (f"https://{os.environ.get('APP_HOST') or 'app.' + os.environ['DOMAIN']}"
+           if os.environ.get("APP_HOST") or os.environ.get("DOMAIN") else "the swipe app")
 DRIVE_OUT = os.environ.get("DRIVE_OUTPUT_FOLDER_ID") or ""
 DRIVE_MAX_TRIES = int(os.environ.get("DRIVE_MAX_TRIES", "8"))
-BRAND_DIR = {"dan": "Dan", "depthme": "DepthMe"}
+def _load_brands() -> dict:
+    """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
+    for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
+              Path(__file__).resolve().parents[2] / "brands.json"):
+        if f and Path(f).is_file():
+            return {b["id"]: b for b in json.loads(Path(f).read_text())}
+    return {"dan": {"id": "dan", "name": "Dan"}, "depthme": {"id": "depthme", "name": "DepthMe"}}
+
+
+BRAND_DIR = {k: v.get("name", k) for k, v in _load_brands().items()}
+DEFAULT_BRAND = next(iter(BRAND_DIR))
 _tls = threading.local()
 
 
@@ -76,7 +87,7 @@ def _clients():
 
 
 def _batch_folder(drive, brand: str, created, title: str) -> str:
-    root = drive.folder(DRIVE_OUT, BRAND_DIR.get(brand, "Dan"))
+    root = drive.folder(DRIVE_OUT, BRAND_DIR.get(brand, brand))
     return drive.folder(root, f"{created:%Y-%m-%d} {PurePosixPath(title).stem}")
 
 
@@ -113,7 +124,7 @@ def task_piece_to_drive(p: dict) -> dict:
 def task_archive_upload(s: dict) -> dict:
     """App recording/upload -> DRIVE_OUTPUT_FOLDER_ID/<Brand>/App uploads/."""
     store, drive = _clients()
-    folder = drive.folder(drive.folder(DRIVE_OUT, BRAND_DIR.get(s["brand"], "Dan")), "App uploads")
+    folder = drive.folder(drive.folder(DRIVE_OUT, BRAND_DIR.get(s["brand"], s["brand"])), "App uploads")
     ext = PurePosixPath(s["r2_key"]).suffix
     name = f"{s['created']:%Y-%m-%d} {PurePosixPath(s['title']).stem}{ext}"
     with tempfile.TemporaryDirectory() as tmp:
@@ -572,7 +583,7 @@ class Orchestrator:
             parts = [f"{c['shorts']} Shorts", f"{c['longs']} long-form"]
             if c["carousels"]:
                 parts.append(f"{c['carousels']} carousels (the app draws them)")
-            who = " (DepthMe)" if s["brand"] == "depthme" else ""
+            who = "" if s["brand"] == DEFAULT_BRAND else f" ({BRAND_DIR.get(s['brand'], s['brand'])})"
             msg = (f"Dan Autopilot: batch ready for \"{s['title']}\"{who}: {' + '.join(parts)} "
                    f"waiting for your swipe at {APP_URL}.")
             if c["failed"]:

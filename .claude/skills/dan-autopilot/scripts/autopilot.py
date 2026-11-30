@@ -32,7 +32,16 @@ from psycopg.types.json import Jsonb  # noqa: E402
 FORMATS = {"9x16", "16x9", "4x5"}   # 4x5 = Instagram/TikTok carousel, 1080x1350 slides
 DEFAULT_PLATFORMS = {"9x16": ["youtube", "instagram", "tiktok"], "16x9": ["youtube"], "4x5": ["instagram", "tiktok"]}
 PLATFORMS = {"youtube", "instagram", "tiktok"}
-BRANDS = {"dan", "depthme"}
+def _load_brands() -> dict:
+    """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
+    for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
+              Path(__file__).resolve().parents[4] / "deploy" / "brands.json"):
+        if f and Path(f).is_file():
+            return {b["id"]: b for b in json.loads(Path(f).read_text())}
+    return {"dan": {"id": "dan", "name": "Dan"}, "depthme": {"id": "depthme", "name": "DepthMe"}}
+
+
+BRANDS = set(_load_brands())
 KINDS = {"vlog360", "interview", "meditation", "talk", "book_doc", "broll"}
 MAX_BUNDLE = 2 << 30
 
@@ -118,7 +127,7 @@ def cmd_slate(a, db, st):
             die(f"item {i}: recipe (the skill that makes it) is required")
         brand = p.get("brand") or src_brand   # pieces inherit the source's brand
         if brand not in BRANDS:
-            die(f"item {i}: brand must be dan or depthme")
+            die(f"item {i}: brand must be one of {sorted(BRANDS)}")
         plats = [x for x in p.get("platforms") or DEFAULT_PLATFORMS[p["format"]] if x in PLATFORMS]
         tags = [t.lstrip("#") for t in p.get("hashtags") or []]
         slides = p.get("slides")

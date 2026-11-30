@@ -1,4 +1,5 @@
 'use client';
+import { BRANDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { ApproveBody, Piece, Stats, UndoToken } from '@/lib/types';
@@ -30,7 +31,7 @@ const UNDO_MS = 5000;
 const PL: Record<string, string> = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok' };
 const chLabel = (keys: string[]) => {
   const brands = new Set(keys.map((k) => k.split(':')[0]));
-  return keys.map((k) => { const [b, p] = k.split(':'); return `${brands.size > 1 ? (b === 'depthme' ? 'DepthMe ' : 'Dan ') : ''}${PL[p] || p}`; }).join(', ') || 'nothing';
+  return keys.map((k) => { const [b, p] = k.split(':'); return `${brands.size > 1 ? `${BRANDS[b]?.name.split(' ')[0] || b} ` : ''}${PL[p] || p}`; }).join(', ') || 'nothing';
 };
 
 
@@ -40,7 +41,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const b = localStorage.getItem('dan.brand');
-      if (b === 'dan' || b === 'depthme' || b === 'all') setBrandState(b);
+      if (b && (isBrand(b) || b === 'all')) setBrandState(b);
     } catch {}
   }, []);
   const setBrand = useCallback((b: BrandFilter) => {
@@ -91,7 +92,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         caption: piece.caption || '', hashtags: piece.hashtags, youtube_visibility: 'public', tiktok_privacy: 'PUBLIC_TO_EVERYONE',
       };
       if (b.platforms.includes('youtube') && b.title.trim().length < 2) return setSheet({ kind: 'approve', piece, hooks });
-      await commit(piece, hooks, `Approved → ${b.platforms.map((p) => PL[p]).join(', ')}${piece.brand === 'depthme' ? ' (DepthMe)' : ''} · next slot`, () => api.approve(piece.id, b));
+      await commit(piece, hooks, `Approved → ${b.platforms.map((p) => PL[p]).join(', ')}${piece.brand !== DEFAULT_BRAND ? ` (${BRANDS[piece.brand]?.name || piece.brand})` : ''} · next slot`, () => api.approve(piece.id, b));
     },
     [commit],
   );

@@ -111,9 +111,10 @@ CREATE INDEX IF NOT EXISTS conversions_piece ON conversions (piece_id, event, cr
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS brand text NOT NULL DEFAULT 'dan';
 ALTER TABLE pieces  ADD COLUMN IF NOT EXISTS brand text NOT NULL DEFAULT 'dan';
 ALTER TABLE sources DROP CONSTRAINT IF EXISTS sources_brand_check;
-ALTER TABLE sources ADD CONSTRAINT sources_brand_check CHECK (brand IN ('dan','depthme'));
+-- brands are config (deploy/brands.json), validated by the app/autopilot; no hardcoded list here
 ALTER TABLE pieces  DROP CONSTRAINT IF EXISTS pieces_brand_check;
-ALTER TABLE pieces  ADD CONSTRAINT pieces_brand_check CHECK (brand IN ('dan','depthme'));
+ALTER TABLE sources ADD CONSTRAINT sources_brand_check CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$');
+ALTER TABLE pieces  ADD CONSTRAINT pieces_brand_check CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$');
 CREATE INDEX IF NOT EXISTS pieces_feed_brand ON pieces (brand, status, format, created_at DESC);
 -- sources.status values: new (seen on Drive) | uploaded (file in R2, waiting for its transcribe job)
 --   | transcribing | planning | rendering | done | failed

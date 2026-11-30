@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_IDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNav } from './nav';
 import { m } from 'motion/react';
@@ -29,7 +30,7 @@ export function Recorder({ from }: { from?: 'library' }) {
   const [secs, setSecs] = useState(0);
   const [dur, setDur] = useState<number | null>(null);
   const [title, setTitle] = useState('');
-  const [brand, setBrand] = useState<Brand>(current === 'depthme' ? 'depthme' : 'dan');
+  const [brand, setBrand] = useState<Brand>(isBrand(current) ? current : DEFAULT_BRAND);
   const [pct, setPct] = useState(0);
   const [rate, setRate] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -213,7 +214,7 @@ export function Recorder({ from }: { from?: 'library' }) {
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Morning talk about attention" disabled={stage === 'uploading'} />
             <label className="lbl">For which account</label>
             <div className="brand-pick">
-              {(['dan', 'depthme'] as Brand[]).map((b) => (
+              {BRAND_IDS.map((b) => (
                 <button key={b} className={`brand-opt ${brand === b ? 'on' : ''}`} onClick={() => setBrand(b)} disabled={stage === 'uploading'}>
                   <BrandAvatar brand={b} size={30} />
                   <span><b>{BRANDS[b].name}</b><i>{BRANDS[b].handle}</i></span>

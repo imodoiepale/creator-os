@@ -1,13 +1,13 @@
 # Dan Autopilot edge. Caddy gets Let's Encrypt certificates on its own once DNS points here.
 
 # The swipe app (lane D, deploy/app). APP_PORT is the port its container listens on.
-app.{$DOMAIN} {
+{$APP_HOST} {
 	encode zstd gzip
 	reverse_proxy app:{$APP_PORT}
 }
 
 # Self-hosted Postiz. Its image serves the UI and /api together on port 5000.
-post.{$DOMAIN} {
+{$POSTIZ_HOST} {
 	request_body {
 		max_size 4GB
 	}

@@ -1,4 +1,5 @@
 'use client';
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNav } from './nav';
 import { AnimatePresence, m } from 'motion/react';
@@ -32,7 +33,7 @@ export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
       <header className="post-head">
         <BrandAvatar brand={piece.brand} size={34} ring />
         <div className="post-who">
-          <b>{BRANDS[piece.brand]?.handle.replace('@', '') || 'danmejia3d'}</b>
+          <b>{BRANDS[piece.brand]?.handle.replace('@', '') || BRANDS[DEFAULT_BRAND].handle.replace('@', '')}</b>
           <span>{label} · {piece.source_title}</span>
         </div>
       </header>

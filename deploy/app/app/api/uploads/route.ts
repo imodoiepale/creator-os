@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { brandParam } from '@/lib/brands';
 import { recentUploads, startUpload } from '@/lib/uploads';
 
@@ -9,7 +10,7 @@ export async function POST(req: Request) {
   if (!b.size || b.size < 1000) return Response.json({ error: 'empty file' }, { status: 400 });
   if (b.size > 20 * 1024 ** 3) return Response.json({ error: 'file over 20 GB' }, { status: 400 });
   if (b.type && !/^video\//.test(b.type)) return Response.json({ error: 'only video files' }, { status: 400 });
-  const r = await startUpload({ filename: b.filename || 'recording.mp4', type: b.type || 'video/mp4', title: b.title || '', brand: brandParam(b.brand) || 'dan', duration_s: b.duration_s });
+  const r = await startUpload({ filename: b.filename || 'recording.mp4', type: b.type || 'video/mp4', title: b.title || '', brand: brandParam(b.brand) || DEFAULT_BRAND, duration_s: b.duration_s });
   return Response.json(r);
 }
 

@@ -183,12 +183,25 @@ def is_video(f: dict) -> bool:
     return ext in VIDEO_EXT or str(f.get("mimeType", "")).startswith("video/")
 
 
+
+def _load_brands() -> dict:
+    """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
+    for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
+              Path(__file__).resolve().parents[1] / "brands.json"):
+        if f and Path(f).is_file():
+            return {b["id"]: b for b in json.loads(Path(f).read_text())}
+    return {"dan": {"id": "dan", "name": "Dan"}, "depthme": {"id": "depthme", "name": "DepthMe"}}
+
 class Watcher:
     def __init__(self) -> None:
         # inbox folder id -> brand
-        self.inboxes = {os.environ["DRIVE_INBOX_FOLDER_ID"]: "dan"}
-        if os.environ.get("DRIVE_INBOX_FOLDER_ID_DEPTHME"):
-            self.inboxes[os.environ["DRIVE_INBOX_FOLDER_ID_DEPTHME"]] = "depthme"
+        # DRIVE_INBOX_FOLDER_ID -> the first brand in brands.json; DRIVE_INBOX_FOLDER_ID_<BRAND> -> that brand
+        brands = list(_load_brands())
+        self.inboxes = {os.environ["DRIVE_INBOX_FOLDER_ID"]: brands[0]}
+        for b in brands[1:]:
+            fid = os.environ.get(f"DRIVE_INBOX_FOLDER_ID_{b.upper().replace('-', '_')}")
+            if fid:
+                self.inboxes[fid] = b
         if os.environ.get("MOCK_DRIVE_DIR"):
             dirs = {os.environ["DRIVE_INBOX_FOLDER_ID"]: os.environ["MOCK_DRIVE_DIR"]}
             if os.environ.get("MOCK_DRIVE_DIR_DEPTHME") and os.environ.get("DRIVE_INBOX_FOLDER_ID_DEPTHME"):

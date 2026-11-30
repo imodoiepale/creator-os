@@ -12,6 +12,8 @@ Commands (run inside the container):
   python bridge.py setup    create the Evolution instance, point its webhook here, print how to pair
   python bridge.py groups   list the WhatsApp groups the paired number is in (to pick group JIDs)
   python bridge.py send "<text>" [jid]   test message
+  python bridge.py create-group "<name>" <number> [number ...]   make a group (paired number is admin),
+                    prints its JID for WA_ALERT_JIDS / WA_ALLOWED_CHATS
 
 Env: EVOLUTION_URL, EVOLUTION_API_KEY, WA_INSTANCE, WA_BRIDGE_TOKEN, WA_ALERT_JIDS (comma list of
 group JIDs like 1203...@g.us and/or numbers), WA_ALLOWED_CHATS (chats Hermes may answer in; default =
@@ -178,6 +180,18 @@ def groups() -> None:
         print(f"{g.get('id')}\t{g.get('subject')}")
 
 
+def create_group(name: str, numbers: list[str]) -> None:
+    """Evolution v2 POST /group/create {subject, participants}; the paired number becomes admin."""
+    parts = [re.sub(r"\D", "", n) for n in numbers if re.sub(r"\D", "", n)]
+    if not parts:
+        sys.exit("give at least one participant number (country code, no +)")
+    r = evo("POST", f"/group/create/{INSTANCE}", json={"subject": name, "participants": parts})
+    if r.status_code >= 300:
+        sys.exit(f"group/create failed: {r.status_code} {r.text[:300]}")
+    g = r.json()
+    print(f"{g.get('id') or (g.get('groupMetadata') or {}).get('id')}\t{name}")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s",
                         stream=sys.stdout)
@@ -186,6 +200,8 @@ def main() -> None:
         return setup()
     if cmd == "groups":
         return groups()
+    if cmd == "create-group":
+        return create_group(sys.argv[2], sys.argv[3:])
     if cmd == "send":
         jids = [sys.argv[3]] if len(sys.argv) > 3 else ALERT_JIDS
         return print({j: send_text(j, sys.argv[2]) for j in jids})

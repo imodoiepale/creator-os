@@ -1,3 +1,4 @@
+import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
 import { fetchToFile, mediaUrl, storageMode } from './storage';
 import {
@@ -231,13 +232,13 @@ async function publishOne(): Promise<boolean> {
     if (piece.format === '4x5') piece.platforms = piece.platforms.filter((p) => p !== 'youtube');
     if (piece.format !== '4x5' && !piece.video_key) throw new PostizError('piece has no video_key', 0);
     // channels chosen in the approve sheet ("<brand>:<platform>"); older jobs: the piece's brand x platforms
-    const keys = (job.payload.channels?.length ? job.payload.channels : piece.platforms.map((p) => `${piece.brand || 'dan'}:${p}`))
+    const keys = (job.payload.channels?.length ? job.payload.channels : piece.platforms.map((p) => `${piece.brand || DEFAULT_BRAND}:${p}`))
       .filter((k) => !(piece.format === '4x5' && k.endsWith(':youtube')));
     const resolve = (map: ReturnType<typeof channelsByBrand>) =>
       keys.map((k) => { const c = parseChannelKey(k); return c ? { key: k, ...c, integ: map[c.brand][c.platform] } : null; }).filter(Boolean) as (Omit<Target, 'integ'> & { integ?: Target['integ'] })[];
     let found = resolve(channelsByBrand(await cachedIntegrations()));
     if (found.some((x) => !x.integ)) found = resolve(channelsByBrand(await cachedIntegrations(0))); // just connected?
-    const missing = found.filter((x) => !x.integ).map((x) => `${x.brand === 'depthme' ? 'DepthMe' : 'Dan'} ${x.platform}`);
+    const missing = found.filter((x) => !x.integ).map((x) => `${BRANDS[x.brand]?.name.split(' ')[0] || x.brand} ${x.platform}`);
     if (missing.length && missing.length === found.length) throw new PostizError(`No ${missing.join(', ')} channel connected in Postiz`, 0);
     if (missing.length) {
       log(`job ${job.id}: skipping ${missing.join(', ')} (not connected in Postiz)`);

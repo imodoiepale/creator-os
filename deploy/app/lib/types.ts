@@ -29,7 +29,7 @@ export type PieceStatus =
 
 export interface Piece {
   id: string;
-  brand: 'dan' | 'depthme';
+  brand: string;
   source_id: string;
   source_title: string;
   format: Format;
@@ -55,7 +55,7 @@ export interface PostRef {
   postId: string;
   integration: string;
   platform?: Platform;          // key is "<brand>:<platform>" (older rows: just "<platform>")
-  brand?: 'dan' | 'depthme';
+  brand?: string;
   state?: 'QUEUE' | 'PUBLISHED' | 'ERROR' | 'DRAFT';
   releaseURL?: string;
   error?: string | null;

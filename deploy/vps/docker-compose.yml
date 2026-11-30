@@ -17,24 +17,25 @@ x-logging: &logging
 
 services:
   # ---------------------------------------------------------------- edge
+  # Off by default: on a server that already runs Traefik (Hostinger) the labels on app/postiz route
+  # instead. Fresh server with nothing on 80/443: `docker compose --profile caddy up -d`.
   caddy:
     image: caddy:2.11.9-alpine
+    profiles: [caddy]
     <<: [*restart, *logging]
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+      APP_HOST: ${APP_HOST:-app.${DOMAIN}}
+      POSTIZ_HOST: ${POSTIZ_HOST:-post.${DOMAIN}}
       APP_PORT: ${APP_PORT:-3000}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     networks: [web]
-    depends_on:
-      - postiz
-      - app
 
   # ---------------------------------------------------------------- our database
   postgres:
@@ -71,6 +72,7 @@ services:
     volumes:
       - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
       - watcher-tmp:/tmp/watcher
+      - ../brands.json:/config/brands.json:ro
     depends_on:
       postgres: { condition: service_healthy }
     networks: [core]
@@ -111,6 +113,7 @@ services:
       # the engine's memories, at the path Claude Code derives from the working folder /engine
       - ${MEMORY_DIR_HOST:-/opt/dan/claude-memory}:/home/dan/.claude/projects/-engine/memory
       - orch-work:/work
+      - ../brands.json:/config/brands.json:ro
       - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
     depends_on:
       postgres: { condition: service_healthy }
@@ -168,6 +171,13 @@ services:
       HERMES_API_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY in deploy/.env}
       # WhatsApp alerts from the app (publish failed, platform rejected, carousel QA failed)
       WA_NOTIFY_URL: http://wa-bridge:8090/notify
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: dan-autopilot_web
+      traefik.http.routers.creator-app.rule: Host(`${APP_HOST:-app.${DOMAIN}}`)
+      traefik.http.routers.creator-app.entrypoints: websecure
+      traefik.http.routers.creator-app.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.services.creator-app.loadbalancer.server.port: ${APP_PORT:-3000}
     depends_on:
       postgres: { condition: service_healthy }
     networks: [core, web]
@@ -234,9 +244,9 @@ services:
     image: ghcr.io/gitroomhq/postiz-app:v2.26.0
     <<: [*restart, *logging]
     environment:
-      MAIN_URL: https://post.${DOMAIN}
-      FRONTEND_URL: https://post.${DOMAIN}
-      NEXT_PUBLIC_BACKEND_URL: https://post.${DOMAIN}/api
+      MAIN_URL: https://${POSTIZ_HOST:-post.${DOMAIN}}
+      FRONTEND_URL: https://${POSTIZ_HOST:-post.${DOMAIN}}
+      NEXT_PUBLIC_BACKEND_URL: https://${POSTIZ_HOST:-post.${DOMAIN}}/api
       JWT_SECRET: ${POSTIZ_JWT_SECRET:?set POSTIZ_JWT_SECRET in deploy/.env}
       DATABASE_URL: postgresql://postiz-user:${POSTIZ_DB_PASSWORD:?set POSTIZ_DB_PASSWORD in deploy/.env}@postiz-postgres:5432/postiz-db-local
       REDIS_URL: redis://postiz-redis:6379
@@ -260,6 +270,13 @@ services:
     volumes:
       - postiz-config:/config/
       - postiz-uploads:/uploads/
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: dan-autopilot_web
+      traefik.http.routers.creator-postiz.rule: Host(`${POSTIZ_HOST:-post.${DOMAIN}}`)
+      traefik.http.routers.creator-postiz.entrypoints: websecure
+      traefik.http.routers.creator-postiz.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.services.creator-postiz.loadbalancer.server.port: "5000"
     healthcheck:
       test: ["CMD", "node", "-e", "const r=require('http').get('http://localhost:5000/',res=>process.exit(res.statusCode<500?0:1));r.on('error',()=>process.exit(1));r.setTimeout(4000,()=>{r.destroy();process.exit(1)})"]
       interval: 30s
