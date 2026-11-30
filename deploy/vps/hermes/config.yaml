@@ -87,7 +87,9 @@ platforms:
 mcp_servers:
   storyblocks:
     url: https://mcp.storyblocks.com/mcp
+    auth: oauth
     timeout: 120
   fish:
     url: https://api.fish.audio/mcp
+    auth: oauth
     timeout: 300
