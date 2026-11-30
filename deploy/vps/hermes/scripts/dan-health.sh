@@ -35,6 +35,14 @@ q "select '  pieces ready: ' || count(*) from pieces where status='ready' and up
 q "select '  posted: ' || count(*) from pieces where status='posted' and updated_at > now() - interval '24 hours'"
 q "select '  failed jobs: ' || count(*) from jobs where status='failed' and updated_at > now() - interval '24 hours'"
 echo
+echo "Calendar, next 24 h (${TZ:-UTC}):"
+CAL=$(q "select '  ' || to_char(scheduled_at at time zone '${TZ:-UTC}', 'Dy HH24:MI') || '  ' || brand || ' ' || format
+          || ' ' || coalesce(array_to_string(platforms, '/'), '') || '  ' || left(coalesce(title, hook, ''), 60)
+         from pieces where status in ('scheduled','approved') and scheduled_at between now() and now() + interval '24 hours'
+         order by scheduled_at limit 20")
+echo "${CAL:-  nothing scheduled}"
+[ -n "${APP_URL:-}" ] && echo "  full calendar: ${APP_URL}/calendar"
+echo
 STUCK=$(q "select count(*) from jobs where status='running' and updated_at < now() - interval '3 hours'")
 QAF=$(q "select count(*) from pieces where status='qa_failed' and attempts > 2")
 SRCF=$(q "select count(*) from sources where status='failed'")
