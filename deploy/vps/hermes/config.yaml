@@ -80,3 +80,14 @@ platforms:
         dan-alerts:
           deliver: "telegram"
           deliver_only: true
+
+# MCP tools for questions asked on WhatsApp / the app. Both sign in once by browser (OAuth):
+#   docker compose exec -it hermes hermes mcp login storyblocks   (and: fish)
+# Tokens live in the hermes-data volume, never in the repo.
+mcp_servers:
+  storyblocks:
+    url: https://mcp.storyblocks.com/mcp
+    timeout: 120
+  fish:
+    url: https://api.fish.audio/mcp
+    timeout: 300

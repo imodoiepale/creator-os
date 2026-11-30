@@ -22,6 +22,7 @@ HELPER_REL = ".claude/skills/dan-autopilot/scripts/autopilot.py"
 # No web tools, no git, no docker, no package installs.
 DEFAULT_TOOLS = ",".join([
     "Read", "Write", "Edit", "Glob", "Grep", "Skill", "Agent", "TodoWrite",
+    "mcp__storyblocks",  # stock B-roll search/download (project .mcp.json; one-time /mcp login)
     "Bash(python3:*)", "Bash(python:*)", "Bash(bash:*)", "Bash(ffprobe:*)", "Bash(ffmpeg:*)",
     "Bash(node:*)", "Bash(npx hyperframes:*)", "Bash(ls:*)", "Bash(mkdir:*)", "Bash(cp:*)",
     "Bash(mv:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(jq:*)",
