@@ -45,8 +45,11 @@ export function JobsView() {
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const readyRef = useRef<number | null>(null);
+  const busyRef = useRef(false);
 
   const load = useCallback(async () => {
+    if (busyRef.current) return; // a slow /api/jobs must not stack polls (they starve the db pool)
+    busyRef.current = true;
     try {
       const r = await fetch(`/api/jobs${brand === 'all' ? '' : `?brand=${brand}`}`, { cache: 'no-store' });
       if (r.status === 401) { location.href = '/login'; return; }
@@ -58,6 +61,8 @@ export function JobsView() {
       readyRef.current = d.totals.ready;
     } catch (e) {
       setErr((e as Error).message);
+    } finally {
+      busyRef.current = false;
     }
   }, [brand, refreshStats]);
 

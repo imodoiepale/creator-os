@@ -1,0 +1,335 @@
+<title>Creator OS Setup Manual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one narrow reading column; each phase is a "rail" — a numbered spine on the left, steps hang off it.
+   Single deliberate dark look that matches the swipe app (black + signal yellow). */
+:root {
+  color-scheme: dark;
+  --ink: #0a0a0a;        /* page */
+  --panel: #141414;      /* raised surfaces */
+  --line: #262420;       /* hairlines, warm-biased */
+  --fg: #f1efe8;         /* text */
+  --mute: #9c978a;       /* secondary text */
+  --sig: #ffd400;        /* signal yellow, the app's accent */
+  --sig-ink: #0a0a0a;    /* text on yellow */
+  --ok: #7bd389;         /* done state */
+  --you: #ffd400;
+  --me: #8fb8ff;         /* steps Claude does */
+  --display: "Archivo", "Arial Narrow", Impact, sans-serif;
+  --body: "Inter Tight", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box }
+html { background: var(--ink) }
+body { background: var(--ink); color: var(--fg); font: 16px/1.6 var(--body); margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 56px 96px }
+a { color: var(--sig) }
+:focus-visible { outline: 2px solid var(--sig); outline-offset: 2px }
+
+/* hero */
+.kicker { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute) }
+h1 { font: 900 clamp(48px, 11vw, 104px)/.86 var(--display); font-stretch: 62%; letter-spacing: -.01em; text-transform: uppercase; margin: 14px 0 0 }
+h1 span { color: var(--sig); display: block }
+.lede { max-width: 60ch; color: var(--mute); font-size: 18px; margin: 22px 0 0 }
+.lede b { color: var(--fg); font-weight: 600 }
+
+/* progress strip */
+.prog { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--ink); border-bottom: 1px solid var(--line); margin: 40px 0 8px; padding-block: 12px; display: flex; gap: 14px; align-items: center }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink) }
+.bar { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden }
+.bar i { display: block; height: 100%; width: 0; background: var(--sig); transition: width .3s }
+.pct { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; min-width: 7ch; text-align: right }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--mute); margin: 0 0 24px }
+.tag { font: 600 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 4px 6px; border-radius: 3px; white-space: nowrap }
+.tag.you { background: var(--you); color: var(--sig-ink) }
+.tag.me { background: transparent; color: var(--me); border: 1px solid var(--me) }
+
+/* facts table */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; margin: 8px 0 0 }
+.facts dt { color: var(--mute) }
+.facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; min-width: 0 }
+
+/* phases */
+.phase { display: grid; grid-template-columns: 56px 1fr; gap: 0 18px; margin-top: 64px }
+.num { font: 900 56px/.8 var(--display); font-stretch: 62%; color: var(--sig); }
+.phase.done .num { color: var(--ok) }
+.phase h2 { font: 800 30px/1 var(--display); font-stretch: 75%; text-transform: uppercase; margin: 4px 0 6px; text-wrap: balance }
+.phase .why { color: var(--mute); margin: 0 0 18px; max-width: 62ch }
+.spine { border-left: 2px solid var(--line); margin-left: 12px; grid-row: span 3 }
+.body { grid-column: 2; min-width: 0 }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+.step { display: grid; grid-template-columns: 26px 1fr; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px }
+.step input { appearance: none; width: 22px; height: 22px; border: 2px solid var(--mute); border-radius: 4px; margin: 2px 0 0; cursor: pointer; display: grid; place-content: center }
+.step input:checked { background: var(--ok); border-color: var(--ok) }
+.step input:checked::after { content: ""; width: 10px; height: 6px; border: solid var(--ink); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg) translate(1px,-1px) }
+.step:has(input:checked) .t { color: var(--mute); text-decoration: line-through; text-decoration-color: var(--line) }
+.t { font-weight: 600; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap }
+.d { color: var(--mute); font-size: 14.5px; margin: 4px 0 0; min-width: 0 }
+.d b { color: var(--fg); font-weight: 600 }
+code { font: 13px var(--mono); background: #1f1d19; border: 1px solid var(--line); padding: 1px 5px; border-radius: 3px; color: var(--fg); overflow-wrap: anywhere }
+.cmd { position: relative; margin: 10px 0 0; background: #050505; border: 1px solid var(--line); border-radius: 5px; overflow-x: auto }
+.cmd pre { margin: 0; padding: 12px 70px 12px 14px; font: 13px/1.55 var(--mono); color: #e8e4d8; white-space: pre }
+.cmd button { position: absolute; top: 8px; right: 8px; font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; background: var(--line); color: var(--fg); border: 0; border-radius: 3px; padding: 5px 8px; cursor: pointer }
+.cmd button:hover { background: var(--sig); color: var(--sig-ink) }
+.where { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); margin: 12px 0 -4px }
+.warn { border-left: 3px solid var(--sig); background: #1a1708; padding: 10px 14px; border-radius: 0 5px 5px 0; font-size: 14px; margin: 10px 0 0 }
+.keys { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 10px 0 0 }
+.keys-wrap { overflow-x: auto }
+.keys th { text-align: left; font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line) }
+.keys td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top }
+.keys td:first-child { font-family: var(--mono); font-size: 12.5px; white-space: nowrap }
+footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--mute); font-size: 13px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+footer button { font: 600 12px var(--mono); background: none; border: 1px solid var(--line); color: var(--mute); padding: 6px 10px; border-radius: 4px; cursor: pointer }
+@media (max-width: 560px) {
+  .phase { grid-template-columns: 1fr }
+  .spine { display: none }
+  .num { font-size: 44px }
+  .facts { grid-template-columns: 1fr; gap: 2px }
+  .facts dd { margin-bottom: 8px }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="wrap">
+  <div class="kicker">Creator OS · engine.depthme.app · Hostinger VPS</div>
+  <h1>Setup<span>Manual</span></h1>
+  <p class="lede">Nine phases from an empty server to <b>swipe right → scheduled on YouTube, Instagram and TikTok</b>. Steps tagged <span class="tag you">You</span> need your hands, accounts or keys. Steps tagged <span class="tag me">Claude</span> I run once you say go. Tick each step as you finish it; your ticks stay in this browser.</p>
+
+  <dl class="facts">
+    <dt>Repo</dt><dd>github.com/imodoiepale/creator-os · branch feat/multi-brand-vps</dd>
+    <dt>Server</dt><dd>76.13.53.26 · ssh alias <b>hermes</b> · stack at /opt/creator-os</dd>
+    <dt>Swipe app</dt><dd>https://engine.depthme.app</dd>
+    <dt>Postiz</dt><dd>https://post.engine.depthme.app</dd>
+    <dt>Brands</dt><dd>deploy/brands.json → dan (Dan Mejia), depthme (DepthMe)</dd>
+  </dl>
+
+  <div class="prog" aria-live="polite"><div class="bar"><i id="bar"></i></div><span class="pct" id="pct">0 / 0</span></div>
+  <div class="legend"><span><span class="tag you">You</span> your hands, accounts, keys</span><span><span class="tag me">Claude</span> I run it over SSH</span></div>
+
+  <!-- 1 -->
+  <section class="phase" id="p1">
+    <div class="num">1</div>
+    <div class="body">
+      <h2>Point the domain</h2>
+      <p class="why">Traefik on the VPS gets HTTPS certificates on its own, but only once these names resolve to the server.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s1a" aria-label="done"><div><div class="t">Add two A records at the depthme.app DNS <span class="tag you">You</span></div>
+          <div class="keys-wrap"><table class="keys"><tr><th>Type</th><th>Name</th><th>Value</th><th>Proxy</th></tr>
+          <tr><td>A</td><td><code>engine</code></td><td><code>76.13.53.26</code></td><td>DNS only (grey cloud)</td></tr>
+          <tr><td>A</td><td><code>post.engine</code></td><td><code>76.13.53.26</code></td><td>DNS only (grey cloud)</td></tr></table></div>
+          <p class="d">If depthme.app is on Cloudflare, keep the cloud grey. The orange proxy caps uploads at 100 MB and blocks the certificate check.</p></div></li>
+        <li class="step"><input type="checkbox" id="s1b" aria-label="done"><div><div class="t">Check they resolve <span class="tag you">You</span></div>
+          <div class="cmd"><pre>nslookup engine.depthme.app</pre><button type="button">Copy</button></div>
+          <p class="d">Both names should answer <code>76.13.53.26</code>. It usually takes a few minutes, at most an hour.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="phase" id="p2">
+    <div class="num">2</div>
+    <div class="body">
+      <h2>Collect the keys</h2>
+      <p class="why">Make each account once and keep the values in your password manager. You paste them into the server's settings file yourself in phase 4. Never paste them into a chat.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s2a" aria-label="done"><div><div class="t">Claude login token (runs the planner on your Pro/Max plan) <span class="tag you">You</span></div>
+          <div class="where">On your PC, in your own terminal</div>
+          <div class="cmd"><pre>claude setup-token</pre><button type="button">Copy</button></div>
+          <p class="d">Saves as <code>CLAUDE_CODE_OAUTH_TOKEN</code>. It runs on your Claude subscription, so no API billing.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2b" aria-label="done"><div><div class="t">Cloudflare R2 bucket for videos <span class="tag you">You</span></div>
+          <p class="d">Cloudflare → R2 → create bucket <code>dan-content</code> → Manage API tokens → Object Read &amp; Write on that bucket. Gives <code>R2_ACCOUNT_ID</code>, <code>R2_ACCESS_KEY_ID</code>, <code>R2_SECRET_ACCESS_KEY</code>. Under the bucket's CORS, allow <code>PUT</code> from <code>https://engine.depthme.app</code> so phone uploads go straight to R2.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2c" aria-label="done"><div><div class="t">RunPod GPU endpoint (renders) <span class="tag you">You</span></div>
+          <p class="d">RunPod → Settings → API Keys gives <code>RUNPOD_API_KEY</code>. The serverless endpoint (RTX 5090, active workers 0, max 10, idle timeout 5 s) gives <code>RUNPOD_ENDPOINT_ID</code>. I can build and push the worker image for you (runpod-render skill). The daily cap <code>RUNPOD_DAILY_BUDGET_USD</code> defaults to 10.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2d" aria-label="done"><div><div class="t">Google Drive folders <span class="tag you">You</span></div>
+          <p class="d">Make an <b>INBOX</b> folder per brand and one <b>OUTPUT</b> folder. Each folder's ID is the last part of its URL. Fill <code>DRIVE_INBOX_FOLDER_ID</code> (Dan), <code>DRIVE_INBOX_FOLDER_ID_DEPTHME</code>, and <code>DRIVE_OUTPUT_FOLDER_ID</code>.</p>
+          <p class="d">Then sign in once as you. In Google Cloud: enable the <b>Google Drive API</b>, set the OAuth consent screen to External → <b>In production</b> (otherwise the login expires after 7 days), then create an <b>OAuth client ID → Desktop app</b> and download its JSON.</p>
+          <div class="where">On your PC, in the creator-os folder</div>
+          <div class="cmd"><pre>pip install google-auth-oauthlib
+py deploy\watcher\drive_login.py --client %USERPROFILE%\Downloads\client_secret_XXXX.json --out %USERPROFILE%\drive.json --write</pre><button type="button">Copy</button></div>
+          <p class="d">A browser opens; click Allow. Keep <code>drive.json</code> until phase 3, when I copy it to the server and you delete the local copy.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2e" aria-label="done"><div><div class="t">Telegram bot for alerts <span class="tag you">You</span></div>
+          <p class="d">@BotFather → <code>/newbot</code> gives <code>TELEGRAM_BOT_TOKEN</code>. Message @userinfobot to get your id for <code>TELEGRAM_CHAT_ID</code>.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2f" aria-label="done"><div><div class="t">Anthropic API key for Hermes' answers <span class="tag you">You</span></div>
+          <p class="d">Only questions to Hermes use it (Haiku). Alerts and the daily report never do. Set a <b>monthly spend limit</b> in console.anthropic.com → Limits. Saves as <code>ANTHROPIC_API_KEY</code>.</p></div></li>
+        <li class="step"><input type="checkbox" id="s2g" aria-label="done"><div><div class="t">Optional: ElevenLabs voice, Storyblocks stock <span class="tag you">You</span></div>
+          <p class="d"><code>ELEVENLABS_API_KEY</code> + <code>DEPTHME_VOICE_ID</code> for voiced DepthMe pieces. <code>STORYBLOCKS_*</code> (4 values) for carousel backgrounds. You can skip both and add them later.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="phase" id="p3">
+    <div class="num">3</div>
+    <div class="body">
+      <h2>Prepare the server</h2>
+      <p class="why">The VPS has 8 GB of RAM, no swap, and already runs n8n, Evolution, the accounting stack and Hostinger's Hermes. Swap keeps a busy moment from killing containers.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s3a" aria-label="done"><div><div class="t">Say "go" for a 4 GB swapfile <span class="tag you">You</span></div><p class="d">It changes a system setting, so I ask first.</p></div></li>
+        <li class="step"><input type="checkbox" id="s3b" aria-label="done"><div><div class="t">Add swap, copy the code to /opt/creator-os, sync the engine <span class="tag me">Claude</span></div>
+          <p class="d">This includes copying your <code>drive.json</code> to <code>deploy/vps/secrets/</code>. Your existing containers and Traefik routes are left alone. The new stack runs as its own Compose project with its own Postgres, Hermes and Evolution.</p></div></li>
+        <li class="step"><input type="checkbox" id="s3c" aria-label="done"><div><div class="t">Generate every internal secret on the server <span class="tag me">Claude</span></div>
+          <p class="d"><code>POSTGRES_PASSWORD</code>, <code>APP_DB_PASSWORD</code>, <code>HERMES_*</code>, <code>EVOLUTION_API_KEY</code>, <code>WA_BRIDGE_TOKEN</code>, <code>POSTIZ_JWT_SECRET</code>, <code>POSTIZ_DB_PASSWORD</code>, <code>CONVERSION_WEBHOOK_SECRET</code>. They're written straight into the file and never printed.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="phase" id="p4">
+    <div class="num">4</div>
+    <div class="body">
+      <h2>Fill the settings file</h2>
+      <p class="why">One file holds every key: <code>/opt/creator-os/deploy/.env</code>, readable only by root. You type the values from phase 2 yourself.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s4a" aria-label="done"><div><div class="t">Open it in your own terminal <span class="tag you">You</span></div>
+          <div class="cmd"><pre>ssh hermes
+nano /opt/creator-os/deploy/.env</pre><button type="button">Copy</button></div>
+          <p class="d">Already filled: <code>APP_HOST=engine.depthme.app</code>, <code>POSTIZ_HOST=post.engine.depthme.app</code>, and the secrets from phase 3. You fill the blanks from phase 2. Save with Ctrl+O, Enter, Ctrl+X.</p></div></li>
+        <li class="step"><input type="checkbox" id="s4b" aria-label="done"><div><div class="t">Set the swipe app password <span class="tag you">You</span></div>
+          <div class="cmd"><pre>cd /opt/creator-os/deploy/app && npm run hash-password</pre><button type="button">Copy</button></div>
+          <p class="d">It asks for the password without showing it and prints an <code>APP_PASSWORD_HASH='…'</code> line. Paste that line into <code>.env</code> exactly, single quotes included.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="phase" id="p5">
+    <div class="num">5</div>
+    <div class="body">
+      <h2>Start the stack</h2>
+      <p class="why">App, orchestrator, Drive watcher, Hermes, WhatsApp bridge, Evolution, Postiz, Postgres. The first build takes 10–15 minutes.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s5a" aria-label="done"><div><div class="t">Build and start, check health, check certificates <span class="tag me">Claude</span></div>
+          <div class="cmd"><pre>cd /opt/creator-os/deploy/vps && docker compose config -q && docker compose up -d --build</pre><button type="button">Copy</button></div></div></li>
+        <li class="step"><input type="checkbox" id="s5b" aria-label="done"><div><div class="t">Check the Drive watcher sees your inboxes <span class="tag me">Claude</span></div>
+          <p class="d">Its log lists one inbox per brand. If the Drive login fails, redo the sign-in from phase 2.</p></div></li>
+        <li class="step"><input type="checkbox" id="s5c" aria-label="done"><div><div class="t">Hermes first-time setup and a test alert <span class="tag me">Claude</span></div>
+          <p class="d">You should get "Hermes is connected" on Telegram. Reply <code>status</code> and it answers from the database.</p></div></li>
+        <li class="step"><input type="checkbox" id="s5d" aria-label="done"><div><div class="t">Open the app on your phone and add it to the home screen <span class="tag you">You</span></div>
+          <p class="d">Go to <a href="https://engine.depthme.app" target="_blank" rel="noreferrer">engine.depthme.app</a>, sign in with your password, then Share → Add to Home Screen. Allow notifications so you hear when a batch is ready.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="phase" id="p6">
+    <div class="num">6</div>
+    <div class="body">
+      <h2>Connect the social accounts</h2>
+      <p class="why">Postiz holds the YouTube, Instagram and TikTok logins. A Postiz <b>customer</b> groups channels into a brand, and the app matches customer names to <code>brands.json</code> exactly.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s6a" aria-label="done"><div><div class="t">Create your Postiz account, then lock sign-ups <span class="tag you">You</span></div>
+          <p class="d">Sign up at <a href="https://post.engine.depthme.app" target="_blank" rel="noreferrer">post.engine.depthme.app</a>. Then tell me and I'll set <code>POSTIZ_DISABLE_REGISTRATION=true</code> and restart Postiz.</p></div></li>
+        <li class="step"><input type="checkbox" id="s6b" aria-label="done"><div><div class="t">Make the three platform developer apps <span class="tag you">You</span></div>
+          <div class="keys-wrap"><table class="keys"><tr><th>Platform</th><th>Where</th><th>Keys in .env</th></tr>
+          <tr><td>YouTube</td><td>Google Cloud → OAuth client (Web), YouTube Data API v3 on. Redirect: <code>https://post.engine.depthme.app/integrations/social/youtube</code></td><td><code>YOUTUBE_CLIENT_ID/SECRET</code></td></tr>
+          <tr><td>Instagram</td><td>Meta for Developers → app with Instagram Graph API. The account must be Business or Creator and linked to a Facebook Page.</td><td><code>FACEBOOK_APP_ID/SECRET</code></td></tr>
+          <tr><td>TikTok</td><td>TikTok for Developers → Login Kit + Content Posting API. Until audited, posts are private only (SELF_ONLY).</td><td><code>TIKTOK_CLIENT_ID/SECRET</code></td></tr></table></div>
+          <p class="d">Click by click, with every screen: <code>deploy/app/POSTIZ_SETUP.md</code> §4. Meta and TikTok reviews can take days, so start them first.</p></div></li>
+        <li class="step"><input type="checkbox" id="s6c" aria-label="done"><div><div class="t">Add channels under the right customer <span class="tag you">You</span></div>
+          <p class="d">In Postiz → Add Channel, connect each account, then set its customer to <b>Dan Mejia</b> or <b>DepthMe</b>. These must match <code>postizCustomer</code> in <code>brands.json</code>, though case doesn't matter. Channels without a matching customer go to the first brand.</p></div></li>
+        <li class="step"><input type="checkbox" id="s6d" aria-label="done"><div><div class="t">Set posting time slots per channel <span class="tag you">You</span></div><p class="d">Postiz → each channel → Preferences → Time slots. Approved posts go into the next free slot, never in a burst (30 posts/hour limit).</p></div></li>
+        <li class="step"><input type="checkbox" id="s6e" aria-label="done"><div><div class="t">Generate the Postiz Public API key <span class="tag you">You</span></div>
+          <p class="d">Settings → Public API → Generate. Put it in <code>.env</code> as <code>POSTIZ_API_KEY</code>, then tell me and I'll restart the app. In the app, Profile → Accounts should then list every channel under its brand.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="phase" id="p7">
+    <div class="num">7</div>
+    <div class="body">
+      <h2>WhatsApp + Hermes</h2>
+      <p class="why">A separate Evolution API instance links a WhatsApp number to the stack. Alerts go into your groups, and anyone you allow can ask "hermes status".</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s7a" aria-label="done"><div><div class="t">Pick a bot number <span class="tag you">You</span></div><p class="d">A spare SIM or WhatsApp Business number is safest. Evolution links like WhatsApp Web, which is unofficial, so a personal number risks a ban.</p></div></li>
+        <li class="step"><input type="checkbox" id="s7b" aria-label="done"><div><div class="t">Create the instance and webhook <span class="tag me">Claude</span></div>
+          <div class="cmd"><pre>docker compose exec wa-bridge python bridge.py setup</pre><button type="button">Copy</button></div></div></li>
+        <li class="step"><input type="checkbox" id="s7c" aria-label="done"><div><div class="t">Scan the QR code <span class="tag you">You</span></div>
+          <div class="where">On your PC, keep this window open while you scan</div>
+          <div class="cmd"><pre>ssh -L 8085:127.0.0.1:8085 hermes</pre><button type="button">Copy</button></div>
+          <p class="d">Open <code>http://localhost:8085/manager</code> and sign in with <code>EVOLUTION_API_KEY</code> (I'll show you where to read it on the server). Open instance <b>dan-autopilot</b> → QR code. On the bot phone: WhatsApp → Settings → Linked devices → Link a device.</p></div></li>
+        <li class="step"><input type="checkbox" id="s7d" aria-label="done"><div><div class="t">Tell me the groups and members <span class="tag you">You</span></div>
+          <p class="d">For example <b>Creator OS · Dan</b>, <b>Creator OS · DepthMe</b>, <b>Creator OS · Ops</b>, each with its members' numbers (country code, no +). Everyone added gets a WhatsApp notice, so I create groups only after you confirm the list.</p></div></li>
+        <li class="step"><input type="checkbox" id="s7e" aria-label="done"><div><div class="t">Create groups, wire alerts, send a test, pin the app link <span class="tag me">Claude</span></div>
+          <div class="cmd"><pre>docker compose exec wa-bridge python bridge.py create-group "Creator OS · Ops" 2547XXXXXXXX</pre><button type="button">Copy</button></div>
+          <p class="d">The printed group IDs go into <code>WA_ALERT_JIDS</code>, and your number goes into <code>WA_ALLOWED_SENDERS</code>. Then a test message goes to each group with the <code>https://engine.depthme.app</code> link to pin.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section class="phase" id="p8">
+    <div class="num">8</div>
+    <div class="body">
+      <h2>First real run</h2>
+      <p class="why">One short video, start to finish, to prove each link in the chain.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s8a" aria-label="done"><div><div class="t">Drop a 1–3 min talking video into Dan's Drive INBOX <span class="tag you">You</span></div></div></li>
+        <li class="step"><input type="checkbox" id="s8b" aria-label="done"><div><div class="t">Watch it move through the app's Queue tab <span class="tag you">You</span></div><p class="d">Stages: ingest → transcribe (GPU) → plan (Claude) → render (GPU). Telegram and WhatsApp tell you when the batch is ready.</p></div></li>
+        <li class="step"><input type="checkbox" id="s8c" aria-label="done"><div><div class="t">Swipe: right posts, left bins, up sends a fix note <span class="tag you">You</span></div><p class="d">Right puts it in the next free slot, and the Calendar tab shows it. Up sends your note back to Claude, which re-edits the piece and returns it to the feed.</p></div></li>
+        <li class="step"><input type="checkbox" id="s8d" aria-label="done"><div><div class="t">Check logs, GPU spend, and the post state in Postiz <span class="tag me">Claude</span></div></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 9 -->
+  <section class="phase" id="p9">
+    <div class="num">9</div>
+    <div class="body">
+      <h2>Add another account</h2>
+      <p class="why">Each new creator or brand is a config entry, not code.</p>
+      <ol class="steps">
+        <li class="step"><input type="checkbox" id="s9a" aria-label="done"><div><div class="t">Add it to <code>deploy/brands.json</code> <span class="tag me">Claude</span></div>
+          <div class="cmd"><pre>{ "id": "newbrand", "name": "New Brand", "handle": "@newbrand", "initial": "N",
+  "tagline": "What it posts", "platforms": ["instagram", "tiktok"],
+  "postizCustomer": "New Brand" }</pre><button type="button">Copy</button></div>
+          <p class="d">Lowercase id with letters, digits or hyphens. <code>npm run check:brands</code> catches mistakes.</p></div></li>
+        <li class="step"><input type="checkbox" id="s9b" aria-label="done"><div><div class="t">Give it a Drive inbox and a Postiz customer <span class="tag you">You</span></div><p class="d">Set <code>DRIVE_INBOX_FOLDER_ID_NEWBRAND</code> in <code>.env</code>, then connect its channels in Postiz under a customer named exactly <b>New Brand</b>.</p></div></li>
+        <li class="step"><input type="checkbox" id="s9c" aria-label="done"><div><div class="t">Rebuild the app and restart the watcher <span class="tag me">Claude</span></div><p class="d">The brand then appears in the account switcher, the calendar, the Studio and the publisher.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <footer><span>Nothing posts without a swipe right. Never paste keys into a chat.</span><button type="button" id="reset">Clear my ticks</button></footer>
+</div>
+
+<script>
+(() => {
+  const KEY = 'creator-os-setup-ticks';
+  const boxes = [...document.querySelectorAll('.step input')];
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') } catch {}
+  const paint = () => {
+    const done = boxes.filter(b => b.checked).length;
+    document.getElementById('bar').style.width = (done / boxes.length * 100) + '%';
+    document.getElementById('pct').textContent = done + ' / ' + boxes.length;
+    document.querySelectorAll('.phase').forEach(p => {
+      const bs = [...p.querySelectorAll('.step input')];
+      p.classList.toggle('done', bs.length > 0 && bs.every(b => b.checked));
+    });
+  };
+  boxes.forEach(b => {
+    b.checked = !!saved[b.id];
+    b.addEventListener('change', () => {
+      saved[b.id] = b.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)) } catch {}
+      paint();
+    });
+  });
+  document.getElementById('reset').addEventListener('click', () => {
+    boxes.forEach(b => b.checked = false); saved = {};
+    try { localStorage.removeItem(KEY) } catch {}
+    paint();
+  });
+  document.querySelectorAll('.cmd button').forEach(btn => btn.addEventListener('click', async () => {
+    const pre = btn.parentElement.querySelector('pre');
+    try { await navigator.clipboard.writeText(pre.textContent); btn.textContent = 'Copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected'; }
+    setTimeout(() => btn.textContent = 'Copy', 1400);
+  }));
+  paint();
+})();
+</script>
