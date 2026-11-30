@@ -106,8 +106,14 @@ def _clients():
     return _tls.store, _tls.drive
 
 
+def _brand_root(drive, brand: str) -> str:
+    """DRIVE_OUTPUT_FOLDER_ID_<BRAND> if set (that brand's own output folder), else <OUTPUT>/<Brand name>."""
+    own = os.environ.get(f"DRIVE_OUTPUT_FOLDER_ID_{brand.upper().replace('-', '_')}")
+    return own or drive.folder(DRIVE_OUT, BRAND_DIR.get(brand, brand))
+
+
 def _batch_folder(drive, brand: str, created, title: str) -> str:
-    root = drive.folder(DRIVE_OUT, BRAND_DIR.get(brand, brand))
+    root = _brand_root(drive, brand)
     return drive.folder(root, f"{created:%Y-%m-%d} {PurePosixPath(title).stem}")
 
 
@@ -144,7 +150,7 @@ def task_piece_to_drive(p: dict) -> dict:
 def task_archive_upload(s: dict) -> dict:
     """App recording/upload -> DRIVE_OUTPUT_FOLDER_ID/<Brand>/App uploads/."""
     store, drive = _clients()
-    folder = drive.folder(drive.folder(DRIVE_OUT, BRAND_DIR.get(s["brand"], s["brand"])), "App uploads")
+    folder = drive.folder(_brand_root(drive, s["brand"]), "App uploads")
     ext = PurePosixPath(s["r2_key"]).suffix
     name = f"{s['created']:%Y-%m-%d} {PurePosixPath(s['title']).stem}{ext}"
     with tempfile.TemporaryDirectory() as tmp:
