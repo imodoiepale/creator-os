@@ -1,11 +1,12 @@
 import { ActionError, approve, reject, requestFix, retryPublish, undo } from '@/lib/pieces';
 import type { ApproveBody, UndoToken } from '@/lib/types';
+import { FIELDS, saveText, type Field } from '@/lib/regen';
 
 export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f-]{36}$/i;
 
 // POST /api/pieces/<id>  body: {action:'approve', ...ApproveBody} | {action:'reject', reason} |
-//                              {action:'fix', note} | {action:'undo', token} | {action:'retry'}
+//                              {action:'fix', note} | {action:'undo', token} | {action:'retry'} | {action:'text', field, value}
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
@@ -23,6 +24,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (!t || t.piece_id !== id) return Response.json({ error: 'bad undo token' }, { status: 400 });
         await undo(t);
         return Response.json({ ok: true });
+      }
+      case 'text': { // save a regenerated / restored field: {field, value}
+        const f = String(body.field) as Field;
+        if (!FIELDS.includes(f)) return Response.json({ error: 'unknown field' }, { status: 400 });
+        const v = body.value;
+        if (typeof v !== 'string' && !Array.isArray(v)) return Response.json({ error: 'value missing' }, { status: 400 });
+        return Response.json({ ok: true, ...(await saveText(id, f, Array.isArray(v) ? v.map(String) : v)) });
       }
       case 'retry':
         await retryPublish(id);

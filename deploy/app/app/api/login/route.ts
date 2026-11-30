@@ -1,22 +1,33 @@
 import { NextResponse } from 'next/server';
 import { checkPassword, SESSION_COOKIE, SESSION_DAYS, signSession } from '@/lib/auth';
+import { BodyTooLarge, clientIp, rateClear, rateCount, rateLimit, readJsonLimited, sameOrigin } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
-// Small in-memory brake on guessing: 8 tries per 10 minutes per IP.
-const tries = new Map<string, number[]>();
+// Brakes on guessing (deploy/SECURITY.md F12): 8 wrong tries per 10 minutes per IP (real IP = last
+// X-Forwarded-For hop, added by Caddy), and 40 wrong tries per 10 minutes from everyone together, so
+// many IPs cannot share the work. bcrypt cost 12 already makes each guess slow.
+const WINDOW = 600_000;
 
 export async function POST(req: Request) {
-  const ip = (req.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
-  const now = Date.now();
-  const recent = (tries.get(ip) || []).filter((t) => now - t < 600_000);
-  if (recent.length >= 8) return NextResponse.json({ error: 'Too many tries. Wait 10 minutes.' }, { status: 429 });
-  const { password } = (await req.json().catch(() => ({}))) as { password?: string };
-  if (!(await checkPassword(password || ''))) {
-    tries.set(ip, [...recent, now]);
+  if (!sameOrigin(req)) return NextResponse.json({ error: 'cross-site request refused' }, { status: 403 });
+  const ip = clientIp(req);
+  if (rateCount('login:' + ip, WINDOW) >= 8 || rateCount('login:*', WINDOW) >= 40) {
+    return NextResponse.json({ error: 'Too many tries. Wait 10 minutes.' }, { status: 429, headers: { 'Retry-After': '600' } });
+  }
+  let password = '';
+  try {
+    password = String((await readJsonLimited<{ password?: unknown }>(req, 4096)).password ?? '').slice(0, 256);
+  } catch (e) {
+    if (e instanceof BodyTooLarge) return NextResponse.json({ error: 'too large' }, { status: 413 });
+    throw e;
+  }
+  if (!(await checkPassword(password))) {
+    rateLimit('login:' + ip, Infinity, WINDOW);
+    rateLimit('login:*', Infinity, WINDOW);
     return NextResponse.json({ error: 'Wrong password' }, { status: 401 });
   }
-  tries.delete(ip);
+  rateClear('login:' + ip);
   const res = NextResponse.json({ ok: true });
   const secure = (req.headers.get('x-forwarded-proto') || new URL(req.url).protocol.replace(':', '')) === 'https';
   res.cookies.set(SESSION_COOKIE, signSession(), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_DAYS * 86400 });

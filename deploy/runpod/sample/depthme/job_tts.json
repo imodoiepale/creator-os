@@ -1,0 +1,13 @@
+{
+  "job_id": "00000000-0000-4000-8000-00000000d001",
+  "kind": "tts",
+  "piece_id": "00000000-0000-4000-8000-00000000dp01",
+  "source_id": null,
+  "inputs": [],
+  "tts": {"text": "The meanest voice you hear all day is yours. It talks before your feet touch the floor, and it is still talking when you turn off the light. You can't shout it down, but you can give it better lines. Tonight, write one thing you handled well, and say it back to yourself. Slowly, repeat it until it sounds like you. That's how a kinder voice is trained.",
+          "model": "eleven_multilingual_v2"},
+  "outputs": [{"path": "out/voice.wav",  "r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/voice.wav"},
+              {"path": "out/words.json", "r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/words.json"}],
+  "env": {},
+  "timeout_s": 300
+}

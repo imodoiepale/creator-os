@@ -621,3 +621,13 @@ Next steps (new session):
 - Raw: `raw/IMG_4949.MOV`, moved from Downloads. iPhone 4K 30 fps, 11:52, 2026-04-18, a locked wide of Dan + a teacher seated among stupas at sunset.
 - Dan's 7 existing Shorts (Drive folder `1vtaLw5rsdOpsJUjQEwPgCF-uhLg-_zkK`) are downloaded to `existing/`.
 - Task: find the sections not yet clipped, plan new Shorts (or 5 fresh + ~3 revamps) in the new premium monk style, and show the plan first.
+
+## 2026-11-30 Luang Pi Peem wisdom Shorts (edits/expand-mind) - DELIVERED
+- 6 Shorts (61-87 s) in `out/2026-11-30/pending/LUANG-PI-PEEM-WISDOM-SHORTS/`, uploaded to Drive `SHORT CONTENT/LUANG PI PEEM WISDOM SHORTS/`
+  (1 What Happens When You Die, 2 Is Hell Real, 3 If You're Not Your Thoughts Who Are You, 4 The Core Teaching of Buddhism Let Go,
+  5 Your Thoughts Are the Thief of Your Happiness, 6 Why Is the Mind So Negative).
+- Final QA: black/freeze 0, -15.1..-15.3 LUFS, TP <= -1.6, 1-s video peak <= 13.3 Mb/s (encode now maxrate 10M / bufsize 6M),
+  `work/timing_audit.py` on every final (voice sync 0 ms, captions vs voice onsets, giant words vs splice-tested onsets).
+- Giant words were up to 0.4 s early (Whisper compresses phrase starts): now pinned with `GIANT t=[...]` (giant.py) from 5 ms energy + prefix/splice tests.
+- Left in the audio on purpose: micro-stutters with no silence to cut in (S1 "you, you", S2 "if, if", S4 "something something",
+  S5 "the, the", S6 "trying, trying"); captions show each word once. A trial cut in S6 removed "always" instead (caught by prefix test, reverted).

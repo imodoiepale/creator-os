@@ -1,5 +1,6 @@
 import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
+import { isSlideKey } from './security';
 import { fetchToFile, mediaUrl, storageMode } from './storage';
 import {
   cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError,
@@ -10,6 +11,8 @@ import type { Brand } from './brands';
 import { renderCarousel, renderPlannedCarousels } from './carousel';
 import { maybeCollect } from './analytics';
 import { notify } from './notify';
+import { planDate } from './slots';
+import { checkReady } from './ready-notify';
 
 // Publisher: approved pieces -> Postiz. Runs inside the app container (instrumentation.ts starts it).
 //
@@ -41,7 +44,7 @@ type JobRow = {
   result: { media?: { video?: Media; thumb?: Media; slides?: Media[] }; create_calls?: string[]; error?: string } | null;
 };
 type PieceRow = {
-  id: string; brand: Brand; format: '9x16' | '16x9' | '4x5'; slides: Slides | null; title: string | null; hook: string | null; caption: string | null;
+  id: string; brand: Brand; slot: number | null; meta: { description?: string } | null; format: '9x16' | '16x9' | '4x5'; slides: Slides | null; title: string | null; hook: string | null; caption: string | null;
   hashtags: string[] | null; platforms: string[]; video_key: string | null; thumb_key: string | null; status: string;
 };
 
@@ -103,6 +106,7 @@ export function buildPosts(
   const caption = (piece.caption || '').trim();
   const social = [caption, hashLine(tags)].filter(Boolean).join('\n\n');
   const link = trackedLink(piece.id, 'youtube');
+  const ytText = (piece.meta?.description || '').trim() || caption; // YouTube description (regenerated in the app) or the caption
   const posts: PostItem[] = [];
   const isCarousel = piece.format === '4x5';
   const imgs = isCarousel ? (media.slides || []).slice(0, 10) : [media.video!];
@@ -113,7 +117,7 @@ export function buildPosts(
     if (p === 'youtube') {
       posts.push({
         integration: { id: i.id },
-        value: [{ content: clip(link ? `${caption}\n\n${link}\n\n${hashLine(tags)}`.trim() : social, 4900), image: [media.video!] }],
+        value: [{ content: clip(link ? `${ytText}\n\n${link}\n\n${hashLine(tags)}`.trim() : [ytText, hashLine(tags)].filter(Boolean).join('\n\n'), 4900), image: [media.video!] }],
         settings: {
           __type: 'youtube',
           title: clip((piece.title || piece.hook || 'Untitled').trim(), 100),
@@ -222,7 +226,7 @@ async function publishOne(): Promise<boolean> {
   if (!job) return false;
   try {
     const [piece] = await q<PieceRow>(
-      `SELECT id, brand, format, title, hook, caption, hashtags, platforms, video_key, thumb_key, status, slides FROM pieces WHERE id=$1`,
+      `SELECT id, brand, slot, meta, format, title, hook, caption, hashtags, platforms, video_key, thumb_key, status, slides FROM pieces WHERE id=$1`,
       [job.piece_id],
     );
     if (!piece || piece.status !== 'approved') {
@@ -231,6 +235,10 @@ async function publishOne(): Promise<boolean> {
     }
     if (piece.format === '4x5') piece.platforms = piece.platforms.filter((p) => p !== 'youtube');
     if (piece.format !== '4x5' && !piece.video_key) throw new PostizError('piece has no video_key', 0);
+    // a piece may only publish its own files: video_key/thumb_key are written from job outputs (deploy/SECURITY.md F4)
+    for (const k of [piece.video_key, piece.thumb_key]) {
+      if (k && !k.startsWith(`pieces/${piece.id}/`)) throw new PostizError(`refusing to publish ${k}: not under pieces/${piece.id}/`, 0);
+    }
     // channels chosen in the approve sheet ("<brand>:<platform>"); older jobs: the piece's brand x platforms
     const keys = (job.payload.channels?.length ? job.payload.channels : piece.platforms.map((p) => `${piece.brand || DEFAULT_BRAND}:${p}`))
       .filter((k) => !(piece.format === '4x5' && k.endsWith(':youtube')));
@@ -251,9 +259,13 @@ async function publishOne(): Promise<boolean> {
     if (piece.format === '4x5') {
       if (!media.slides?.length) {
         let slides = piece.slides;
-        if (!slides?.rendered_at || slides.slides.some((x) => !x.png_key)) slides = (await renderCarousel(piece.id)).slides;
+        if (!slides?.rendered_at || slides.slides.some((x) => !isSlideKey(x.png_key, piece.id))) slides = (await renderCarousel(piece.id)).slides;
         const up: Media[] = [];
-        for (const sl of slides!.slides.slice(0, 10)) up.push(await uploadKey(sl.png_key!, 'image/png'));
+        for (const sl of slides!.slides.slice(0, 10)) {
+          // only this piece's own rendered slides can go public (png_key comes from slide JSON)
+          if (!isSlideKey(sl.png_key, piece.id)) throw new Error(`slide ${sl.n}: unexpected png_key`);
+          up.push(await uploadKey(sl.png_key, 'image/png'));
+        }
         media.slides = up;
         await saveResult(job.id, { media });
       }
@@ -267,13 +279,14 @@ async function publishOne(): Promise<boolean> {
       await saveResult(job.id, { media });
     }
 
-    // 2. Date.
+    // 2. Date: "now", the piece's DepthMe slot, or the latest of Postiz's next free slots; then platform_caps
+    //    (a channel at its per_day cap moves the post to the next day, recorded in jobs.result.rolled).
     let type: 'now' | 'schedule' = 'schedule';
     let date = new Date(Date.now() + 60_000);
     if (job.payload.when === 'now') {
       type = 'now';
       date = new Date();
-    } else {
+    } else if (piece.slot == null) {
       for (const tg of targets) {
         const p = tg.platform;
         try {
@@ -285,6 +298,11 @@ async function publishOne(): Promise<boolean> {
         }
       }
     }
+    const plan = await planDate({ pieceId: piece.id, brand: piece.brand, slot: piece.slot, keys: targets.map((t) => t.key), when: job.payload.when === 'now' ? 'now' : 'slot', base: date });
+    date = plan.date;
+    if (plan.date.getTime() > Date.now() + 120_000) type = 'schedule';
+    await saveResult(job.id, { rolled: plan.rolled });
+    if (plan.rolled) log(`job ${job.id}: ${plan.rolled.reason} -> ${plan.rolled.to}`);
 
     // 3. Create (rate-limited). Record the call before sending so a crash still counts it.
     const body: CreatePostRequest = { type, date: date.toISOString(), shortLink: false, tags: [], posts: buildPosts(piece, job, targets, media) };
@@ -401,5 +419,12 @@ export function startPublisher(): void {
   if (st.timer) return;
   const every = Math.max(5, Number(process.env.PUBLISHER_INTERVAL_S || 20)) * 1000;
   st.timer = setInterval(() => void tick(), every);
+  // ready alerts on their own clock, so a slow upload or render never delays them
+  let checking = false;
+  setInterval(() => {
+    if (checking) return;
+    checking = true;
+    checkReady().catch((e) => log('ready alerts', (e as Error).message)).finally(() => { checking = false; });
+  }, Number(process.env.NOTIFY_READY_CHECK_S || 15) * 1000);
   log(`started, every ${every / 1000}s, limit ${rateLimit()}/h`);
 }

@@ -1,0 +1,98 @@
+import { q } from './db';
+import { hermesStream, type HermesMsg } from './hermes';
+import { normTags } from './types';
+import { ActionError } from './pieces';
+
+// Regenerate one text field of a piece with Hermes, streamed to the phone. Nothing is saved by the stream:
+// the app shows the new text next to the old one, and "Use it" saves it with saveText(), which keeps the
+// previous versions in pieces.meta.text_versions (last 5 per field) so any of them can be restored.
+//   title       : YouTube title (pieces.title, 2-100 chars)
+//   description : YouTube description (pieces.meta.description; the publisher uses it for YouTube, caption elsewhere)
+//   caption     : Instagram / TikTok caption (pieces.caption)
+//   hashtags    : pieces.hashtags (3-5, no #)
+
+export type Field = 'title' | 'description' | 'caption' | 'hashtags';
+export const FIELDS: Field[] = ['title', 'description', 'caption', 'hashtags'];
+type Row = {
+  id: string; brand: string; format: string; status: string; title: string | null; hook: string | null; caption: string | null;
+  hashtags: string[] | null; meta: Record<string, unknown> | null; source_title: string; recipe: string; duration_s: number | null;
+};
+
+async function load(id: string): Promise<Row> {
+  const [r] = await q<Row>(
+    `SELECT p.id, p.brand, p.format, p.status, p.title, p.hook, p.caption, p.hashtags, p.meta, s.title AS source_title, p.recipe, p.duration_s::float8 AS duration_s
+     FROM pieces p JOIN sources s ON s.id = p.source_id WHERE p.id = $1`,
+    [id],
+  );
+  if (!r) throw new ActionError('piece not found', 404);
+  return r;
+}
+export const current = (r: Pick<Row, 'title' | 'caption' | 'hashtags' | 'meta'>, f: Field): string =>
+  f === 'title' ? r.title || '' : f === 'caption' ? r.caption || '' : f === 'hashtags' ? (r.hashtags || []).map((t) => '#' + t).join(' ')
+    : String((r.meta as { description?: string } | null)?.description || '');
+
+const VOICE = {
+  dan: `Dan Mejia: a former monk who travels and teaches meditation and Buddhist psychology in plain, warm, direct words. No hype, no emojis spam (one at most), no clickbait lies; curiosity and a clear promise.`,
+  depthme: `DepthMe (@depthme.app): a self-reflection app (morning intentions, night reflections, shadow work, a journal, affirmations played back in your own voice). Calm, intimate, second person. No health claims, no invented numbers or reviews.`,
+};
+const RULES: Record<Field, string> = {
+  title: 'A YouTube title, 40-70 characters (hard max 100). Front-load the curiosity or the payoff; include the main search word; no quotes, no hashtags, no ALL CAPS sentences (one CAPS word is fine). Output only the title.',
+  description: 'A YouTube description: first line = the hook with the search keyword (it shows in search); then 2-4 short paragraphs that add to the video (what you will learn / why it matters); then one line inviting to subscribe; then 3 hashtags on the last line. No links, no timestamps unless given. Output only the description.',
+  caption: 'An Instagram / TikTok caption: first line = the hook with a search keyword; then 2-5 short lines that add to the video; one clear ask (save, send, comment a word). Under 600 characters. No hashtags (they are separate). Output only the caption.',
+  hashtags: 'Exactly 5 hashtags, most specific first, mixing one broad and four niche tags; lowercase, no spaces, each starting with #, on one line separated by spaces. Output only the hashtags.',
+};
+
+export async function regenPrompt(id: string, field: Field, hint: string): Promise<{ messages: HermesMsg[]; before: string }> {
+  const r = await load(id);
+  if (!FIELDS.includes(field)) throw new ActionError('unknown field', 400);
+  if (['posted', 'scheduled'].includes(r.status)) throw new ActionError(`piece is ${r.status}: its text is already in Postiz`);
+  if (r.format === '4x5' && (field === 'title' || field === 'description')) throw new ActionError('carousels have no YouTube title or description', 400);
+  const kind = r.format === '9x16' ? `a ${Math.round(r.duration_s || 60)} s vertical Short / Reel / TikTok` : r.format === '16x9' ? `a ${Math.round((r.duration_s || 600) / 60)} min YouTube long-form video` : 'an Instagram / TikTok carousel';
+  const before = current(r, field);
+  const ctx = [
+    `Piece: ${kind}, from "${r.source_title}" (recipe ${r.recipe}).`,
+    r.hook ? `On-screen hook: ${r.hook.replace(/\*/g, '')}` : '',
+    r.title ? `Current title: ${r.title}` : '',
+    r.caption ? `Current caption: ${r.caption}` : '',
+    (r.hashtags || []).length ? `Current hashtags: ${(r.hashtags || []).map((t) => '#' + t).join(' ')}` : '',
+    before && field === 'description' ? `Current description: ${before}` : '',
+  ].filter(Boolean).join('\n');
+  return {
+    before,
+    messages: [
+      { role: 'system', content: `You write social copy for ${(VOICE as Record<string, string>)[r.brand] || VOICE.dan} Reply with the requested text only: no preamble, no quotes around it, no explanation.` },
+      { role: 'user', content: `${ctx}\n\nWrite a NEW ${field} (different from the current one). ${RULES[field]}${hint ? `\nDirection from the reviewer: ${hint.slice(0, 500)}` : ''}` },
+    ],
+  };
+}
+
+export async function* regenStream(id: string, field: Field, hint: string): AsyncGenerator<string> {
+  const { messages } = await regenPrompt(id, field, hint);
+  yield* hermesStream(messages);
+}
+
+/** Clean what the model wrote into the stored shape of the field. */
+export function clean(field: Field, text: string): string | string[] {
+  const t = text.trim().replace(/^["“']+|["”']+$/g, '').trim();
+  if (field === 'hashtags') return normTags(t.split(/[\s,]+/).filter((w) => w.startsWith('#') || /^[a-z0-9_]+$/i.test(w))).slice(0, 5);
+  if (field === 'title') return t.split('\n')[0].slice(0, 100);
+  return t.slice(0, field === 'caption' ? 2200 : 4900);
+}
+
+/** Save a field (regenerated or restored) on a piece still in review; keeps the old value in meta.text_versions. */
+export async function saveText(id: string, field: Field, value: string | string[]): Promise<{ before: string; after: string }> {
+  const r = await load(id);
+  if (!FIELDS.includes(field)) throw new ActionError('unknown field', 400);
+  if (!['ready', 'qa_failed', 'planned', 'fix_requested'].includes(r.status)) throw new ActionError(`piece is ${r.status}: edit it before approving`);
+  const v = typeof value === 'string' ? clean(field, value) : normTags(value).slice(0, 30);
+  const before = current(r, field);
+  const versions = ((r.meta?.text_versions || {}) as Record<string, { v: string; at: string }[]>);
+  const list = [{ v: before, at: new Date().toISOString() }, ...(versions[field] || [])].filter((x) => x.v).slice(0, 5);
+  const meta = { ...(r.meta || {}), text_versions: { ...versions, [field]: list } } as Record<string, unknown>;
+  if (field === 'description') meta.description = v as string;
+  await q(
+    `UPDATE pieces SET title = $2, caption = $3, hashtags = $4, meta = $5, updated_at = now() WHERE id = $1`,
+    [id, field === 'title' ? v : r.title, field === 'caption' ? v : r.caption, field === 'hashtags' ? v : r.hashtags || [], JSON.stringify(meta)],
+  );
+  return { before, after: Array.isArray(v) ? v.map((t) => '#' + t).join(' ') : v };
+}

@@ -14,6 +14,7 @@ import { IconChevron, IconDown, IconImage, IconSparkle, IconTrash, IconUp } from
 const LAYOUTS: { id: SlideLayout; label: string }[] = [
   { id: 'cover', label: 'Cover' }, { id: 'point', label: 'Point' }, { id: 'story', label: 'Story' },
   { id: 'quote', label: 'Quote' }, { id: 'list', label: 'List' }, { id: 'split', label: 'Instead/Try' }, { id: 'cta', label: 'CTA' },
+  { id: 'mood', label: 'Mood' },
 ];
 
 /** Carousel editor: live 1080x1350 previews (same renderer as the final post), slide list, text, image picker. */
@@ -124,7 +125,19 @@ export function StudioEditor({ id }: { id: string }) {
         <button className="pill-btn" disabled={!!busy} onClick={() => action('review')}>{busy === 'review' ? '…' : 'Send to review'}</button>
       </header>
 
-      <div className="ed-preview">
+      <div className="ed-look">
+        <div className="seg sm" role="group" aria-label="Look">
+          {(['dan', 'depthme'] as const).map((th) => (
+            <button key={th} className={(slides.theme || (p.brand === 'depthme' ? 'depthme' : 'dan')) === th ? 'on' : ''} onClick={() => { const next = { ...slides, theme: th }; setSlides(next); schedule(next, meta); }}>{th === 'dan' ? 'Dan look' : 'DepthMe look'}</button>
+          ))}
+        </div>
+        <div className="seg sm" role="group" aria-label="Size">
+          {(['4x5', '3x4'] as const).map((a) => (
+            <button key={a} className={(slides.aspect || '4x5') === a ? 'on' : ''} onClick={() => { const next = { ...slides, aspect: a }; setSlides(next); schedule(next, meta); }}>{a === '4x5' ? '4:5' : '3:4 TikTok'}</button>
+          ))}
+        </div>
+      </div>
+      <div className={`ed-preview ${slides.aspect === '3x4' ? 'a34' : ''}`}>
         <div className="embla" ref={emblaRef}>
           <div className="embla-track">
             {slides.slides.map((s) => (
@@ -161,7 +174,7 @@ export function StudioEditor({ id }: { id: string }) {
               <button key={l.id} className={cur.layout === l.id ? 'on' : ''} onClick={() => setCur({ layout: l.id })}>{l.label}</button>
             ))}
           </div>
-          <label className="lbl">{cur.layout === 'split' ? 'Instead of' : 'Text'} <span className="hint">*word* = yellow</span></label>
+          <label className="lbl">{cur.layout === 'split' ? 'Instead of' : 'Text'} <span className="hint">*word* = {(slides.theme || p.brand) === 'depthme' ? 'gold' : 'yellow'}</span></label>
           <textarea rows={3} value={cur.text} onChange={(e) => setCur({ text: e.target.value })} />
           <label className="lbl">{cur.layout === 'split' ? 'Try' : cur.layout === 'list' ? 'Items (one per line)' : cur.layout === 'quote' ? 'Attribution' : 'Supporting line'}</label>
           <textarea rows={cur.layout === 'list' ? 5 : 2} value={cur.sub || ''} onChange={(e) => setCur({ sub: e.target.value })} />

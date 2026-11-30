@@ -1,0 +1,137 @@
+{
+ "_readme": "Findings reviewed and accepted (deploy/SECURITY.md 'Accepted'). rule and path are regexes. Add an entry only with a reason; never accept a new HIGH without a SECURITY.md line.",
+ "gitleaks": [
+  {
+   "rule": "generic-api-key",
+   "path": "\\.next(-local)?/",
+   "reason": "Next.js per-build preview/encryption keys in ignored build output; never shipped (dockerignore), regenerated per build"
+  }
+ ],
+ "semgrep": [
+  {
+   "rule": "tarfile-extractall-traversal",
+   "path": "deploy/runpod/handler\\.py",
+   "reason": "extractall(filter='data') refuses absolute paths, .., links out and devices (registry rule does not see the filter)"
+  },
+  {
+   "rule": "eval-detected",
+   "path": "^(tools/|\\.claude/skills/)",
+   "reason": "evaluates literals from the edit's own Python files (reframe.py, make_dyn.py, full_assemble.py) or ffprobe's frame rate; those files run as code in the same bundle anyway"
+  },
+  {
+   "rule": "subprocess-shell-true",
+   "path": "^(tools/|\\.claude/skills/)",
+   "reason": "fixed render command with an id from the edit's own spec, inside the bundle sandbox"
+  },
+  {
+   "rule": "dangerous-subprocess-use-tainted-env-args",
+   "path": "^(tools/|\\.claude/skills/|deploy/vps/orchestrator/claude_runner\\.py)",
+   "reason": "engine CLI tools pass their own argv to ffmpeg/claude as a list (no shell)"
+  },
+  {
+   "rule": "insecure-hash-algorithm-(md5|sha1)",
+   "path": ".",
+   "reason": "cache keys and Drive checksums, not security"
+  },
+  {
+   "rule": "missing-integrity",
+   "path": "^(tools/|\\.claude/skills/)",
+   "reason": "HyperFrames/graphics templates rendered offline by headless Chrome; pinned CDN versions. Residual: SECURITY.md R6"
+  },
+  {
+   "rule": "dynamic-urllib-use-detected",
+   "path": "^(deploy/runpod/(rp|handler)\\.py|\\.claude/skills/dan-brand-callouts/)",
+   "reason": "fixed hosts (RunPod API, ElevenLabs, logo CDNs), no user-controlled URL"
+  },
+  {
+   "rule": "request-with-http",
+   "path": "deploy/vps/wa-bridge/bridge\\.py",
+   "reason": "internal Docker network (evolution:8080, hermes:8642), never leaves the host"
+  },
+  {
+   "rule": "sqlalchemy-execute-raw-query",
+   "path": "\\.claude/skills/dan-autopilot/scripts/autopilot\\.py",
+   "reason": "column names come from a fixed allowlist (title/hook/caption), values are bound parameters"
+  },
+  {
+   "rule": "insecure-file-permissions",
+   "path": "\\.claude/skills/dan-shorts-chop/scripts/bundle/make_bundle\\.py",
+   "reason": "chmod +x render.sh inside the bundle folder"
+  },
+  {
+   "rule": "dan-ts-fetch-dynamic-url",
+   "path": "deploy/app/lib/(notify|storyblocks|hermes|postiz)\\.ts",
+   "reason": "URL from server env (WA_NOTIFY_URL, HERMES_API_URL) or from the Storyblocks API response, not from users or Claude"
+  },
+  {
+   "rule": "dan-ts-fetch-dynamic-url",
+   "path": "deploy/app/lib/carousel\\.ts",
+   "reason": "only after safeImageUrl() (allowlisted https host); probe F9 proves it"
+  },
+  {
+   "rule": "dangerous-os-exec-tainted-env-args",
+   "path": "\\.claude/skills/security-audit/scripts/audit\\.py",
+   "reason": "the audit re-runs itself under its own tools venv with its own argv"
+  },
+  {
+   "rule": "detect-non-literal-regexp",
+   "path": "deploy/app/lib/security\\.ts",
+   "reason": "isSlideKey builds the pattern from a piece id stripped to [0-9a-f-] first: no ReDoS, no injection"
+  },
+  {
+   "rule": "missing-user",
+   "path": "deploy/runpod/Dockerfile",
+   "reason": "the handler must start as root to run each bundle as uid 1001 (DAN_RENDER_UID); model-written code never runs as root (F2)"
+  },
+  {
+   "rule": "dan-compose-shared-env-file",
+   "path": "deploy/vps/docker-compose\\.yml",
+   "reason": "with F1 the orchestrator loop keeps .env but Claude runs as uid agent with an allowlisted env and cannot read the loop's environment"
+  },
+  {
+   "rule": "last-user-is-root",
+   "path": "deploy/vps/hermes/Dockerfile",
+   "reason": "Hermes' base image starts as root (s6 /init); server step 4 checks the gateway user (F5)"
+  }
+ ],
+ "bandit": [
+  {
+   "rule": "B324",
+   "path": ".",
+   "reason": "md5/sha1 for cache keys"
+  },
+  {
+   "rule": "B602",
+   "path": "^(tools/|\\.claude/skills/)",
+   "reason": "see semgrep subprocess-shell-true"
+  }
+ ],
+ "hadolint": [
+  {
+   "rule": "DL3002",
+   "path": "deploy/vps/hermes/Dockerfile",
+   "reason": "see semgrep last-user-is-root (F5, server step 4)"
+  }
+ ],
+ "trivy": [
+  {
+   "rule": "DS-0002",
+   "path": "runpod/Dockerfile",
+   "reason": "handler root by design, bundles as uid 1001 (F2)"
+  },
+  {
+   "rule": "DS-0002",
+   "path": "vps/hermes/Dockerfile",
+   "reason": "base image starts as root (F5, server step 4)"
+  }
+ ],
+ "osv": [],
+ "nuclei": [],
+ "zap": [
+  {
+   "rule": "10055",
+   "path": "CSP: (script|style)-src unsafe-inline|CSP: Wildcard Directive",
+   "reason": "Next.js inline bootstrap needs 'unsafe-inline' unless nonce-based CSP is added (SECURITY.md R5); img-src https: for platform avatars"
+  }
+ ]
+}

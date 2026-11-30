@@ -1,0 +1,19 @@
+id: dan-missing-headers
+info:
+  name: Dan Autopilot - security headers missing
+  author: security-audit
+  severity: medium
+http:
+  - method: GET
+    path: ["{{BaseURL}}/login"]
+    matchers-condition: or
+    matchers:
+      - type: dsl
+        name: csp
+        dsl: ["!contains(tolower(header), 'content-security-policy')"]
+      - type: dsl
+        name: nosniff
+        dsl: ["!contains(tolower(header), 'x-content-type-options')"]
+      - type: dsl
+        name: frame
+        dsl: ["!contains(tolower(header), 'x-frame-options') && !contains(tolower(header), 'frame-ancestors')"]

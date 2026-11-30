@@ -144,3 +144,67 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
   real QA failure or your fix note.
 - Hermes: alerts and the daily health check are plain scripts that never call a model. The model runs only when
   you ask Hermes a question, on Haiku. If Hermes uses an API key, set a monthly spend limit in the Anthropic console.
+
+## DepthMe 10-a-day (added; from research/depthme/2026-11-20/REPORT.md)
+
+- Daily source: the orchestrator inserts one `sources` row per day for each brand with active `brand_slots`
+  (`kind='daily'`, `drive_file_id='<brand>-daily-<YYYY-MM-DD>'`, no R2 original, status `planning`) and starts a
+  `plan` job with `MODE=plan DAN_SKILL=depthme-daily-10`. The planner writes one piece per active slot, with
+  `pieces.slot` and `pieces.meta` (`slot, device, hook_pattern, trigger, guide`).
+- `brand_slots` holds the 10 DepthMe slots (seeded from the `depthme-daily-10` skill). An approved piece with a
+  `slot` is scheduled at that day's slot time (the next free day if it has passed). The app shows "x/10 approved".
+- `platform_caps`: the publisher never posts more than `per_day` to one brand account (DepthMe: TikTok 4,
+  Instagram 5, YouTube 6). Extra approvals roll to the next day.
+- Carousel themes: `pieces.slides.theme = "dan" | "depthme"` (default from `brand`), new layout `mood`, optional
+  `pieces.slides.aspect = "4x5" | "3x4"` (TikTok 1080x1440). DepthMe theme: midnight #050814, gold #F2CC66,
+  violet #8B6BFF, Outfit + JetBrains Mono.
+- Video recipes `dm-hook-captions`, `dm-affirmation-claim`, `dm-signs-list`, `dm-journal-prompt` are HyperFrames
+  templates (`.claude/skills/depthme-daily-10/templates/`). Their bundles carry the template folder + `vars.json`
+  and run `npx hyperframes render --variables-file vars.json`; the GPU image has Node 22, the HyperFrames CLI,
+  Chrome headless shell and `/assets/depthme/`.
+- Voice: a `tts` job kind renders DepthMe's chosen ElevenLabs voice (never a user's cloned voice) with word timings
+  into the bundle. `ELEVENLABS_API_KEY` in `deploy/.env`.
+
+## Progress, ETA and job archive (added)
+
+- `stage_times jsonb` on `sources` and `pieces` (the orchestrator stamps each stage when it is entered:
+  sources `queued, transcribing, planning, rendering, done | failed`; pieces `queued, rendering, qa, ready | qa_failed`),
+  `eta_at` on `sources`, `pieces` and `jobs`, and `jobs.started_at / finished_at`. ETAs are the median of the last
+  finished jobs of the same kind (and format for renders); with no history the blueprint's planning numbers are used
+  (transcribe 3 min + 2 s per minute of footage, plan 8 min, daily plan 6 min, tts 30 s, render 9x16 6 min,
+  16x9 20 min, 4x5 1 min in the app). The view `autopilot_progress` gives one row per source for the app.
+- Alerts: "batch ready" per source; for a batch of `PIECE_ALERT_MIN` (10) pieces or more, also "N more ready (x/total)",
+  each piece once, at most every 5 min per source.
+- Every finished job (done or failed) is archived to Drive at `<Dan|DepthMe>/<YYYY-MM-DD> <source>/_jobs/<job_id>/`
+  (`jobs.archive_drive_id`): `result.json` (status, result, cost, times) plus, by kind: transcribe `transcript.json`;
+  plan/refix the planner's work files (slate, plans, claude.json; no media); render `job.json`, `render.sh`,
+  `bundle.tar.gz` (the bundle without video files, so no raw media is duplicated) and `qa.json`; tts `words.json`.
+  `remake`: `python3 /app/remake.py --piece <id>` (or `autopilot.py remake`) re-queues a piece's render from its
+  archived bundle; the raw file comes back from Drive if R2 deleted it.
+- VPS disk: temp files are deleted right after each upload, the planner's `/work/<job_id>` after its archive;
+  the orchestrator alerts once a day when the disk is 80 % full (`DISK_ALERT_PCT`).
+
+## Security rules (all lanes; deploy/SECURITY.md has the why)
+
+- **Untrusted text** = transcripts, Drive names/titles, fix notes, reject reasons, feedback, chat messages, comments,
+  anything Claude or Hermes wrote. It may steer an *edit*, never a permission. New code never builds a shell
+  command, SQL string, URL to fetch, or storage key from it without an allowlist check.
+- **Claude (claude -p) runs as the `agent` user** with an env built by `orchestrator/agent_env.py` (allowlist) and the
+  `dan_planner` DB role. Never pass `dict(os.environ)` to it; a new secret is invisible to Claude unless it is added
+  to the allowlist on purpose (and then it is in SECURITY.md).
+- **GPU jobs are gated twice**: `validate_gpu_payload()` in the orchestrator before RunPod, `allowed_output()` in the
+  handler. A job writes only `pieces/<its piece_id>/...` (transcribe: `sources/<source_id>/transcript.json`), reads
+  only `sources/ pieces/ storyblocks/ assets/`, carries its own `bundles/<job_id>.tar.gz`, no secret-like or loader
+  env names (`LD_*`, `*KEY*`, `*TOKEN*`...), timeout <= 7200 s. The bundle runs as uid 1001 with an allowlisted env.
+- **The app publishes only a piece's own files**: `video_key`/`thumb_key` under `pieces/<id>/`, slides
+  `pieces/<id>/slide-<n>.png`. Slide JSON never carries URLs or keys from Claude: `image_query` / `storyblocks_id`
+  only; the server fetches images only from the Storyblocks preview CDN (`IMAGE_FETCH_HOSTS`).
+- **Database roles**: `dan` owner (orchestrator loop, migrations), `dan_app`, `dan_watcher`, `dan_planner`,
+  `hermes_ro`, `evolution` (own DB). A new table: the app gets it by default privileges; planner/watcher/hermes only
+  by an explicit GRANT in `deploy/vps/initdb/04-least-privilege.sh`.
+- **Edge**: only Caddy publishes ports (80/443); admin UIs (Evolution manager, Temporal, Postgres) stay internal or on
+  127.0.0.1 behind SSH. Postiz sign-up stays closed. Every state-changing app request must carry this app's Origin.
+- **Webhooks**: HMAC over the raw body, constant-time compare, body <= 16 KB, a signed body is accepted once per 24 h.
+- **Supply chain**: exact versions everywhere (`==`, npm exact, image tags, and digests on the server); downloads
+  in Dockerfiles carry a sha256.
+- **Before every deploy**: `python3 .claude/skills/security-audit/scripts/audit.py` ends with PASS.

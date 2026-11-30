@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open as fsOpen, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createReadStream } from 'node:fs';
 import { q } from './db';
 import { localPath, storageMode } from './storage';
+import { looksLikeVideo } from './security';
 import type { Brand } from './brands';
 
 // Record / upload from the phone straight into the autopilot.
@@ -17,9 +18,15 @@ import type { Brand } from './brands';
 // 3. complete -> object in R2, then INSERT sources (..., status 'uploaded', drive_file_id 'app-upload-<uuid>')
 
 export const CHUNK = 8 * 1024 * 1024;
+export const MAX_BYTES = 20 * 1024 ** 3;
+// Limits (deploy/SECURITY.md F8): an upload may only fill the size it declared at start (+1 part of
+// slack), at most MAX_OPEN uploads are open at once and an open upload expires after a day; the finished
+// object must start like a video container (ftyp / EBML), else it is deleted before any worker parses it.
+const MAX_OPEN = 12;
+const TTL_MS = 24 * 3600_000;
 const EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.insv']);
 
-type Up = { key: string; ext: string; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null };
+type Up = { key: string; ext: string; size: number; maxParts: number; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null };
 const g = globalThis as unknown as { __danUploads?: Map<string, Up> };
 const ups = () => (g.__danUploads ||= new Map());
 
@@ -42,13 +49,27 @@ export function extOf(filename: string, type: string): string {
   return '.mp4';
 }
 
-export async function startUpload(b: { filename: string; type: string; title: string; brand: Brand; duration_s?: number | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
+export class UploadRefused extends Error {}
+
+function openUpload(id: string): Up {
+  const up = ups().get(id);
+  if (!up || Date.now() - up.created > TTL_MS) {
+    if (up) void abortUpload(id);
+    throw new UploadGone('upload not found (server restarted?): start again');
+  }
+  return up;
+}
+
+export async function startUpload(b: { filename: string; type: string; size: number; title: string; brand: Brand; duration_s?: number | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
+  if (!Number.isFinite(b.size) || b.size < 1000 || b.size > MAX_BYTES) throw new UploadRefused('bad file size');
+  for (const [id, u] of ups()) if (Date.now() - u.created > TTL_MS) await abortUpload(id);
+  if (ups().size >= MAX_OPEN) throw new UploadRefused('too many uploads in progress: finish or cancel one first');
   const ext = extOf(b.filename, b.type);
   const title = (b.title || b.filename || 'Recorded on the phone').slice(0, 200);
   const row = { id: randomUUID() };
   const key = `sources/${row.id}/original${ext}`;
   const duration = b.duration_s && Number.isFinite(b.duration_s) ? b.duration_s : null;
-  const up: Up = { key, ext, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration };
+  const up: Up = { key, ext, size: b.size, maxParts: Math.ceil(b.size / CHUNK) + 1, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration };
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
     const r = await client.send(new mod.CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: b.type || 'video/mp4' }));
@@ -63,9 +84,9 @@ export async function startUpload(b: { filename: string; type: string; title: st
 export class UploadGone extends Error {}
 
 export async function putPart(id: string, n: number, body: Buffer): Promise<void> {
-  const up = ups().get(id);
-  if (!up) throw new UploadGone('upload not found (server restarted?): start again');
-  if (n < 1 || n > 10_000) throw new Error('bad part number');
+  const up = openUpload(id);
+  if (n < 1 || n > up.maxParts) throw new UploadRefused('bad part number');
+  if (n === 1 && !looksLikeVideo(body.subarray(0, 16))) throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
     const r = await client.send(new mod.UploadPartCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId, PartNumber: n, Body: body }));
@@ -78,35 +99,68 @@ export async function putPart(id: string, n: number, body: Buffer): Promise<void
 
 /** Presigned UploadPart URLs (1 h) so the phone PUTs each 8 MB part straight to R2 (CONTRACTS: presigned multipart). */
 export async function signParts(id: string, from: number, to: number): Promise<{ n: number; url: string }[]> {
-  const up = ups().get(id);
-  if (!up) throw new UploadGone('upload not found (server restarted?): start again');
+  const up = openUpload(id);
+  if (!Number.isInteger(from) || !Number.isInteger(to)) throw new UploadRefused('bad part range');
   if (storageMode() !== 'r2' || !up.uploadId) return [];
   const { client, mod, bucket } = await s3();
   const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner');
   const out: { n: number; url: string }[] = [];
-  for (let n = Math.max(1, from); n <= Math.min(to, from + 49, 10_000); n++) {
-    out.push({ n, url: await getSignedUrl(client, new mod.UploadPartCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId, PartNumber: n }), { expiresIn: 3600 }) });
+  for (let n = Math.max(1, from); n <= Math.min(to, from + 49, up.maxParts); n++) {
+    out.push({ n, url: await getSignedUrl(client, new mod.UploadPartCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId, PartNumber: n }), { expiresIn: 900 }) });
   }
   return out;
 }
 
 export async function completeUpload(id: string, parts: number, etags: Record<string, string> = {}): Promise<{ key: string }> {
-  const up = ups().get(id);
-  if (!up) throw new UploadGone('upload not found (server restarted?): start again');
+  const up = openUpload(id);
+  if (!Number.isInteger(parts) || parts < 1 || parts > up.maxParts) throw new UploadRefused('bad part count');
   for (const [n, tag] of Object.entries(etags)) if (/^\d+$/.test(n) && typeof tag === 'string' && tag) up.etags.set(Number(n), tag);
-  for (let n = 1; n <= parts; n++) if (!up.etags.has(n)) throw new Error(`part ${n} missing`);
+  for (let n = 1; n <= parts; n++) if (!up.etags.has(n)) throw new UploadRefused(`part ${n} missing`);
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
+    // presigned part URLs cannot cap a part's size, so check what actually arrived before completing
+    let total = 0;
+    let marker: string | undefined;
+    do {
+      const lp = await client.send(new mod.ListPartsCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId, PartNumberMarker: marker }));
+      for (const pt of lp.Parts || []) total += pt.Size || 0;
+      marker = lp.IsTruncated ? lp.NextPartNumberMarker : undefined;
+    } while (marker);
+    if (total > up.size + CHUNK) {
+      await abortUpload(id);
+      throw new UploadRefused(`uploaded ${total} bytes, more than the ${up.size} declared`);
+    }
     await client.send(new mod.CompleteMultipartUploadCommand({
       Bucket: bucket, Key: up.key, UploadId: up.uploadId,
       MultipartUpload: { Parts: Array.from({ length: parts }, (_, i) => ({ PartNumber: i + 1, ETag: up.etags.get(i + 1)! })) },
     }));
+    const head = await client.send(new mod.GetObjectCommand({ Bucket: bucket, Key: up.key, Range: 'bytes=0-15' }));
+    if (!looksLikeVideo(await head.Body!.transformToByteArray())) {
+      await client.send(new mod.DeleteObjectCommand({ Bucket: bucket, Key: up.key })).catch(() => {});
+      ups().delete(id);
+      throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
+    }
   } else {
     const dir = localPath(`uploads/${id}/x`).replace(/\/x$/, '');
+    const files = (await readdir(dir)).sort();
+    let total = 0;
+    for (const f of files) total += (await stat(path.join(dir, f))).size;
+    if (total > up.size + CHUNK) {
+      await abortUpload(id);
+      throw new UploadRefused(`uploaded ${total} bytes, more than the ${up.size} declared`);
+    }
+    const fh = await fsOpen(path.join(dir, files[0]), 'r');
+    const head = Buffer.alloc(16);
+    await fh.read(head, 0, 16, 0);
+    await fh.close();
+    if (!looksLikeVideo(head)) {
+      await abortUpload(id);
+      throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
+    }
     const out = localPath(up.key);
     await mkdir(path.dirname(out), { recursive: true });
     const ws = createWriteStream(out);
-    for (const f of (await readdir(dir)).sort()) await pipeline(createReadStream(path.join(dir, f)), ws, { end: false });
+    for (const f of files) await pipeline(createReadStream(path.join(dir, f)), ws, { end: false });
     ws.end();
     await new Promise<void>((ok) => ws.on('finish', () => ok()));
     await rm(dir, { recursive: true, force: true });

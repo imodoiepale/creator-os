@@ -2,6 +2,8 @@
 
 Every TICK_S seconds:
   0. intake       every `uploaded` source (Drive watcher or the app's upload) -> exactly one transcribe job
+  0b. daily       once a day per brand with active brand_slots: a `daily` source + a plan job
+                  (DAN_SKILL=depthme-daily-10); postponed while the day's GPU budget is used up
   1. fix requests  pieces in fix_requested (swipe up) get a `refix` job
   2. GPU dispatch  every queued transcribe/render/qa job -> RunPod /run at once (RunPod's max workers
                    caps parallelism, so workers go straight from job to job); stops at the daily budget
@@ -10,7 +12,10 @@ Every TICK_S seconds:
                    (restored to RUNPOD_MAX_WORKERS before the next submit)
   4. Claude        queued plan/refix jobs -> `claude -p` with the dan-autopilot skill (MAX_CLAUDE at once)
   5. batches       a source whose pieces are all settled -> done + "batch ready" alert
-  6. Drive         finals (+ thumb + .txt; carousel slides), app-upload originals and transcripts are
+  5b. progress    stage timestamps (sources/pieces.stage_times), ETAs (median of past jobs), "N more ready"
+                   alerts for big batches, an hourly disk check (alert at DISK_ALERT_PCT)
+  6. Drive         every finished job is archived to <brand>/<date> <source>/_jobs/<job_id>/ (backtrace,
+                   `remake.py` rebuilds a piece from it); finals (+ thumb + .txt; carousel slides), app-upload originals and transcripts are
                    copied to DRIVE_OUTPUT_FOLDER_ID (the permanent home; R2 deletes them after 3-30 days).
                    A job whose raw file or transcript R2 already deleted gets them back from Drive first.
 
@@ -38,17 +43,20 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from psycopg.types.json import Jsonb
 
+import shutil
+import tarfile
 import tempfile
 import threading
 
 import claude_runner
+from agent_env import validate_gpu_payload
 import drive_out
 from common import STATE_SQL, Storage, alert, connect
 from runpod_client import TERMINAL, MockRunPod, RunPod
 
 log = logging.getLogger("orchestrator")
 
-GPU_KINDS = ("transcribe", "render", "qa")
+GPU_KINDS = ("transcribe", "render", "qa", "tts")
 CLAUDE_KINDS = ("plan", "refix")
 MAX_IN_FLIGHT = int(os.environ.get("MAX_IN_FLIGHT", "0"))       # 0 = no limit: RunPod max workers caps it
 RUNPOD_MAX_WORKERS = int(os.environ.get("RUNPOD_MAX_WORKERS", "10"))
@@ -64,6 +72,18 @@ FIX_GRACE_S = float(os.environ.get("FIX_GRACE_S", "15"))
 APP_URL = (f"https://{os.environ.get('APP_HOST') or 'app.' + os.environ['DOMAIN']}"
            if os.environ.get("APP_HOST") or os.environ.get("DOMAIN") else "the swipe app")
 DRIVE_OUT = os.environ.get("DRIVE_OUTPUT_FOLDER_ID") or ""
+DAILY_PLAN_HOUR = int(os.environ.get("DAILY_PLAN_HOUR", "0"))   # brand-local hour the daily plan may start
+DAILY_SKILL = {"depthme": "depthme-daily-10"}
+WORK_DIR = os.environ.get("WORK_DIR", "/work")
+PIECE_ALERT_MIN = int(os.environ.get("PIECE_ALERT_MIN", "10"))      # batches this big also get "N more ready"
+PIECE_ALERT_EVERY_S = float(os.environ.get("PIECE_ALERT_EVERY_S", "300"))
+DISK_ALERT_PCT = float(os.environ.get("DISK_ALERT_PCT", "80"))
+ETA_EVERY_S = float(os.environ.get("ETA_EVERY_S", "30"))
+# planning numbers from out/autopilot-blueprint.html, used until there are 3 finished jobs of a kind
+DEFAULT_SECONDS = {"transcribe": 180, "plan": 480, "plan:daily": 360, "refix": 300, "tts": 30, "qa": 180,
+                   "render:9x16": 360, "render:16x9": 1200, "render:4x5": 60, "app:4x5": 60}
+NO_ARCHIVE_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".insv", ".mts", ".avi", ".lrv"}   # never duplicate raw video
+ARCHIVE_MAX_FILE = 25 << 20
 DRIVE_MAX_TRIES = int(os.environ.get("DRIVE_MAX_TRIES", "8"))
 def _load_brands() -> dict:
     """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
@@ -142,6 +162,88 @@ def task_transcript_to_drive(s: dict) -> dict:
         return {"transcript_drive_id": drive.upload(folder, "_transcript.json", local)}
 
 
+def _safe_extract(tar: tarfile.TarFile, dest: Path) -> None:
+    """Plain files and folders only, never outside dest (bundles are written by Claude)."""
+    root = dest.resolve()
+    for m in tar.getmembers():
+        target = (dest / m.name).resolve()
+        if not (m.isfile() or m.isdir()) or (target != root and root not in target.parents):
+            continue
+        if m.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tar.extractfile(m) as src, open(target, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+
+
+def _lite_tar(src_dir: Path, dest: Path) -> int:
+    """Re-pack a folder without video files or anything over 25 MB (the backtrace copy)."""
+    n = 0
+    with tarfile.open(dest, "w:gz") as tar:
+        for f in sorted(src_dir.rglob("*")):
+            if f.is_file() and f.suffix.lower() not in NO_ARCHIVE_EXT and f.stat().st_size <= ARCHIVE_MAX_FILE:
+                tar.add(f, arcname=str(f.relative_to(src_dir)))
+                n += 1
+    return n
+
+
+def task_archive_job(a: dict) -> dict:
+    """Backtrace: one finished job -> <brand>/<date> <source>/_jobs/<job_id>/ on Drive."""
+    store, drive = _clients()
+    folder = drive.folder(drive.folder(_batch_folder(drive, a["brand"], a["src_created"], a["src_title"]), "_jobs"),
+                          str(a["id"]))
+    payload = a["payload"] or {}
+    out = {"folder": folder}
+    with tempfile.TemporaryDirectory() as tmp:   # deleted as soon as this job's files are on Drive
+        t = Path(tmp)
+
+        def up(name: str, path: Path) -> str:
+            return drive.upload(folder, name, str(path))
+
+        def from_r2(key: str | None, name: str) -> str | None:
+            if not key or not store.exists(key):
+                return None
+            store.get_file(key, str(t / name))
+            return up(name, t / name)
+
+        (t / "result.json").write_text(json.dumps({k: a.get(k) for k in (
+            "id", "kind", "status", "source_id", "piece_id", "attempts", "runpod_id", "created_at", "started_at",
+            "finished_at", "result")} | {"cost_usd": (a.get("result") or {}).get("cost_usd")}, indent=1, default=str))
+        up("result.json", t / "result.json")
+        kind, pid = a["kind"], a.get("piece_id")
+        if kind == "transcribe":
+            out["transcript"] = from_r2(f"sources/{a['source_id']}/transcript.json", "transcript.json")
+        elif kind in ("render", "qa"):
+            (t / "job.json").write_text(json.dumps(payload, indent=1, default=str))
+            up("job.json", t / "job.json")
+            bkey = payload.get("bundle_key")
+            if bkey and store.exists(bkey):
+                store.get_file(bkey, str(t / "full.tar.gz"))
+                ex = t / "bundle"
+                ex.mkdir()
+                with tarfile.open(t / "full.tar.gz") as tar:
+                    _safe_extract(tar, ex)
+                (t / "full.tar.gz").unlink()
+                if (ex / "render.sh").is_file():
+                    up("render.sh", ex / "render.sh")
+                _lite_tar(ex, t / "bundle.tar.gz")
+                out["bundle"] = up("bundle.tar.gz", t / "bundle.tar.gz")
+            if pid:
+                from_r2(f"pieces/{pid}/qa.json", "qa.json")
+        elif kind == "tts" and pid:
+            from_r2(f"pieces/{pid}/words.json", "words.json")
+            from_r2(f"pieces/{pid}/voice.wav", "voice.wav")
+        elif kind in ("plan", "refix"):
+            wd = Path(WORK_DIR, str(a["id"]))
+            for name in ("slate.json", "claude.json", "slides.json"):
+                if (wd / name).is_file():
+                    up(name, wd / name)
+            if wd.is_dir() and _lite_tar(wd, t / "planner.tar.gz"):
+                up("planner.tar.gz", t / "planner.tar.gz")
+    return out
+
+
 def task_restore(s: dict) -> dict:
     """Bring a source's raw file and transcript back into R2 from Drive (after R2's 7-day delete)."""
     store, drive = _clients()
@@ -188,7 +290,10 @@ class Orchestrator:
         self.budget_blocked = False
         self.drive_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="drive")
         self.drive_tasks: dict[str, tuple[dict, Future]] = {}
-        self.inputs_ok: dict[str, float] = {}   # source id -> when its R2 files were last seen
+        self.inputs_ok: dict[str, float] = {}
+        self.est_cache: dict[str, float] = {}
+        self.last_eta = 0.0
+        self.last_disk = 0.0   # source id -> when its R2 files were last seen
         self.recover()
 
     def state(self, key: str) -> str | None:
@@ -208,6 +313,34 @@ class Orchestrator:
         if n:
             log.info("re-queued %d interrupted Claude job(s)", n)
 
+    # ------------------------------------------------------------ progress helpers
+    def stamp(self, table: str, oid, stage: str) -> None:
+        assert table in ("sources", "pieces")
+        if oid:
+            self.db.execute(f"UPDATE {table} SET stage_times = stage_times || jsonb_build_object(%s::text, now()) "
+                            "WHERE id=%s", (stage, oid))
+
+    def est(self, kind: str, fmt: str | None = None) -> float:
+        """Median seconds of the last 30 finished jobs of this kind (and piece format / daily plan);
+        the blueprint's planning numbers until there are 3 of them."""
+        key = f"{kind}:{fmt}" if fmt else kind
+        if key in self.est_cache:
+            return self.est_cache[key]
+        cond, args = "", [kind]
+        if kind in ("render", "qa", "tts") and fmt:
+            cond, args = " AND p.format=%s", [kind, fmt]
+        elif kind == "plan":
+            cond = " AND s.kind IS NOT DISTINCT FROM 'daily'" if fmt == "daily" else " AND s.kind IS DISTINCT FROM 'daily'"
+        r = self.db.execute(
+            "SELECT count(*) n, percentile_cont(0.5) WITHIN GROUP (ORDER BY secs) med FROM ("
+            " SELECT extract(epoch FROM j.finished_at - j.started_at) secs FROM jobs j"
+            " LEFT JOIN pieces p ON p.id=j.piece_id LEFT JOIN sources s ON s.id=j.source_id"
+            f" WHERE j.kind=%s AND j.status='done' AND j.started_at IS NOT NULL AND j.finished_at IS NOT NULL{cond}"
+            " ORDER BY j.finished_at DESC LIMIT 30) x", args).fetchone()
+        val = float(r["med"]) if r["n"] >= 3 else float(DEFAULT_SECONDS.get(key, DEFAULT_SECONDS.get(kind, 300)))
+        self.est_cache[key] = val
+        return val
+
     # ------------------------------------------------------------ 0. intake
     def intake_uploaded(self) -> None:
         """The only writer of transcribe jobs (CONTRACTS "Brands and intake"). Idempotent: the source
@@ -217,8 +350,10 @@ class Orchestrator:
         for r in rows:
             sid = str(r["id"])
             with self.db.transaction():
-                moved = self.db.execute("UPDATE sources SET status='transcribing', error=NULL, updated_at=now() "
-                                        "WHERE id=%s AND status='uploaded'", (sid,)).rowcount
+                moved = self.db.execute(
+                    "UPDATE sources SET status='transcribing', error=NULL, updated_at=now(), stage_times = stage_times "
+                    "|| jsonb_build_object('queued', coalesce(stage_times->>'queued', created_at::text), 'transcribing', now()) "
+                    "WHERE id=%s AND status='uploaded'", (sid,)).rowcount
                 if not moved or self.db.execute("SELECT 1 FROM jobs WHERE source_id=%s AND kind='transcribe'",
                                                 (sid,)).fetchone():
                     continue
@@ -226,6 +361,35 @@ class Orchestrator:
                 self.db.execute("INSERT INTO jobs (id, kind, source_id, payload) VALUES (%s,'transcribe',%s,%s)",
                                 (jid, sid, Jsonb(transcribe_job(jid, sid, r["r2_key"]))))
             log.info("source %s uploaded -> transcribe job %s", sid, jid)
+
+    # ------------------------------------------------------------ 0b. daily sources
+    def daily_sources(self) -> None:
+        """CONTRACTS "DepthMe 10-a-day": one `daily` source per brand-local day for each brand with active
+        brand_slots, and its plan job. Idempotent on drive_file_id '<brand>-daily-<YYYY-MM-DD>'."""
+        brands = self.db.execute(
+            "SELECT brand, min(tz) tz, count(*) n FROM brand_slots WHERE active GROUP BY brand").fetchall()
+        for b in brands:
+            day, hour = (lambda r: (r["d"], r["h"]))(self.db.execute(
+                "SELECT (now() AT TIME ZONE %s)::date d, extract(hour FROM now() AT TIME ZONE %s)::int h",
+                (b["tz"], b["tz"])).fetchone())
+            fid = f"{b['brand']}-daily-{day:%Y-%m-%d}"
+            if hour < DAILY_PLAN_HOUR or self.db.execute("SELECT 1 FROM sources WHERE drive_file_id=%s",
+                                                         (fid,)).fetchone():
+                continue
+            if self.spent_today() >= DAILY_BUDGET:
+                continue   # no plan (Claude) for pieces the GPU could not render today; retried next tick
+            skill = DAILY_SKILL.get(b["brand"], f"{b['brand']}-daily")
+            with self.db.transaction():
+                row = self.db.execute(
+                    "INSERT INTO sources (drive_file_id, title, kind, status, brand, stage_times) VALUES (%s,%s,'daily','planning',%s,"
+                    " jsonb_build_object('queued', now(), 'planning', now())) "
+                    "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id",
+                    (fid, f"{'DepthMe' if b['brand'] == 'depthme' else 'Dan'} daily {day:%Y-%m-%d}", b["brand"])).fetchone()
+                if not row:
+                    continue
+                self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
+                                (row["id"], Jsonb({"skill": skill, "date": f"{day:%Y-%m-%d}", "slots": b["n"]})))
+            log.info("daily source %s (%d active slots) -> plan job with %s", fid, b["n"], skill)
 
     # ------------------------------------------------------------ 1. fix requests
     def sweep_fix_requests(self) -> None:
@@ -243,7 +407,8 @@ class Orchestrator:
             with self.db.transaction():
                 if r["format"] != "4x5":
                     moved = self.db.execute(
-                        "UPDATE pieces SET status='planned', attempts=0, updated_at=now() "
+                        "UPDATE pieces SET status='planned', attempts=0, updated_at=now(), "
+                        "stage_times = stage_times || jsonb_build_object('queued', now()) "
                         "WHERE id=%s AND status='fix_requested'", (r["id"],)).rowcount
                     if not moved:
                         continue
@@ -257,6 +422,20 @@ class Orchestrator:
         return float(self.db.execute(
             "SELECT coalesce(sum((result->>'cost_usd')::numeric), 0) c FROM jobs WHERE kind = ANY(%s) "
             "AND result ? 'cost_usd' AND updated_at >= date_trunc('day', now())", (list(GPU_KINDS),)).fetchone()["c"])
+
+    def deps_done(self, j: dict) -> bool:
+        """A render that needs a voice waits for its `tts` job(s) (payload.after). If one failed for good,
+        the render is parked with it."""
+        after = (j["payload"] or {}).get("after") or []
+        if not after:
+            return True
+        st = [r["status"] for r in self.db.execute("SELECT status FROM jobs WHERE id = ANY(%s::uuid[])",
+                                                    (after,)).fetchall()]
+        if "failed" in st:
+            self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
+                            (Jsonb({"error": "its tts job failed"}), j["id"]))
+            return False
+        return len(st) == len(after) and all(x == "done" for x in st)
 
     def ensure_workers(self) -> bool:
         """Before a submit: undo our hard stop (or RunPod's own 7-day scale-down) once."""
@@ -300,21 +479,31 @@ class Orchestrator:
         if not self.ensure_workers():
             return
         for j in rows:
-            if not self.source_ready(j["source_id"]):
+            if not self.deps_done(j) or not self.source_ready(j["source_id"]):
                 continue
             payload = dict(j["payload"] or {})
             payload.setdefault("job_id", str(j["id"]))
             payload.setdefault("bundle_key", None)
+            # the gate for model-written jobs: ids, bundle key, input/output prefixes, timeout, env (SECURITY.md F4)
+            why = validate_gpu_payload(j, payload)
+            if why:
+                log.warning("refused GPU job %s: %s", j["id"], why)
+                self.db.execute("UPDATE jobs SET status='failed', result=%s, updated_at=now() WHERE id=%s",
+                                (Jsonb({"error": f"refused by the security gate: {why}"}), j["id"]))
+                alert(f"Dan Autopilot: refused a GPU job ({j['kind']}) that broke the job rules: {why}")
+                continue
             try:
                 rid = self.gpu.run(payload)
             except Exception as e:  # noqa: BLE001 - RunPod down: leave queued, try next tick
                 log.warning("RunPod /run failed for job %s: %s", j["id"], e)
                 return
-            self.db.execute("UPDATE jobs SET status='running', runpod_id=%s, attempts=attempts+1, "
+            est = self.est(j["kind"], self._fmt(j))
+            self.db.execute("UPDATE jobs SET status='running', runpod_id=%s, attempts=attempts+1, started_at=now(), "
+                            f"eta_at=now() + interval '{int(est)} seconds', "
                             "updated_at=now() WHERE id=%s", (rid, j["id"]))
             if j["piece_id"]:
-                self.db.execute("UPDATE pieces SET status='rendering', updated_at=now() WHERE id=%s",
-                                (j["piece_id"],))
+                self.db.execute("UPDATE pieces SET status='rendering', updated_at=now(), stage_times = stage_times "
+                                "|| jsonb_build_object('rendering', now()) WHERE id=%s", (j["piece_id"],))
             if j["kind"] == "transcribe" and j["attempts"] == 0:
                 alert(f"Dan Autopilot: got \"{j['title']}\". Transcribing on the GPU now.")
             log.info("sent %s job %s -> RunPod %s", j["kind"], j["id"], rid)
@@ -355,16 +544,16 @@ class Orchestrator:
         res["cost_usd"] = cost
         if j["kind"] == "transcribe":
             with self.db.transaction():
-                self.db.execute("UPDATE jobs SET status='done', result=%s, updated_at=now() WHERE id=%s",
+                self.db.execute("UPDATE jobs SET status='done', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                                 (Jsonb(res), j["id"]))
-                self.db.execute("UPDATE sources SET status='planning', updated_at=now() WHERE id=%s",
-                                (j["source_id"],))
+                self.db.execute("UPDATE sources SET status='planning', updated_at=now(), stage_times = stage_times "
+                                "|| jsonb_build_object('planning', now()) WHERE id=%s", (j["source_id"],))
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
                                 (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"])})))
             log.info("transcript ready for source %s -> plan job", j["source_id"])
             return
         if j["kind"] != "render" or not j["piece_id"]:
-            self.db.execute("UPDATE jobs SET status='done', result=%s, updated_at=now() WHERE id=%s",
+            self.db.execute("UPDATE jobs SET status='done', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                             (Jsonb(res), j["id"]))
             return
         keys = {o["path"].rsplit("/", 1)[-1]: o["r2_key"] for o in (j["payload"].get("outputs") or [])}
@@ -375,11 +564,12 @@ class Orchestrator:
         qa = qa or {"pass": False, "failures": ["worker returned no qa.json"]}
         passed = bool(qa.get("pass", qa.get("ok", False)))
         with self.db.transaction():
-            self.db.execute("UPDATE jobs SET status='done', result=%s, updated_at=now() WHERE id=%s",
+            self.db.execute("UPDATE jobs SET status='done', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                             (Jsonb(res), j["id"]))
             if passed:
                 self.db.execute(
-                    "UPDATE pieces SET status='ready', video_key=%s, thumb_key=%s, qa=%s, drive_file_id=NULL, "
+                    "UPDATE pieces SET status='ready', video_key=%s, thumb_key=%s, qa=%s, drive_file_id=NULL, eta_at=NULL, "
+                    "stage_times = stage_times || jsonb_build_object('qa', now(), 'ready', now()), "
                     "duration_s=COALESCE(%s, duration_s), updated_at=now() WHERE id=%s",
                     (keys.get("video.mp4"), keys.get("thumb.jpg"), Jsonb(qa), qa.get("duration_s"), j["piece_id"]))
             else:
@@ -393,7 +583,8 @@ class Orchestrator:
                 alert(f"Dan Autopilot: your fix is done. \"{r['title']}\" is back in the feed at {APP_URL}.")
 
     def qa_failed(self, j: dict, qa: dict) -> None:
-        p = self.db.execute("UPDATE pieces SET status='qa_failed', qa=%s, attempts=attempts+1, updated_at=now() "
+        p = self.db.execute("UPDATE pieces SET status='qa_failed', qa=%s, attempts=attempts+1, updated_at=now(), "
+                            "stage_times = stage_times || jsonb_build_object('qa', now(), 'qa_failed', now()) "
                             "WHERE id=%s RETURNING attempts, title", (Jsonb(qa), j["piece_id"])).fetchone()
         if p["attempts"] <= QA_RETRIES:
             self.db.execute("INSERT INTO jobs (kind, source_id, piece_id, payload) VALUES ('refix',%s,%s,%s)",
@@ -408,15 +599,15 @@ class Orchestrator:
         re-edits after a real QA failure or Dan's fix note."""
         res = {"error": err, "log_tail": (out or {}).get("log_tail"), "cost_usd": cost}
         if j["attempts"] <= GPU_RETRIES:
-            self.db.execute("UPDATE jobs SET status='queued', runpod_id=NULL, result=%s, updated_at=now() "
+            self.db.execute("UPDATE jobs SET status='queued', runpod_id=NULL, started_at=NULL, eta_at=NULL, result=%s, updated_at=now() "
                             "WHERE id=%s", (Jsonb(res), j["id"]))
             log.warning("%s job %s failed (%s), re-sending (attempt %d)", j["kind"], j["id"], err[:200],
                         j["attempts"] + 1)
             return
-        self.db.execute("UPDATE jobs SET status='failed', result=%s, updated_at=now() WHERE id=%s",
+        self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                         (Jsonb(res), j["id"]))
         if j["kind"] == "transcribe":
-            s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now() WHERE id=%s "
+            s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now(), eta_at=NULL, stage_times = stage_times || jsonb_build_object('failed', now()) WHERE id=%s "
                                 "RETURNING title", (f"transcribe: {err}"[:2000], j["source_id"])).fetchone()
             alert(f"Dan Autopilot: transcribing \"{s['title']}\" failed 3 times. {err[:300]}")
         elif j["piece_id"]:
@@ -496,8 +687,9 @@ class Orchestrator:
         for j in rows:
             if not self.source_ready(j["source_id"]):
                 continue
-            self.db.execute("UPDATE jobs SET status='running', attempts=attempts+1, updated_at=now() WHERE id=%s",
-                            (j["id"],))
+            est = self.est(j["kind"], "daily" if (j["payload"] or {}).get("skill") else None)
+            self.db.execute("UPDATE jobs SET status='running', attempts=attempts+1, updated_at=now(), started_at=now(), "
+                            f"eta_at=now() + interval '{int(est)} seconds' WHERE id=%s", (j["id"],))
             j = dict(j, attempts=j["attempts"] + 1)
             self.claude[str(j["id"])] = (j, self.pool.submit(claude_runner.run, j))
             log.info("claude %s job %s started", j["kind"], j["id"])
@@ -507,6 +699,9 @@ class Orchestrator:
             if not fut.done():
                 continue
             del self.claude[jid]
+            if not DRIVE_OUT:
+                # nothing to archive to: free the disk once the job is final (kept for a retry)
+                self._clean_later = getattr(self, "_clean_later", set()) | {jid}
             res = fut.result()
             made = self.db.execute("SELECT count(*) n FROM jobs WHERE kind='render' AND payload->>'plan_job_id'=%s",
                                    (jid,)).fetchone()["n"]
@@ -527,10 +722,11 @@ class Orchestrator:
             ok = res.get("ok") and made > 0
             if ok:
                 with self.db.transaction():
-                    self.db.execute("UPDATE jobs SET status='done', result=%s, updated_at=now() WHERE id=%s",
+                    self.db.execute("UPDATE jobs SET status='done', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                                     (Jsonb(res), jid))
                     if j["kind"] == "plan":
-                        self.db.execute("UPDATE sources SET status='rendering', updated_at=now() WHERE id=%s",
+                        self.db.execute("UPDATE sources SET status='rendering', updated_at=now(), stage_times = "
+                                        "stage_times || jsonb_build_object('rendering', now()) WHERE id=%s",
                                         (j["source_id"],))
                     elif not carousel:
                         self.db.execute("UPDATE pieces SET status='planned', updated_at=now() WHERE id=%s",
@@ -548,10 +744,10 @@ class Orchestrator:
                                 (Jsonb(res), jid))
                 log.warning("claude %s job %s failed (%s), retrying", j["kind"], jid, err[:200])
                 continue
-            self.db.execute("UPDATE jobs SET status='failed', result=%s, updated_at=now() WHERE id=%s",
+            self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                             (Jsonb(res), jid))
             if j["kind"] == "plan":
-                s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now() WHERE id=%s "
+                s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now(), eta_at=NULL, stage_times = stage_times || jsonb_build_object('failed', now()) WHERE id=%s "
                                     "RETURNING title", (f"plan: {err}"[:2000], j["source_id"])).fetchone()
                 alert(f"Dan Autopilot: planning \"{s['title']}\" failed. {err[:300]}")
             else:
@@ -579,7 +775,8 @@ class Orchestrator:
                 "count(*) FILTER (WHERE status IN ('ready','planned') AND format='4x5') carousels, "
                 "count(*) FILTER (WHERE status='qa_failed') failed FROM pieces WHERE source_id=%s",
                 (s["id"],)).fetchone()
-            self.db.execute("UPDATE sources SET status='done', updated_at=now() WHERE id=%s", (s["id"],))
+            self.db.execute("UPDATE sources SET status='done', updated_at=now(), eta_at=NULL, stage_times = stage_times "
+                            "|| jsonb_build_object('done', now()) WHERE id=%s", (s["id"],))
             parts = [f"{c['shorts']} Shorts", f"{c['longs']} long-form"]
             if c["carousels"]:
                 parts.append(f"{c['carousels']} carousels (the app draws them)")
@@ -589,6 +786,89 @@ class Orchestrator:
             if c["failed"]:
                 msg += f" {c['failed']} piece(s) failed QA and are parked."
             alert(msg)
+
+    # ------------------------------------------------------------ 5b. progress
+    def _fmt(self, j: dict) -> str | None:
+        if not j.get("piece_id"):
+            return None
+        r = self.db.execute("SELECT format FROM pieces WHERE id=%s", (j["piece_id"],)).fetchone()
+        return r["format"] if r else None
+
+    def update_etas(self) -> None:
+        """Rough but honest: running jobs finish at start + median; queued GPU jobs run in waves of
+        RUNPOD_MAX_WORKERS; a source is ready when its last piece is."""
+        if time.time() - self.last_eta < ETA_EVERY_S:
+            return
+        self.last_eta, self.est_cache = time.time(), {}
+        waves = max(1, RUNPOD_MAX_WORKERS)
+        queued = self.db.execute("SELECT j.id, j.kind, j.piece_id, p.format FROM jobs j LEFT JOIN pieces p ON p.id=j.piece_id "
+                                 "WHERE j.status='queued' AND j.kind = ANY(%s) ORDER BY (j.kind='transcribe') DESC, "
+                                 "j.created_at", (list(GPU_KINDS),)).fetchall()
+        for i, j in enumerate(queued):
+            secs = (i // waves + 1) * self.est(j["kind"], j["format"])
+            self.db.execute(f"UPDATE jobs SET eta_at=now() + interval '{int(secs)} seconds' WHERE id=%s", (j["id"],))
+        # pieces: the latest eta of their open jobs; carousels: the app's minute; being planned: after the plan
+        self.db.execute(
+            "UPDATE pieces p SET eta_at = x.eta FROM (SELECT piece_id, max(greatest(eta_at, now() + interval '10 seconds')) eta "
+            " FROM jobs WHERE status IN ('queued','running') AND piece_id IS NOT NULL AND eta_at IS NOT NULL "
+            " GROUP BY piece_id) x WHERE p.id = x.piece_id AND p.status IN ('planned','rendering','fix_requested','qa_failed')")
+        self.db.execute(f"UPDATE pieces SET eta_at = now() + interval '{int(self.est('app', '4x5'))} seconds' "
+                        "WHERE format='4x5' AND status='planned' AND eta_at IS NULL")
+        render_phase = max(self.est("render", "9x16") * 3, self.est("render", "16x9"))   # blueprint: 3 waves
+        for s in self.db.execute("SELECT s.id, s.status, s.kind, s.duration_s, "
+                                 " (SELECT max(p.eta_at) FROM pieces p WHERE p.source_id=s.id "
+                                 "   AND p.status IN ('planned','rendering')) piece_eta, "
+                                 " (SELECT max(j.eta_at) FROM jobs j WHERE j.source_id=s.id AND j.kind IN ('transcribe','plan') "
+                                 "   AND j.status IN ('queued','running')) job_eta "
+                                 "FROM sources s WHERE s.status IN ('uploaded','transcribing','planning','rendering')").fetchall():
+            if s["status"] == "rendering":
+                self.db.execute("UPDATE sources SET eta_at = coalesce(%s, now()) WHERE id=%s", (s["piece_eta"], s["id"]))
+                continue
+            plan = self.est("plan", "daily" if s["kind"] == "daily" else None)
+            if s["status"] == "planning":            # until the plan job ends, then the render waves
+                first, after = plan, render_phase
+            else:                                    # transcribe (+ 2 s per footage minute), plan, render waves
+                first, after = self.est("transcribe") + float(s["duration_s"] or 0) / 30, plan + render_phase
+            self.db.execute(f"UPDATE sources SET eta_at = greatest(coalesce(%s, now() + interval '{int(first)} seconds'), "
+                            f"now()) + interval '{int(after)} seconds' WHERE id=%s", (s["job_eta"], s["id"]))
+
+    def piece_alerts(self) -> None:
+        """Big batches: "N more ready (x/total)" as pieces land, each piece once, at most every 5 min."""
+        for s in self.db.execute(
+                "SELECT s.id, s.title, s.brand, count(p.id) total, "
+                " count(p.id) FILTER (WHERE p.status IN ('ready','approved','scheduled','posted','rejected')) ready "
+                "FROM sources s JOIN pieces p ON p.source_id=s.id WHERE s.status='rendering' "
+                "GROUP BY s.id HAVING count(p.id) >= %s", (PIECE_ALERT_MIN,)).fetchall():
+            sent = set(json.loads(self.state(f"piece_alerted:{s['id']}") or "[]"))
+            fresh = [r for r in self.db.execute("SELECT id, title FROM pieces WHERE source_id=%s AND status='ready' "
+                                                "ORDER BY updated_at", (s["id"],)).fetchall() if str(r["id"]) not in sent]
+            last = float(self.state(f"piece_alert_at:{s['id']}") or 0)
+            if not fresh or time.time() - last < PIECE_ALERT_EVERY_S:
+                continue
+            names = ", ".join(f"\"{r['title']}\"" for r in fresh[:4]) + (" ..." if len(fresh) > 4 else "")
+            who = " (DepthMe)" if s["brand"] == "depthme" else ""
+            alert(f"Dan Autopilot: {len(fresh)} more ready for \"{s['title']}\"{who} ({s['ready']}/{s['total']}): "
+                  f"{names}. Swipe at {APP_URL}.")
+            self.set_state(f"piece_alerted:{s['id']}", json.dumps(sorted(sent | {str(r['id']) for r in fresh})))
+            self.set_state(f"piece_alert_at:{s['id']}", str(time.time()))
+
+    def disk_check(self) -> None:
+        """Hourly: alert once a day when the VPS disk is DISK_ALERT_PCT full."""
+        if time.time() - self.last_disk < 3600:
+            return
+        self.last_disk = time.time()
+        for path in dict.fromkeys([WORK_DIR, "/"]):
+            try:
+                u = shutil.disk_usage(path)
+            except OSError:
+                continue
+            pct = 100 * u.used / u.total
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+            if pct >= DISK_ALERT_PCT and self.state("disk_alerted") != day:
+                self.set_state("disk_alerted", day)
+                alert(f"Dan Autopilot: the VPS disk is {pct:.0f}% full ({u.free / 2**30:.1f} GB free at {path}). "
+                      "Run deploy/vps/maintenance.sh or check `docker system df`.")
+                return
 
     # ------------------------------------------------------------ 6. Drive
     def _drive_due(self, key: str) -> bool:
@@ -622,10 +902,17 @@ class Orchestrator:
                                  "AND r2_key IS NOT NULL").fetchall():
             if self._drive_due(f"archive:{s['id']}"):
                 self._drive_submit(f"archive:{s['id']}", task_archive_upload, dict(s))
+        # backtrace: every finished job -> <brand>/<date> <source>/_jobs/<job_id>/
+        for j in self.db.execute(
+                "SELECT j.*, s.title src_title, s.created_at src_created, s.brand FROM jobs j JOIN sources s ON s.id=j.source_id "
+                "WHERE j.status IN ('done','failed') AND j.archive_drive_id IS NULL AND j.kind <> 'publish' "
+                "AND coalesce(j.finished_at, j.updated_at) > now() - interval '25 days' ORDER BY j.updated_at").fetchall():
+            if self._drive_due(f"job:{j['id']}"):
+                self._drive_submit(f"job:{j['id']}", task_archive_job, dict(j))
         # transcripts (R2 deletes sources/ after 7 days; a late refix needs them)
         for s in self.db.execute(
                 "SELECT s.id, s.title, s.brand, s.created_at created FROM sources s "
-                "WHERE s.status IN ('planning','rendering','done') AND NOT EXISTS "
+                "WHERE s.status IN ('planning','rendering','done') AND s.kind IS DISTINCT FROM 'daily' AND NOT EXISTS "
                 "(SELECT 1 FROM autopilot_state a WHERE a.key='transcript_drive:' || s.id::text)").fetchall():
             if self._drive_due(f"transcript:{s['id']}"):
                 self._drive_submit(f"transcript:{s['id']}", task_transcript_to_drive, dict(s))
@@ -655,6 +942,9 @@ class Orchestrator:
                 self.db.execute("UPDATE sources SET archive_drive_id=%s WHERE id=%s", (res["archive_drive_id"], oid))
             elif kind == "transcript":
                 self.set_state(f"transcript_drive:{oid}", res["transcript_drive_id"])
+            elif kind == "job":
+                self.db.execute("UPDATE jobs SET archive_drive_id=%s WHERE id=%s", (res["folder"], oid))
+                shutil.rmtree(Path(WORK_DIR, oid), ignore_errors=True)   # the planner's files are on Drive now
             elif kind == "restore":
                 log.info("restored %s from Drive", res["restored"])
             log.info("Drive: %s done", key)
@@ -667,8 +957,10 @@ class Orchestrator:
         sid = str(source_id)
         if time.time() - self.inputs_ok.get(sid, 0) < 3600:
             return True
-        s = self.db.execute("SELECT id, r2_key, drive_file_id, archive_drive_id, status FROM sources WHERE id=%s",
-                            (sid,)).fetchone()
+        s = self.db.execute("SELECT id, r2_key, drive_file_id, archive_drive_id, status, kind FROM sources "
+                            "WHERE id=%s", (sid,)).fetchone()
+        if s["kind"] == "daily":
+            return True   # a daily source has no raw file or transcript
         need = [s["r2_key"]] if s["r2_key"] else []
         if s["status"] not in ("uploaded", "transcribing"):
             need.append(f"sources/{sid}/transcript.json")
@@ -693,13 +985,19 @@ class Orchestrator:
             if j["kind"] in GPU_KINDS:
                 self.gpu_error(dict(j, attempts=GPU_RETRIES + 1), f"input missing: {err}")
             else:
-                self.db.execute("UPDATE jobs SET status='failed', result=%s, updated_at=now() WHERE id=%s",
+                self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                                 (Jsonb({"error": f"input missing: {err}"}), j["id"]))
         alert(f"Dan Autopilot: a source's raw file is gone from R2 and Drive ({err[:200]}). Its waiting jobs are parked.")
 
     # ------------------------------------------------------------ loop
     def tick(self) -> None:
+        for jid in list(getattr(self, "_clean_later", set())):
+            st = self.db.execute("SELECT status FROM jobs WHERE id=%s", (jid,)).fetchone()
+            if not st or st["status"] in ("done", "failed"):
+                shutil.rmtree(Path(WORK_DIR, jid), ignore_errors=True)
+                self._clean_later.discard(jid)
         self.intake_uploaded()
+        self.daily_sources()
         self.sweep_fix_requests()
         self.dispatch_gpu()
         self.poll_gpu()
@@ -707,6 +1005,9 @@ class Orchestrator:
         self.collect_claude()
         self.start_claude()
         self.finish_sources()
+        self.update_etas()
+        self.piece_alerts()
+        self.disk_check()
         self.collect_drive()
         self.drive_sync()
         self.db.execute("INSERT INTO autopilot_state(key,value) VALUES ('orchestrator_heartbeat', now()::text) "

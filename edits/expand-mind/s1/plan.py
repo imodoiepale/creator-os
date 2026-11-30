@@ -23,12 +23,12 @@ SHOTS = [
 ]
 HOOK = None
 Q = dict(kicker="what happens", big=["when you", "die?"], at=38.0, dur=2.8, cam="lp")
-GIANT = dict(kicker="it's not another day, it's", lines=["one less", "day."], end=8.40)
+GIANT = dict(kicker="it's not another day, it's", lines=["one less", "day."], end=8.40, t=[3.16, 3.25, 3.35, 3.78, 4.51, 4.70, 5.50])
 GFXS = [dict(name="s1_karma", t0=25.90, t1=40.55)]
 HIDE = [(25.90, 40.55)]
 # captions: sense units in spoken order; *word* = yellow key word; {x} = spoken, not shown; [x] = shown fix; "#..." = spoken under a graphic / the opener
 PHRASES = [
-    "Today is another day,", "but I just thought about it,", "#and it's not another day, it's one less day,",
+    "Today is another day,", "but I just thought about it,", "#[and@2.86] {and} it's not another day, it's one less day,",
     "you know, because", "we're just moving closer to that.", "So, you know, what happens when you *die?*",
     "You're going to go somewhere", "that, you know,", "you {you} [reap@20.62] {leave} what you *sow.*",
     "Okay, so whether you do {whether} good or bad,",

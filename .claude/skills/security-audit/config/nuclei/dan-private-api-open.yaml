@@ -1,0 +1,22 @@
+id: dan-private-api-open
+info:
+  name: Dan Autopilot - private API answers without a session
+  author: security-audit
+  severity: critical
+  description: Every /api route except login, health and the signed conversions webhook needs the session cookie.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/api/pieces"
+      - "{{BaseURL}}/api/queue"
+      - "{{BaseURL}}/api/stats"
+      - "{{BaseURL}}/api/insights"
+      - "{{BaseURL}}/api/integrations"
+      - "{{BaseURL}}/api/uploads"
+      - "{{BaseURL}}/api/studio"
+      - "{{BaseURL}}/api/calendar"
+      - "{{BaseURL}}/api/hermes"
+    stop-at-first-match: false
+    matchers:
+      - type: status
+        status: [200]

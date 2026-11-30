@@ -68,7 +68,7 @@ If the VPS builds it: copy the repo there first (`deploy/vps/sync_engine.sh`) an
 | Execution timeout | 3900 s backstop; each request also sends its own (`policy.executionTimeout` = job `timeout_s` + 300 s, so the handler reports its own timeout first) |
 | Container disk | 80 GB (4K sources + intermediates live in `/tmp/dan-jobs`) |
 | GPUs per worker | 1 |
-| Environment variables | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID = {{ RUNPOD_SECRET_r2_access_key_id }}`, `R2_SECRET_ACCESS_KEY = {{ RUNPOD_SECRET_r2_secret_access_key }}` (create the two secrets under Settings > Secrets) |
+| Environment variables | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID = {{ RUNPOD_SECRET_r2_access_key_id }}`, `R2_SECRET_ACCESS_KEY = {{ RUNPOD_SECRET_r2_secret_access_key }}`, `ELEVENLABS_API_KEY = {{ RUNPOD_SECRET_elevenlabs_api_key }}`, `DEPTHME_VOICE_ID`, `GPU_PRICE_PER_S` (create the secrets under Settings > Secrets) |
 | Network volume | **none** (not recommended: a volume bills every month even with 0 workers, and pins the endpoint to one datacenter; everything is baked into the image) |
 
 Copy the endpoint id into `RUNPOD_ENDPOINT_ID` in `deploy/.env`, then let the script set (and later re-check) the
@@ -163,6 +163,41 @@ left two `sleep 120` children behind returned in under a second, nothing left ru
 `kind: "transcribe"` with no `entry` is built in: faster-whisper `WHISPER_MODEL` (default large-v3, float16 on the
 GPU), word timestamps, written as the list the recipes read: `[{"s", "e", "t", "w": [[start, end, word, prob], ...]}]`.
 The image bakes large-v3, medium, small.en, base.en and tiny (the names the engine loads) into `HF_HOME=/models/hf`.
+
+## DepthMe: templates and voice (CONTRACTS "DepthMe 10-a-day")
+
+The image has Node 22, HyperFrames 0.9.72 (the version the templates pin; global install + warmed npx cache) with
+its headless Chrome, and `/assets/depthme/` = `.claude/skills/depthme-daily-10/templates/_assets/` (Outfit,
+JetBrains Mono, the serif italic stand-in until Instrument Serif's file is added, the guide art, and `music/` once
+licensed beds are put there; its fonts are also installed for fontconfig). A video piece is two jobs:
+
+1. **`tts`** (built in, no bundle): `job["tts"] = {"text": "..." | "text_path": "in/script.txt", "voice_id"?, "model"?
+   (default eleven_multilingual_v2), "settings"?}` -> `POST https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps`
+   -> the first `.wav` output (48 kHz mono) + the first `.json` output: `[{"w","s","e"}]` word timings from the
+   character alignment (the templates' `words` variable). Voice and key: `DEPTHME_VOICE_ID` / `ELEVENLABS_API_KEY`
+   from the job env, else the endpoint env (prefer the endpoint secret: a job env travels inside the RunPod request).
+   The key is never logged and is stripped from render entries. DepthMe's chosen voice only, never a user's clone.
+   `TTS_MOCK=1` (env) = a deterministic stand-in voice for local tests (one soft tone per word, real timings).
+2. **render**: the bundle carries the template folder + base `vars.json` + `render.sh` and takes the tts outputs as
+   `inputs` (`in/voice.wav`, `in/words.json`). `render.sh` fills `voice`, `words`, `ctaAt` (after the last word),
+   sets every `data-duration` to the film length, runs `npx --yes hyperframes@0.9.72 render <tpl> --variables-file
+   vars.json --quality delivery` (`--gpu` when `DAN_VENC=h264_nvenc`), then the Shorts final encode from `venc.py`
+   (high@4.2, 14M cap), `out/thumb.jpg` at 0.5 s and `out/qa.json` (`pass`/`ok`). `MUSIC=<file>` picks a bed from
+   `/assets/depthme/music/`. Worked example: `sample/depthme/` (dm-hook-captions).
+
+The templates load GSAP from jsDelivr at render time (workers have internet; bake it into the template if that
+ever has to change).
+
+Local test (this Mac, libx264, mock voice):
+```bash
+bash deploy/runpod/sample/depthme/make_dm_sample.sh /tmp/r2dm
+```
+```bash
+TTS_MOCK=1 python3 deploy/runpod/handler.py --local deploy/runpod/sample/depthme/job_tts.json --root /tmp/r2dm
+```
+```bash
+python3 deploy/runpod/handler.py --local deploy/runpod/sample/depthme/job_render.json --root /tmp/r2dm
+```
 
 ## Encoder switch
 

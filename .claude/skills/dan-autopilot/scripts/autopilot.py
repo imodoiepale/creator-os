@@ -7,12 +7,19 @@ DAN_PIECE_ID, DAN_WORK_DIR, DAN_MODE). Every command prints JSON.
   autopilot.py context                 source row + transcript (downloaded) + taste feedback
   autopilot.py set-kind --kind talk    record the drive-intake class on the source
   autopilot.py slate --file slate.json write the planned pieces (list of objects) -> their ids
-  autopilot.py submit-bundle --piece ID --dir DIR   pack DIR as a render bundle -> queued render job (not for 4x5)
+  autopilot.py slots                   the source brand's active brand_slots + today's date in their time zone
+  autopilot.py submit-tts --piece ID --text-file F [--voice-id V]   queue a `tts` GPU job (DepthMe voice) -> job id;
+                                       its voice.wav + words.json land in pieces/<id>/ for the render
+  autopilot.py submit-bundle --piece ID --dir DIR [--after JOB]     pack DIR as a render bundle -> queued render job
+                                       (not for 4x5); it waits for the piece's tts job(s)
   autopilot.py set-slides --piece ID --file F [--caption .. --hashtags a,b --title .. --hook ..]
                                                     refix a 4x5 carousel: new slides, back to planned (the app renders)
   autopilot.py piece --id ID           one piece: fix_note, qa, last bundle key
   autopilot.py get --key R2KEY --out PATH          download one object (e.g. the last bundle)
   autopilot.py feedback [--limit 200]  the taste table, newest first
+  autopilot.py archived-bundle --piece ID --out DIR   the piece's last render bundle from its Drive backtrace
+                                       (when R2's 3-day copy is gone), unpacked into DIR to edit and resubmit
+  autopilot.py remake --piece ID [--job JOB]          re-queue the piece's archived bundle unchanged (no edit)
 """
 from __future__ import annotations
 
@@ -30,6 +37,7 @@ from common import Storage, connect  # noqa: E402
 from psycopg.types.json import Jsonb  # noqa: E402
 
 FORMATS = {"9x16", "16x9", "4x5"}   # 4x5 = Instagram/TikTok carousel, 1080x1350 slides
+TTS_FILES = ("voice.wav", "words.json")
 DEFAULT_PLATFORMS = {"9x16": ["youtube", "instagram", "tiktok"], "16x9": ["youtube"], "4x5": ["instagram", "tiktok"]}
 PLATFORMS = {"youtube", "instagram", "tiktok"}
 def _load_brands() -> dict:
@@ -130,6 +138,18 @@ def cmd_slate(a, db, st):
             die(f"item {i}: brand must be one of {sorted(BRANDS)}")
         plats = [x for x in p.get("platforms") or DEFAULT_PLATFORMS[p["format"]] if x in PLATFORMS]
         tags = [t.lstrip("#") for t in p.get("hashtags") or []]
+        slot, meta = p.get("slot"), p.get("meta")
+        if slot is not None:
+            bs = db.execute("SELECT format FROM brand_slots WHERE brand=%s AND slot=%s AND active", (brand, slot)).fetchone()
+            if not bs:
+                die(f"item {i}: slot {slot} is not an active {brand} slot (see `slots`)")
+            if bs["format"] != p["format"]:
+                die(f"item {i}: slot {slot} is format {bs['format']}, not {p['format']}")
+            if db.execute("SELECT 1 FROM pieces WHERE source_id=%s AND slot=%s", (sid, slot)).fetchone():
+                die(f"item {i}: slot {slot} already has a piece for this source")
+            meta = {**(meta or {}), "slot": slot}
+        elif meta is not None and not isinstance(meta, dict):
+            die(f"item {i}: meta must be an object")
         slides = p.get("slides")
         if p["format"] == "4x5":
             if not slides:
@@ -137,15 +157,18 @@ def cmd_slate(a, db, st):
         elif slides is not None:
             die(f"item {i}: slides are only for format 4x5")
         row = db.execute(
-            "INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, duration_s, platforms, brand) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+            "INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, duration_s, platforms, brand, "
+            "stage_times) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, jsonb_build_object('queued', now())) RETURNING id",
             (sid, p["format"], p["recipe"], p.get("title"), p.get("hook"), p.get("caption"), tags,
              p.get("duration_s") if p["format"] != "4x5" else None, plats, brand)).fetchone()
+        if slot is not None or meta is not None:
+            db.execute("UPDATE pieces SET slot=%s, meta=%s WHERE id=%s", (slot, Jsonb(meta) if meta else None, row["id"]))
         if slides:
             # carousels get no bundle: the swipe app renders slide-<n>.png and sets ready
             slides = norm_slides(slides, str(row["id"]))
             db.execute("UPDATE pieces SET slides=%s WHERE id=%s", (Jsonb(slides), row["id"]))
         ids.append({"piece_id": str(row["id"]), "title": p.get("title"), "format": p["format"], "brand": brand,
+                    "recipe": p["recipe"], **({"slot": slot} if slot is not None else {}),
                     **({"slides": len(slides["slides"])} if slides else {})})
     out({"ok": True, "pieces": ids})
 
@@ -190,11 +213,18 @@ def cmd_submit_bundle(a, db, st):
         job_id = str(uuid.uuid4())
     ext = Path(src["r2_key"] or "x.mp4").suffix
     pid = str(piece["id"])
+    # the piece's tts job(s): the render waits for them and gets their voice.wav + words.json in in/
+    tts = db.execute("SELECT id FROM jobs WHERE piece_id=%s AND kind='tts' AND status<>'failed' ORDER BY created_at",
+                     (pid,)).fetchall()
+    after = list(dict.fromkeys([str(t["id"]) for t in tts] + list(a.after or [])))
+    default_inputs = ([] if not src["r2_key"] else [
+        {"r2_key": src["r2_key"], "path": f"in/original{ext}"},
+        {"r2_key": f"sources/{src['id']}/transcript.json", "path": "in/transcript.json"}])
+    if after:
+        default_inputs += [{"r2_key": f"pieces/{pid}/{f}", "path": f"in/{f}"} for f in TTS_FILES]
     job = {
         "job_id": job_id, "kind": "render", "piece_id": pid, "source_id": str(src["id"]),
-        "inputs": given.get("inputs") or [
-            {"r2_key": src["r2_key"], "path": f"in/original{ext}"},
-            {"r2_key": f"sources/{src['id']}/transcript.json", "path": "in/transcript.json"}],
+        "inputs": given.get("inputs") or default_inputs,
         "entry": given.get("entry") or "render.sh",
         "outputs": given.get("outputs") or default_outputs(piece),
         "env": {"DAN_VENC": "h264_nvenc", **(given.get("env") or {})},
@@ -214,13 +244,50 @@ def cmd_submit_bundle(a, db, st):
     st.put_file(str(tar_path), bundle_key)
     tar_path.unlink(missing_ok=True)
 
-    payload = {**job, "bundle_key": bundle_key, "plan_job_id": os.environ.get("DAN_JOB_ID")}
+    payload = {**job, "bundle_key": bundle_key, "plan_job_id": os.environ.get("DAN_JOB_ID"), "after": after}
     with db.transaction():
         # one live render per piece: a new bundle replaces a queued one
         db.execute("DELETE FROM jobs WHERE piece_id=%s AND kind='render' AND status='queued'", (pid,))
         db.execute("INSERT INTO jobs (id, kind, source_id, piece_id, payload, status) "
                    "VALUES (%s,'render',%s,%s,%s,'queued')", (job_id, src["id"], pid, Jsonb(payload)))
-    out({"ok": True, "job_id": job_id, "bundle_key": bundle_key, "warnings": warnings})
+    out({"ok": True, "job_id": job_id, "bundle_key": bundle_key, "after": after, "warnings": warnings})
+
+
+def cmd_slots(a, db, st):
+    sid = env("DAN_SOURCE_ID", a.source)
+    src = db.execute("SELECT brand, kind, title FROM sources WHERE id=%s", (sid,)).fetchone()
+    rows = db.execute("SELECT slot, local_time::text AS local_time, tz, format, recipe, platforms FROM brand_slots "
+                      "WHERE brand=%s AND active ORDER BY slot", (src["brand"],)).fetchall()
+    tz = rows[0]["tz"] if rows else "UTC"
+    today = db.execute("SELECT (now() AT TIME ZONE %s)::date d, to_char(now() AT TIME ZONE %s, 'FMDay') dow",
+                       (tz, tz)).fetchone()
+    taken = [r["slot"] for r in db.execute("SELECT slot FROM pieces WHERE source_id=%s AND slot IS NOT NULL", (sid,))]
+    out({"ok": True, "brand": src["brand"], "date": str(today["d"]), "weekday": today["dow"], "tz": tz,
+         "slots": rows, "already_planned": taken})
+
+
+def cmd_submit_tts(a, db, st):
+    """CONTRACTS "DepthMe 10-a-day": a `tts` GPU job renders DepthMe's chosen ElevenLabs voice (never a user's
+    cloned voice) with word timings. The worker reads ELEVENLABS_API_KEY / DEPTHME_VOICE_ID from its own secrets."""
+    piece = db.execute("SELECT * FROM pieces WHERE id=%s", (a.piece,)).fetchone()
+    if not piece:
+        die(f"no piece {a.piece}")
+    if piece["brand"] != "depthme":
+        die("tts is DepthMe's voice only; Dan's pieces use his own recorded voice")
+    text = " ".join(Path(a.text_file).read_text().split())
+    if not text:
+        die("empty voice text")
+    pid, job_id = str(piece["id"]), str(uuid.uuid4())
+    job = {"job_id": job_id, "kind": "tts", "piece_id": pid, "source_id": str(piece["source_id"]),
+           "inputs": [], "entry": None, "tts": {"text": text, **({"voice_id": a.voice_id} if a.voice_id else {})},
+           "outputs": [{"path": f"out/{f}", "r2_key": f"pieces/{pid}/{f}"} for f in TTS_FILES],
+           "env": {}, "timeout_s": 600}
+    payload = {**job, "bundle_key": None, "plan_job_id": os.environ.get("DAN_JOB_ID")}
+    with db.transaction():
+        db.execute("DELETE FROM jobs WHERE piece_id=%s AND kind='tts' AND status='queued'", (pid,))
+        db.execute("INSERT INTO jobs (id, kind, source_id, piece_id, payload, status) VALUES (%s,'tts',%s,%s,%s,'queued')",
+                   (job_id, piece["source_id"], pid, Jsonb(payload)))
+    out({"ok": True, "job_id": job_id, "words": len(text.split())})
 
 
 def cmd_set_slides(a, db, st):
@@ -234,7 +301,8 @@ def cmd_set_slides(a, db, st):
     if a.hashtags is not None:
         extra["hashtags"] = [t.strip().lstrip("#") for t in a.hashtags.split(",") if t.strip()]
     sets = "".join(f", {k}=%s" for k in extra)
-    db.execute(f"UPDATE pieces SET slides=%s{sets}, status='planned', qa=NULL, drive_file_id=NULL, updated_at=now() WHERE id=%s",
+    db.execute(f"UPDATE pieces SET slides=%s{sets}, status='planned', qa=NULL, drive_file_id=NULL, updated_at=now(), "
+               f"stage_times = stage_times || jsonb_build_object('queued', now()) WHERE id=%s",
                (Jsonb(slides), *extra.values(), pid))
     out({"ok": True, "piece_id": pid, "slides": len(slides["slides"]), "changed": sorted(extra), "status": "planned"})
 
@@ -263,6 +331,42 @@ def cmd_feedback(a, db, st):
     out({"ok": True, "feedback": rows})
 
 
+def cmd_archived_bundle(a, db, st):
+    import tarfile
+    import drive_out   # from DAN_ORCH_DIR
+    row = db.execute("SELECT id, archive_drive_id FROM jobs WHERE piece_id=%s AND kind='render' AND archive_drive_id "
+                     "IS NOT NULL ORDER BY (status='done') DESC, finished_at DESC NULLS LAST LIMIT 1", (a.piece,)).fetchone()
+    if not row:
+        die("no archived render job for this piece")
+    drive = drive_out.make()
+    fid = drive.find(row["archive_drive_id"], "bundle.tar.gz")
+    if not fid:
+        die(f"job {row['id']} has no bundle.tar.gz in its archive")
+    dest = Path(a.out)
+    dest.mkdir(parents=True, exist_ok=True)
+    tgz = work_dir() / f"archived-{row['id']}.tar.gz"
+    drive.download(fid, str(tgz))
+    root = dest.resolve()
+    with tarfile.open(tgz) as tar:
+        for m in tar.getmembers():
+            target = (dest / m.name).resolve()
+            if m.isfile() and (root in target.parents):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(tar.extractfile(m).read())
+    tgz.unlink(missing_ok=True)
+    out({"ok": True, "from_job": str(row["id"]), "dir": str(dest),
+         "note": "video files are not in archives; render.sh must rebuild them from in/ inputs"})
+
+
+def cmd_remake(a, db, st):
+    import drive_out
+    import remake as rm   # from DAN_ORCH_DIR
+    try:
+        out(rm.remake(db, st, drive_out.make(), a.piece, a.job))
+    except rm.RemakeError as e:
+        die(str(e))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -270,6 +374,12 @@ def main() -> None:
     s = sub.add_parser("set-kind"); s.add_argument("--kind", required=True); s.add_argument("--source")
     s = sub.add_parser("slate"); s.add_argument("--file", required=True); s.add_argument("--source")
     s = sub.add_parser("submit-bundle"); s.add_argument("--piece", required=True); s.add_argument("--dir", required=True)
+    s.add_argument("--after", action="append", help="job id this render waits for (tts jobs are added on their own)")
+    s = sub.add_parser("slots"); s.add_argument("--source")
+    s = sub.add_parser("archived-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
+    s = sub.add_parser("remake"); s.add_argument("--piece", required=True); s.add_argument("--job")
+    s = sub.add_parser("submit-tts"); s.add_argument("--piece", required=True); s.add_argument("--text-file", required=True)
+    s.add_argument("--voice-id")
     s = sub.add_parser("set-slides"); s.add_argument("--piece"); s.add_argument("--file", required=True)
     for f in ("--title", "--hook", "--caption", "--hashtags"):
         s.add_argument(f, default=None)
@@ -279,7 +389,8 @@ def main() -> None:
     a = ap.parse_args()
     db, st = connect(), Storage()
     {"context": cmd_context, "set-kind": cmd_set_kind, "slate": cmd_slate,
-     "submit-bundle": cmd_submit_bundle, "set-slides": cmd_set_slides, "piece": cmd_piece, "get": cmd_get,
+     "submit-bundle": cmd_submit_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts,
+     "archived-bundle": cmd_archived_bundle, "remake": cmd_remake, "set-slides": cmd_set_slides, "piece": cmd_piece, "get": cmd_get,
      "feedback": cmd_feedback}[a.cmd](a, db, st)
 
 

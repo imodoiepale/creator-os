@@ -12,6 +12,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from agent_env import agent_env, run_as_agent
+
 ENGINE = os.environ.get("ENGINE_DIR", "/engine")
 WORK = os.environ.get("WORK_DIR", "/work")
 HELPER_REL = ".claude/skills/dan-autopilot/scripts/autopilot.py"
@@ -30,6 +32,14 @@ DISALLOWED = "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*),Bash(git:*),Bash(dock
 
 
 def prompt_for(job: dict) -> str:
+    skill = (job["payload"] or {}).get("skill")
+    if job["kind"] == "plan" and skill:
+        # a daily source (CONTRACTS "DepthMe 10-a-day"): no footage, one piece per active brand slot
+        return (f"Use the dan-autopilot skill. MODE=plan DAN_SKILL={skill} JOB_ID={job['id']} "
+                f"SOURCE_ID={job['source_id']} DATE={job['payload'].get('date')}. Plan today's slate with the "
+                f"{skill} skill: one piece per active slot (with slot and meta), a tts job before every render "
+                "that needs a voice, one HyperFrames render bundle per video piece, then end with the single "
+                "JSON line the skill asks for.")
     if job["kind"] == "plan":
         return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']}. "
                 "Plan the full slate for this source, write every piece and submit one render bundle per "
@@ -47,6 +57,8 @@ def auth_problem() -> str | None:
         return None if os.environ.get("ANTHROPIC_API_KEY") else "CLAUDE_AUTH=api but ANTHROPIC_API_KEY is empty"
     if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
         return None   # long-lived token from `claude setup-token`
+    if os.environ.get("AGENT_USER"):
+        return None   # a /login lives in the agent's own ~/.claude (dan cannot read it); claude reports if it is missing
     if Path(os.environ.get("HOME", "/home/dan"), ".claude", ".credentials.json").is_file():
         return None   # `claude` -> /login done inside the container (kept in the claude-home volume)
     return ("Claude CLI is not logged in to your Claude account: run `claude setup-token` and put "
@@ -54,13 +66,14 @@ def auth_problem() -> str | None:
 
 
 def job_env(job: dict, work_dir: Path) -> dict:
-    e = dict(os.environ)
-    if os.environ.get("CLAUDE_AUTH", "subscription") != "api":
-        # an API key in the env would win over the account login and bill API credits
-        for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-            e.pop(k, None)
+    # allowlist, never dict(os.environ): Claude reads untrusted transcripts and can run python (SECURITY.md F1).
+    # Without CLAUDE_AUTH=api no API key is passed (it would win over the account login and bill API credits).
+    e = agent_env(os.environ, api_mode=os.environ.get("CLAUDE_AUTH", "subscription") == "api")
+    if os.environ.get("AGENT_USER"):
+        e["HOME"] = os.environ.get("AGENT_HOME", "/home/agent")
     e.update({
         "DAN_MODE": job["kind"], "DAN_JOB_ID": str(job["id"]),
+        "DAN_SKILL": str((job["payload"] or {}).get("skill") or ""),
         "DAN_SOURCE_ID": str(job["source_id"] or ""), "DAN_PIECE_ID": str(job["piece_id"] or ""),
         "DAN_WORK_DIR": str(work_dir), "DAN_ORCH_DIR": os.path.dirname(os.path.abspath(__file__)),
         "DAN_HELPER": str(Path(ENGINE, HELPER_REL)),
@@ -90,7 +103,7 @@ def run(job: dict) -> dict:
     log_path = work_dir / "claude.json"
     try:
         with open(log_path, "w") as fh, open(work_dir / "claude.stderr", "w") as eh:
-            p = subprocess.Popen(cmd, cwd=ENGINE, env=env, stdout=fh, stderr=eh,
+            p = subprocess.Popen(run_as_agent(cmd, env), cwd=ENGINE, env=env, stdout=fh, stderr=eh,
                                  stdin=subprocess.DEVNULL, start_new_session=True)
             try:
                 p.wait(timeout=timeout)
@@ -138,12 +151,16 @@ def _bundle_dir(base: Path, name: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     (d / "render.sh").write_text("#!/bin/bash\nset -e\nmkdir -p out\n"
                                  "ffmpeg -i in/original.mp4 $(python3 /assets/tools/venc.py args final) out/video.mp4\n")
+    (d / "captions.ass").write_text("[Script Info]\nTitle: mock\n")
+    (d / "clip.mp4").write_bytes(b"\x00" * 1024)   # a video inside a bundle: must not reach the Drive archive
     return d
 
 
 def _mock(job: dict, env: dict, t0: float) -> dict:
     try:
         base = Path(env["DAN_WORK_DIR"])
+        if job["kind"] == "plan" and env.get("DAN_SKILL"):
+            return _mock_daily(env, base, t0)
         if job["kind"] == "plan":
             ctx = _helper(env, "context")
             assert ctx["transcript_path"], "transcript missing"
@@ -189,3 +206,44 @@ def _mock(job: dict, env: dict, t0: float) -> dict:
         return {"ok": True, "result": final, "cost_usd": 0, "seconds": round(time.time() - t0)}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"mock planner: {e}", "seconds": round(time.time() - t0)}
+
+
+def _mock_daily(env: dict, base: Path, t0: float) -> dict:
+    """What the planner does for MODE=plan DAN_SKILL=depthme-daily-10, scripted: one piece per active
+    slot; videos get a tts job (if they speak) and a HyperFrames bundle that runs after it."""
+    slots = _helper(env, "slots")["slots"]
+    slate = []
+    for sl in slots:
+        p = {"format": sl["format"], "recipe": sl["recipe"], "slot": sl["slot"], "platforms": sl["platforms"],
+             "title": f"Slot {sl['slot']} {sl['recipe']}", "hook": "Your inner voice is listening",
+             "caption": "Save this for tonight.", "hashtags": ["innervoice", "selftalk", "healing"],
+             "meta": {"slot": sl["slot"], "device": sl["recipe"], "hook_pattern": "signs-list",
+                      "trigger": "self-insight", "guide": "Shadow Work"}}
+        if sl["format"] == "4x5":
+            p["slides"] = {"storyline": "prompt list", "theme": "depthme",
+                           "slides": [{"text": "Journal prompts for tonight", "layout": "cover"},
+                                      {"text": "What did you not say today?", "layout": "mood"}]}
+        else:
+            p["duration_s"] = 20
+        slate.append(p)
+    (base / "slate.json").write_text(json.dumps(slate))
+    pieces = _helper(env, "slate", "--file", str(base / "slate.json"))["pieces"]
+    tts = bundles = 0
+    for p in pieces:
+        if p["format"] == "4x5":
+            continue
+        after = []
+        if p["recipe"] != "dm-signs-list":            # signs-list is text + music only
+            (base / f"{p['piece_id']}.txt").write_text("Your inner voice is listening. Answer it kindly.")
+            after = ["--after", _helper(env, "submit-tts", "--piece", p["piece_id"],
+                                        "--text-file", str(base / f"{p['piece_id']}.txt"))["job_id"]]
+            tts += 1
+        d = base / p["piece_id"]
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "render.sh").write_text("#!/bin/bash\nset -e\nnpx hyperframes render --variables-file vars.json "
+                                     "--output out/raw.mp4\nffmpeg -i out/raw.mp4 $(python3 $DAN_TOOLS/venc.py args final) out/video.mp4\n")
+        (d / "vars.json").write_text(json.dumps({"hook": "Your inner voice is listening"}))
+        _helper(env, "submit-bundle", "--piece", p["piece_id"], "--dir", str(d), *after)
+        bundles += 1
+    return {"ok": True, "result": {"ok": True, "pieces": len(pieces), "render_jobs": bundles, "tts_jobs": tts},
+            "cost_usd": 0, "seconds": round(time.time() - t0)}

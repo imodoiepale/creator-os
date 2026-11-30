@@ -7,6 +7,7 @@ import { useReview } from './review';
 import { useNav } from './nav';
 import { Insights } from './Insights';
 import { BrandAvatar } from './BrandAvatar';
+import { PushToggle } from './PushToggle';
 import { IconCarousel, IconChart, IconChevron, IconGrid, IconReels } from './Icons';
 
 type Sub = 'grid' | 'insights';
@@ -61,6 +62,8 @@ export function Profile() {
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
         <button className="prof-btn" onClick={() => nav.setTab('queue')}>Queue{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
       </div>
+
+      <div className="prof-push"><PushToggle /></div>
 
       <div className="prof-tabs two" role="tablist">
         <button role="tab" aria-selected={sub === 'grid'} className={sub === 'grid' ? 'on' : ''} onClick={() => setSub('grid')} aria-label="Grid"><IconGrid size={24} /></button>

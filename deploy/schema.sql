@@ -122,3 +122,55 @@ CREATE INDEX IF NOT EXISTS pieces_feed_brand ON pieces (brand, status, format, c
 -- Drive is the permanent home of every final (see CONTRACTS "Storage and cost rules"). Re-runnable.
 ALTER TABLE pieces  ADD COLUMN IF NOT EXISTS drive_file_id text;   -- the final video (or slide folder) on Drive
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS archive_drive_id text; -- app uploads copied to Drive
+
+-- DepthMe 10-a-day (research/depthme/2026-11-20/REPORT.md "Contract changes needed"). Re-runnable.
+-- A brand with a daily quota gets one sources row per day: kind 'daily', drive_file_id '<brand>-daily-<YYYY-MM-DD>',
+-- no R2 original, status straight to 'planning'.
+CREATE TABLE IF NOT EXISTS brand_slots (
+  brand       text NOT NULL CHECK (brand IN ('dan','depthme')),
+  slot        int  NOT NULL,
+  local_time  time NOT NULL,
+  tz          text NOT NULL DEFAULT 'Africa/Nairobi',
+  format      text NOT NULL CHECK (format IN ('9x16','16x9','4x5')),
+  recipe      text NOT NULL,
+  platforms   text[] NOT NULL DEFAULT '{}',
+  active      boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (brand, slot)
+);
+CREATE TABLE IF NOT EXISTS platform_caps (
+  brand     text NOT NULL CHECK (brand IN ('dan','depthme')),
+  platform  text NOT NULL,
+  per_day   int  NOT NULL,
+  PRIMARY KEY (brand, platform)
+);
+INSERT INTO platform_caps (brand, platform, per_day) VALUES
+  ('depthme','tiktok',4), ('depthme','instagram',5), ('depthme','youtube',6)
+ON CONFLICT DO NOTHING;
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS slot int;
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS meta jsonb;  -- {"slot","device","hook_pattern","trigger","guide"}
+ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_kind_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_kind_check
+  CHECK (kind IN ('transcribe','plan','render','qa','refix','publish','tts'));
+
+-- Progress, ETA and the Drive backtrace archive (CONTRACTS "Progress, ETA and job archive"). Re-runnable.
+-- stage_times: {"<stage>": "<timestamptz>"}; the latest time each stage was entered.
+--   sources: queued | transcribing | planning | rendering | done | failed
+--   pieces:  queued | rendering | qa | ready (| qa_failed)
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS stage_times jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS eta_at timestamptz;        -- when the whole batch should be ready
+ALTER TABLE pieces  ADD COLUMN IF NOT EXISTS stage_times jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE pieces  ADD COLUMN IF NOT EXISTS eta_at timestamptz;        -- when this piece should be ready
+ALTER TABLE jobs    ADD COLUMN IF NOT EXISTS started_at timestamptz;    -- sent to the GPU / Claude started
+ALTER TABLE jobs    ADD COLUMN IF NOT EXISTS finished_at timestamptz;   -- done or failed
+ALTER TABLE jobs    ADD COLUMN IF NOT EXISTS eta_at timestamptz;
+ALTER TABLE jobs    ADD COLUMN IF NOT EXISTS archive_drive_id text;     -- Drive folder <brand>/<date> <source>/_jobs/<job_id>/
+-- One row per source for the app's progress screen.
+CREATE OR REPLACE VIEW autopilot_progress AS
+SELECT s.id AS source_id, s.title, s.brand, s.kind, s.status, s.stage_times, s.eta_at, s.created_at,
+       count(p.id)                                                    AS pieces_total,
+       count(p.id) FILTER (WHERE p.status IN ('ready','approved','scheduled','posted','rejected')) AS pieces_ready,
+       count(p.id) FILTER (WHERE p.status IN ('planned','rendering'))  AS pieces_in_progress,
+       count(p.id) FILTER (WHERE p.status = 'qa_failed')               AS pieces_failed,
+       max(p.eta_at) FILTER (WHERE p.status IN ('planned','rendering')) AS last_piece_eta
+FROM sources s LEFT JOIN pieces p ON p.source_id = s.id
+GROUP BY s.id;

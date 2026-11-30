@@ -1,6 +1,6 @@
 ---
 name: runpod-render
-description: The Dan Autopilot GPU render farm on RunPod serverless RTX 5090 workers - the worker image (deploy/runpod/Dockerfile), the handler that runs one render bundle from R2, the DAN_VENC encoder switch (tools/venc.py, libx264 on the Mac, h264_nvenc on the 5090), the built-in transcribe job, the benchmark, endpoint settings (5090 only, active 0, max 10 workers, idle timeout 5 s, FlashBoot, no network volume), the zero-idle cost rules, the kill switch (rp.py stop/start) and the daily cost readout (rp.py cost --day), submitting a bundle by hand, reading results and costs. Use whenever someone asks to build or push the worker image, create or tune the RunPod endpoint, run or debug a render bundle on the GPU, run the 5090 benchmark, read a job's result or log, make an encode GPU-aware, test a bundle locally with handler.py --local, asks what rendering costs, wants to stop all GPU spend now, or asks why RunPod billed idle time, even if RunPod is not named. Writing the bundles themselves is the recipes' job (dan-shorts-chop etc.); queueing them is dan-autopilot's.
+description: The Dan Autopilot GPU render farm on RunPod serverless RTX 5090 workers - the worker image (deploy/runpod/Dockerfile), the handler that runs one render bundle from R2, the DAN_VENC encoder switch (tools/venc.py, libx264 on the Mac, h264_nvenc on the 5090), the built-in transcribe job, the benchmark, endpoint settings (5090 only, active 0, max 10 workers, idle timeout 5 s, FlashBoot, no network volume), the zero-idle cost rules, the kill switch (rp.py stop/start) and the daily cost readout (rp.py cost --day), the DepthMe pieces (HyperFrames templates rendered on the worker, the built-in tts job with DepthMe's ElevenLabs voice and word timings), submitting a bundle by hand, reading results and costs. Use whenever someone asks to build or push the worker image, create or tune the RunPod endpoint, run or debug a render bundle on the GPU, run the 5090 benchmark, read a job's result or log, make an encode GPU-aware, test a bundle locally with handler.py --local, render a DepthMe template or voice on the GPU, asks what rendering costs, wants to stop all GPU spend now, or asks why RunPod billed idle time, even if RunPod is not named. Writing the bundles themselves is the recipes' job (dan-shorts-chop etc.); queueing them is dan-autopilot's.
 ---
 
 # RunPod render (lane B)
@@ -16,7 +16,13 @@ The VPS plans and writes bundles; this lane runs them. Contract: `deploy/CONTRAC
 - `deploy/runpod/handler.py` - one job: R2 inputs + `bundle_key` (default `bundles/<job_id>.tar.gz`, null = none) ->
   `bash <entry>` with the job env and `timeout_s` -> outputs to R2 ->
   `{"job_id","ok","outputs","seconds","log_tail","timing","stages","qa"}`. `ok:false` = infra failure only;
-  QA failure = `ok:true` + `qa.pass:false`. `kind: transcribe` without `entry` = faster-whisper (`WHISPER_MODEL`,
+  QA failure = `ok:true` + `qa.pass:false`.
+  `kind: tts` without `entry` = DepthMe's ElevenLabs voice (`with-timestamps`) -> voice.wav + words.json
+  `[{"w","s","e"}]`; `ELEVENLABS_API_KEY`/`DEPTHME_VOICE_ID` from the job env or (better) the endpoint secret;
+  `TTS_MOCK=1` locally. A DepthMe video = the tts job, then a render bundle carrying the template folder + vars.json +
+  render.sh (`npx --yes hyperframes@0.9.72 render ... --variables-file`, `--gpu` on NVENC, then the venc final):
+  `deploy/runpod/sample/depthme/`, README "DepthMe". `/assets/depthme` = the templates' `_assets` (fonts, art, music/).
+  `kind: transcribe` without `entry` = faster-whisper (`WHISPER_MODEL`,
   default large-v3) -> transcript.json as `[{"s","e","t","w":[[s,e,word,p]]}]`, the shape the recipes read.
 - `deploy/runpod/Dockerfile` - CUDA 12.8 + cuDNN 9, ffmpeg n8.1.3 (NVENC), Python 3.11.18, Node 22 + HyperFrames
   0.9.70, engine at `/opt/dan-engine`, assets at `/assets`; Mac paths the tools hard-code exist as links.

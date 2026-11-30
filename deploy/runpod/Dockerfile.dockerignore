@@ -20,6 +20,7 @@
 !deploy/runpod/handler.py
 !deploy/runpod/requirements-gpu.txt
 !deploy/runpod/build-assets/
+!.claude/skills/depthme-daily-10/templates/_assets/
 **/__pycache__
 **/.DS_Store
 **/*.pyc

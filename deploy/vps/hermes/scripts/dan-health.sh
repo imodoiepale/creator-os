@@ -47,5 +47,9 @@ for svc in watcher orchestrator; do
   [ -z "$AGE" ] && echo "WARNING: $svc has never reported in" && continue
   [ "$AGE" -gt 600 ] && echo "WARNING: $svc silent for $((AGE/60)) min (docker compose logs $svc)"
 done
+# the disk the containers write to (alert at DISK_ALERT_PCT, default 80)
+DISK=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
+echo "Disk: ${DISK:-?}% used ($(df -Ph / | awk 'NR==2 {print $4}') free)"
+[ "${DISK:-0}" -ge "${DISK_ALERT_PCT:-80}" ] && echo "WARNING: disk ${DISK}% full: run deploy/vps/maintenance.sh on the server"
 [ "${WAIT:-0}" -gt 0 ] && echo "$WAIT piece(s) waiting for your swipe."
 exit 0

@@ -6,6 +6,7 @@ import { api } from './api';
 import { useReview, type Hooks } from './review';
 import { PostCard } from './PostCard';
 import { AppHeader } from './AppHeader';
+import { DailySlates } from './DailySlate';
 
 type F = 'all' | '9x16' | '16x9' | '4x5';
 const SRC_KEY = 'dan.source';
@@ -87,6 +88,8 @@ export function HomeFeed() {
           </button>
         ))}
       </div>
+
+      <DailySlates daily={stats?.daily} />
 
       <div className="chips-row" role="tablist">
         {chips.map((c) => (

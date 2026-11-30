@@ -11,13 +11,19 @@ import { IconComment, IconHeart, IconReels, IconSend, IconSound, IconX } from '.
 import { BrandAvatar } from './BrandAvatar';
 import { VideoPlayer, safePlay, useExclusive, useFeedAutoplay, useSound } from './VideoPlayer';
 import { BRANDS } from '@/lib/brands';
+import { RegenSheet, textOf, type PieceText, type TextField } from './Regenerate';
+import { IconSparkle } from './Icons';
 
 // One post in the Home feed, built on Instagram's post anatomy: header row, full-bleed media,
 // action row (♥ approve · 💬 fix note · ➤ post now · ✕ reject), status line, caption, time.
 // Double-tap the media = quick approve with defaults (platforms per format, next free slot) + Undo.
 
-export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
+export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks }) {
   const review = useReview();
+  // text edits (Regenerate with Hermes) apply here at once; the piece object the feed holds stays as loaded
+  const [text, setText] = useState<PieceText>(() => textOf(base));
+  const [regen, setRegen] = useState<TextField | null>(null);
+  const piece: Piece = { ...base, title: text.title, caption: text.caption, hashtags: text.hashtags, meta: { ...(base.meta || {}), description: text.description } };
   const [burst, setBurst] = useState(0);
   const [slide, setSlide] = useState(0);
   const count = piece.format === '4x5' ? piece.slides?.slides.length || 0 : 0;
@@ -36,7 +42,16 @@ export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
           <b>{BRANDS[piece.brand]?.handle.replace('@', '') || BRANDS[DEFAULT_BRAND].handle.replace('@', '')}</b>
           <span>{label} · {piece.source_title}</span>
         </div>
+        <button className="post-more" aria-label="Regenerate text with Hermes" title="Regenerate title, caption or hashtags" onClick={() => setRegen('caption')}>
+          <IconSparkle size={20} />
+        </button>
       </header>
+      <AnimatePresence>
+        {regen && (
+          <RegenSheet key="regen" piece={piece} text={text} initial={regen} onClose={() => setRegen(null)}
+            onSaved={(f, v) => setText((t) => ({ ...t, [f]: f === 'hashtags' ? (v as string[]) : (v as string) }))} />
+        )}
+      </AnimatePresence>
 
       <div className="post-media-wrap">
         {piece.format === '4x5' ? (
@@ -76,10 +91,11 @@ export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
       <div className="post-text">
         <p className="post-status">
           Ready for review{piece.duration_s ? ` · ${fmtDur(piece.duration_s)}` : ''}{count ? ` · ${count} slides` : ''}
+          {piece.slot != null && <span className="slot-chip" title={piece.meta?.device ? `${piece.meta.device} · ${piece.meta.trigger || ''}` : undefined}>Slot {piece.slot}{piece.meta?.guide ? ` · ${String(piece.meta.guide).replace(/-/g, ' ')}` : ''}</span>}
         </p>
         {piece.format === '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
         <Caption hook={piece.hook || piece.title || ''} text={piece.caption} />
-        {piece.hashtags.length > 0 && <p className="tags">{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
+        {piece.hashtags.length > 0 && <p className="tags" onClick={() => setRegen('hashtags')}>{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
         <p className="post-time">{timeAgo(piece.created_at)}</p>
       </div>
     </article>
@@ -202,7 +218,7 @@ function CarouselMedia({ piece, onIndex, onDoubleTap }: { piece: Piece; onIndex:
   const tap = useTaps(() => {}, onDoubleTap);
   const v = encodeURIComponent(piece.slides?.rendered_at || piece.updated_at);
   return (
-    <div className="media m45 carousel" onClick={tap}>
+    <div className={`media ${piece.slides?.aspect === '3x4' ? 'm34' : 'm45'} carousel`} onClick={tap}>
       <div className="embla" ref={emblaRef}>
         <div className="embla-track">
           {slides.map((s, k) => (

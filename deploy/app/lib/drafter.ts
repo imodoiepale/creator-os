@@ -19,7 +19,7 @@ const DraftSchema = z.object({
   hashtags: z.array(z.string()).describe('3-5 specific niche hashtags without # (Instagram allows 5 at most)'),
   slides: z.array(
     z.object({
-      layout: z.enum(['cover', 'point', 'quote', 'list', 'story', 'split', 'cta']),
+      layout: z.enum(['cover', 'point', 'quote', 'list', 'story', 'split', 'cta', 'mood']),
       text: z.string().describe('main line on the slide; wrap 1-3 key words in *asterisks* to make them yellow; for split slides this is the INSTEAD OF line'),
       sub: z.string().describe('supporting line(s); for list slides one item per line; for split slides the TRY line; for quote slides the attribution; empty string if none'),
       image_query: z.string().describe('2-5 word stock photo search for the background (no text, no faces of famous people)'),
@@ -93,7 +93,7 @@ function userPrompt(opts: DraftOpts): string {
 
 /** Hermes has no structured-output mode here: ask for JSON only, validate with the same schema, retry once. */
 async function draftViaHermes(opts: DraftOpts): Promise<Draft> {
-  const shape = '{"title": str, "hook": str, "series": str, "caption": str, "hashtags": [str, 3-5, no #], "slides": [{"layout": "cover|point|quote|list|story|split|cta", "text": str, "sub": str, "image_query": str}]}';
+  const shape = '{"title": str, "hook": str, "series": str, "caption": str, "hashtags": [str, 3-5, no #], "slides": [{"layout": "cover|point|quote|list|story|split|cta|mood", "text": str, "sub": str, "image_query": str}]}';
   const messages = [
     { role: 'system' as const, content: `${SYSTEM}${brandNote(opts.brand)}\n\n<research_rules>\n${(await rules()).slice(0, 12_000)}\n</research_rules>\n\nReply with ONE JSON object only, no prose, no code fence, exactly this shape: ${shape}. In "text", wrap 1-3 key words in *asterisks* for yellow.` },
     { role: 'user' as const, content: userPrompt(opts) },

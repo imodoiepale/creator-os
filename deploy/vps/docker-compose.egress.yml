@@ -1,0 +1,59 @@
+# Egress allowlist for the orchestrator (deploy/SECURITY.md F3). The orchestrator runs model-written code
+# (Claude with Bash(python3:*), read-only to secrets once F1 is applied, but with R2 + its OAuth token). With
+# this file its container has NO route to the internet except through `egress`, a Squid proxy that only
+# CONNECTs to the hosts below. Use both files:
+#   docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d
+# Test from the server:  docker compose exec orchestrator python3 -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"
+#   -> must fail (403 from the proxy);  api.anthropic.com must work.
+services:
+  egress:
+    image: ubuntu/squid:6.10-24.10_beta
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: squid
+        target: /etc/squid/squid.conf
+    networks: [agent, outbound]
+
+  orchestrator:
+    environment:
+      HTTPS_PROXY: http://egress:3128
+      HTTP_PROXY: http://egress:3128
+      https_proxy: http://egress:3128
+      http_proxy: http://egress:3128
+      NO_PROXY: postgres,hermes,wa-bridge,localhost,127.0.0.1
+      no_proxy: postgres,hermes,wa-bridge,localhost,127.0.0.1
+    networks: !override [agent]
+  postgres:
+    networks: [core, agent]
+  hermes:
+    networks: [core, agent]
+  wa-bridge:
+    networks: [core, agent]
+
+networks:
+  agent:
+    internal: true      # no default route: only the proxy leads out
+  outbound: {}
+
+configs:
+  squid:
+    content: |
+      http_port 3128
+      # exact hosts the orchestrator and Claude need; R2 is pinned to OUR account (another account's bucket
+      # on r2.cloudflarestorage.com would be an exfiltration path)
+      acl allowed dstdomain api.anthropic.com
+      acl allowed dstdomain ${R2_ACCOUNT_ID:?set R2_ACCOUNT_ID}.r2.cloudflarestorage.com
+      acl allowed dstdomain api.runpod.ai api.runpod.io
+      acl allowed dstdomain www.googleapis.com oauth2.googleapis.com
+      acl allowed dstdomain api.telegram.org
+      acl allowed dstdomain registry.npmjs.org
+      acl SSL_ports port 443
+      acl CONNECT method CONNECT
+      http_access deny CONNECT !SSL_ports
+      http_access allow allowed
+      http_access deny all
+      cache deny all
+      access_log stdio:/dev/stdout
+      cache_log stdio:/dev/stderr
+      pid_filename none

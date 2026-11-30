@@ -14,11 +14,17 @@ export interface Slide {
   image_key?: string | null;    // licensed image in storage: pieces/<id>/img-<n>.jpg
   png_key?: string;             // rendered slide: pieces/<id>/slide-<n>.png
   dim?: number;                 // extra darkening QA applied so the text reads (0-0.45)
+  art?: string;                 // DepthMe's own guide art (assets/depthme/art/<art>.jpg) when there is no Storyblocks image
 }
-export type SlideLayout = 'cover' | 'point' | 'quote' | 'list' | 'story' | 'split' | 'cta';
+export type SlideLayout = 'cover' | 'point' | 'quote' | 'list' | 'story' | 'split' | 'cta' | 'mood';
+export const SLIDE_LAYOUTS: SlideLayout[] = ['cover', 'point', 'quote', 'list', 'story', 'split', 'cta', 'mood'];
+export type ThemeId = 'dan' | 'depthme';
+export type SlideAspect = '4x5' | '3x4';
 export interface Slides {
   storyline: string;            // storyline template id or one-line description
   series?: string;              // series kicker shown on the cover, e.g. "Lessons from the monastery"
+  theme?: ThemeId;              // default from pieces.brand
+  aspect?: SlideAspect;         // 4x5 = 1080x1350 (default), 3x4 = 1080x1440 (TikTok photo size)
   slides: Slide[];
   rendered_at?: string | null;
 }
@@ -44,12 +50,17 @@ export interface Piece {
   scheduled_at: string | null;
   postiz_post_ids: Record<string, PostRef> | null;
   slides: Slides | null;
+  slot: number | null;          // DepthMe 10-a-day slot (brand_slots.slot)
+  meta: PieceMeta | null;
   created_at: string;
   updated_at: string;
   video_url: string | null;
   thumb_url: string | null;
   publish?: PublishInfo | null;
 }
+
+/** pieces.meta: what the planner chose, so post_metrics can be grouped by it. */
+export interface PieceMeta { slot?: number; device?: string; hook_pattern?: string; trigger?: string; guide?: string; [k: string]: unknown }
 
 export interface PostRef {
   postId: string;
@@ -69,7 +80,21 @@ export interface PublishInfo {
   error: string | null;
   next_try_at: string | null;
   when: 'now' | 'slot';
+  /** the publisher moved it to a later day because an account hit its platform_caps.per_day */
+  rolled?: { from: string; to: string; reason: string } | null;
 }
+
+/** A brand's daily slate: slots approved for one day (the "x/10 approved for tomorrow" strip). */
+export interface DailySlate {
+  brand: string;
+  day: string;                  // YYYY-MM-DD in the slots' time zone
+  tz: string;
+  total: number;                // active slots
+  approved: number;             // slots with an approved / scheduled / posted piece that day
+  slots: { slot: number; time: string; format: string; recipe: string; platforms: string[]; state: 'open' | 'ready' | 'approved' | 'scheduled' | 'posted' }[];
+}
+/** Per-account daily caps (platform_caps) with today's use. */
+export interface CapUse { brand: string; platform: Platform; per_day: number; today: number; tomorrow: number }
 
 export interface Stats {
   ready: number;
@@ -82,6 +107,8 @@ export interface Stats {
   failed: number;
   qa_failed: number;
   sources: { id: string; title: string; ready: number }[];
+  daily?: DailySlate[];
+  caps?: CapUse[];
 }
 
 export interface ApproveBody {
@@ -101,6 +128,9 @@ export interface UndoToken {
   feedback_id: number;
   job_id: string | null;
   snapshot: { title: string | null; caption: string | null; hashtags: string[] };
+  /** approve only: when it will go out (slot pieces, "now") and whether a daily cap moved it */
+  scheduled_at?: string | null;
+  rolled?: PublishInfo['rolled'];
 }
 
 /** Hashtags are stored in pieces.hashtags without the leading '#'. */

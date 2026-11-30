@@ -15,6 +15,14 @@ x-logging: &logging
     driver: json-file
     options: { max-size: "20m", max-file: "5" }
 
+# Container hardening (deploy/SECURITY.md F6): no privilege gain through setuid binaries, no Linux
+# capabilities, a process cap. Our own images use it; the orchestrator gets everything but no-new-privileges
+# (it needs sudo to start Claude as the "agent" user).
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 512
+
 services:
   # ---------------------------------------------------------------- edge
   # Off by default: on a server that already runs Traefik (Hostinger) the labels on app/postiz route
@@ -22,7 +30,8 @@ services:
   caddy:
     image: caddy:2.11.9-alpine
     profiles: [caddy]
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *hardened]
+    cap_add: [NET_BIND_SERVICE]
     ports:
       - "80:80"
       - "443:443"
@@ -41,16 +50,23 @@ services:
   postgres:
     image: postgres:16.16-bookworm
     <<: [*restart, *logging]
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_USER: dan
       POSTGRES_DB: dan
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       HERMES_DB_PASSWORD: ${HERMES_DB_PASSWORD:?set HERMES_DB_PASSWORD in deploy/.env}
+      # least-privilege roles (initdb/04-least-privilege.sh)
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in deploy/.env}
+      WATCHER_DB_PASSWORD: ${WATCHER_DB_PASSWORD:?set WATCHER_DB_PASSWORD in deploy/.env}
+      PLANNER_DB_PASSWORD: ${PLANNER_DB_PASSWORD:?set PLANNER_DB_PASSWORD in deploy/.env}
+      EVOLUTION_DB_PASSWORD: ${EVOLUTION_DB_PASSWORD:?set EVOLUTION_DB_PASSWORD in deploy/.env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./initdb/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
       - ./initdb/03-evolution.sh:/docker-entrypoint-initdb.d/03-evolution.sh:ro
+      - ./initdb/04-least-privilege.sh:/docker-entrypoint-initdb.d/04-least-privilege.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dan -d dan"]
       interval: 10s
@@ -62,15 +78,19 @@ services:
   watcher:
     build: ../watcher
     image: dan-autopilot/watcher:1
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *hardened]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
     env_file: ["${DAN_ENV_FILE:-../.env}"]
     environment:
       # your Google account token (deploy/watcher/drive_login.py) or a service account JSON
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/drive.json
+      DATABASE_URL: postgres://dan_watcher:${WATCHER_DB_PASSWORD}@postgres:5432/dan
       WATCH_INTERVAL_S: ${WATCH_INTERVAL_S:-60}
       TMP_DIR: /tmp/watcher
     volumes:
-      - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
+      # the watcher only reads Drive: give it a drive.readonly login if you can (DRIVE_READ_CREDENTIALS_FILE)
+      - ${DRIVE_READ_CREDENTIALS_FILE:-${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}}:/secrets/drive.json:ro
       - watcher-tmp:/tmp/watcher
       - ../brands.json:/config/brands.json:ro
     depends_on:
@@ -82,6 +102,10 @@ services:
     build: ./orchestrator
     image: dan-autopilot/orchestrator:1
     <<: [*restart, *logging]
+    # not *hardened: sudo (dan -> agent) needs setuid, so only the capabilities sudo uses are kept
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, AUDIT_WRITE]
+    pids_limit: 2048
     env_file: ["${DAN_ENV_FILE:-../.env}"]
     environment:
       ENGINE_DIR: /engine
@@ -98,6 +122,8 @@ services:
       # Claude Code runs on your Claude account (Pro/Max), not API credits:
       # CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or a /login kept in the claude-home volume.
       CLAUDE_AUTH: ${CLAUDE_AUTH:-subscription}
+      # Claude runs as the "agent" user with only these DB rights (initdb/04-least-privilege.sh)
+      PLANNER_DATABASE_URL: postgres://dan_planner:${PLANNER_DB_PASSWORD}@postgres:5432/dan
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       # deploy/.env's ANTHROPIC_API_KEY never reaches Claude Code here; only with CLAUDE_AUTH=api
       ANTHROPIC_API_KEY: ${ORCH_ANTHROPIC_API_KEY:-}
@@ -109,9 +135,9 @@ services:
       # slim engine copy pushed by sync_engine.sh; Claude runs with this as its working folder
       - ${ENGINE_DIR_HOST:-/opt/dan/engine}:/engine
       # Claude Code home (settings, plugin cache, sessions)
-      - claude-home:/home/dan/.claude
+      - claude-home:/home/agent/.claude
       # the engine's memories, at the path Claude Code derives from the working folder /engine
-      - ${MEMORY_DIR_HOST:-/opt/dan/claude-memory}:/home/dan/.claude/projects/-engine/memory
+      - ${MEMORY_DIR_HOST:-/opt/dan/claude-memory}:/home/agent/.claude/projects/-engine/memory
       - orch-work:/work
       - ../brands.json:/config/brands.json:ro
       - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
@@ -124,6 +150,11 @@ services:
     build: ./hermes
     image: dan-autopilot/hermes:1
     <<: [*restart, *logging]
+    # the base image starts as root and may drop to its own user; keep only what that needs (SECURITY.md F5)
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    pids_limit: 512
     command: gateway run
     environment:
       # only the "status" chat uses a model; alerts and the daily health cron run without one
@@ -163,7 +194,9 @@ services:
   app:
     build: ../app
     image: dan-autopilot/app:1
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *hardened]
+    read_only: true
+    tmpfs: ["/app/.next/cache:size=256m"]
     env_file: ["${DAN_ENV_FILE:-../.env}"]
     environment:
       # talk to Hermes server-side (never expose the key to the browser)
@@ -178,6 +211,10 @@ services:
       traefik.http.routers.creator-app.entrypoints: websecure
       traefik.http.routers.creator-app.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
       traefik.http.services.creator-app.loadbalancer.server.port: ${APP_PORT:-3000}
+      DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
+    volumes:
+      # the publisher stages each approved video here before the Postiz upload (GBs for 4K)
+      - app-tmp:/tmp
     depends_on:
       postgres: { condition: service_healthy }
     networks: [core, web]
@@ -188,6 +225,7 @@ services:
   evolution:
     image: evoapicloud/evolution-api:v2.3.7
     <<: [*restart, *logging]
+    security_opt: ["no-new-privileges:true"]
     environment:
       SERVER_TYPE: http
       SERVER_PORT: "8080"
@@ -197,7 +235,8 @@ services:
       DEL_INSTANCE: "false"
       DATABASE_ENABLED: "true"
       DATABASE_PROVIDER: postgresql
-      DATABASE_CONNECTION_URI: postgresql://dan:${POSTGRES_PASSWORD}@postgres:5432/evolution?schema=public
+      # its own role, owner of the evolution database only (initdb/04-least-privilege.sh)
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD}@postgres:5432/evolution?schema=public
       DATABASE_CONNECTION_CLIENT_NAME: evolution
       DATABASE_SAVE_DATA_INSTANCE: "true"
       DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
@@ -222,7 +261,8 @@ services:
   wa-bridge:
     build: ./wa-bridge
     image: dan-autopilot/wa-bridge:1
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *hardened]
+    read_only: true
     environment:
       EVOLUTION_URL: http://evolution:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
@@ -243,6 +283,7 @@ services:
   postiz:
     image: ghcr.io/gitroomhq/postiz-app:v2.26.0
     <<: [*restart, *logging]
+    security_opt: ["no-new-privileges:true"]
     environment:
       MAIN_URL: https://${POSTIZ_HOST:-post.${DOMAIN}}
       FRONTEND_URL: https://${POSTIZ_HOST:-post.${DOMAIN}}
@@ -253,8 +294,9 @@ services:
       BACKEND_INTERNAL_URL: http://localhost:3000
       TEMPORAL_ADDRESS: temporal:7233
       IS_GENERAL: "true"
-      # set to "true" in deploy/.env after you made your own Postiz account (single user)
-      DISABLE_REGISTRATION: ${POSTIZ_DISABLE_REGISTRATION:-false}
+      # closed by default: anyone who finds post.<domain> could otherwise sign up and connect accounts.
+      # For your first sign-up set POSTIZ_DISABLE_REGISTRATION=false, recreate, sign up, then remove it again.
+      DISABLE_REGISTRATION: ${POSTIZ_DISABLE_REGISTRATION:-true}
       RUN_CRON: "true"
       STORAGE_PROVIDER: local
       UPLOAD_DIRECTORY: /uploads
@@ -386,6 +428,7 @@ services:
     networks: [temporal]
 
 volumes:
+  app-tmp:
   caddy-data:
   caddy-config:
   pgdata:

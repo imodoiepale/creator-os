@@ -24,7 +24,9 @@ touching Postiz config). Tables and SQL: the `content-db` skill.
    `POST /upload-from-url` with a fresh presigned R2 URL. `POSTIZ_UPLOAD_MODE=url` makes that the default.
 4. Date: "now" -> `type: "now"`. "Next free slot" -> `GET /find-slot/{integration}` for every chosen
    channel, latest one wins, `type: "schedule"`. Slots follow each channel's **time slots** in Postiz
-   (Preferences per channel), so set Dan's posting times there.
+   (Preferences per channel), so set Dan's posting times there. A piece with `pieces.slot` (DepthMe
+   10-a-day) skips find-slot: it goes at its `brand_slots` time (see "Daily slots and caps" below).
+   Every date then passes the per-account daily caps (`platform_caps`); a full day moves it to the next.
 5. **One** `POST /posts` with every chosen channel in `posts[]` (one rate-limited request per piece).
    Response `[{postId, integration}]` -> `pieces.postiz_post_ids`, status `scheduled`.
 6. Sync every `POSTIZ_SYNC_S`=120 s: `GET /posts?startDate&endDate` -> state per channel; all
@@ -85,6 +87,23 @@ override: `POSTIZ_INTEGRATION_DAN_INSTAGRAM`, `POSTIZ_INTEGRATION_DEPTHME_INSTAG
 lists channels per brand (`"<brand>:<platform>"`, stored in the publish job's `payload.channels`), so a
 piece can go to both brands in ONE create-post call. Channels that are not connected are skipped (the
 job notes `skipped`); it fails only if none is connected. `postiz_post_ids` are keyed `"<brand>:<platform>"`.
+
+## Daily slots and caps (DepthMe 10-a-day)
+
+- `brand_slots` (brand, slot, `local_time`, `tz`, format, recipe, platforms): DepthMe's 10 daily slots from the
+  `depthme-daily-10` skill (US Eastern). An approved slot piece is scheduled at that day's slot time (the daily
+  source's day `<brand>-daily-YYYY-MM-DD`, else today); if it has passed, the slot is taken that day, or an
+  account is full, the next free day. The app sets `scheduled_at` at approve (the toast and the Queue card say
+  "Goes out tomorrow 07:00"), the publisher re-checks it and posts it as `type: "schedule"` at that date.
+- `platform_caps` (brand, platform, per_day): DepthMe TikTok 4, Instagram 5, YouTube 6 per calendar day in the
+  brand's time zone. The publisher counts each account's scheduled / posted pieces plus approved ones waiting,
+  and a day that is full moves the post to the next day's first slot (also "Post now" approvals). The job keeps
+  `rolled: {from, to, reason}`; the Queue card shows "daily cap: DepthMe tiktok 4/4: moved from Mon to Wed".
+- The Home and Queue tabs show "x/10 approved for tomorrow" (one dot per slot: open, ready, approved,
+  scheduled, posted) and the Queue tab each capped account's "today n/cap, tomorrow n/cap".
+- Code: `deploy/app/lib/slots.ts` (`planDate`, `dailySlates`, `capUse`); Postiz's own per-channel time slots
+  still decide the time of non-slot pieces. Change a cap: `UPDATE platform_caps SET per_day=... WHERE brand=... AND platform=...`
+  (the app re-reads it within a minute).
 
 ## Rate limit and spreading
 

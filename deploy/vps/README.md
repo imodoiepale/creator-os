@@ -123,7 +123,8 @@ WA_ALLOWED_SENDERS=        # phone numbers (country code, no +) allowed to ask H
 # --- Telegram groups (optional)
 # TELEGRAM_ALERT_CHAT_ID=-100...   send alerts to a group instead of your DM
 # TELEGRAM_GROUP_ALLOWED_CHATS=-100...   groups where Hermes answers when @mentioned
-# optional: CLAUDE_MODEL=claude-opus-5-5  MAX_CLAUDE=1  MAX_IN_FLIGHT=10
+# optional: CLAUDE_MODEL=claude-opus-5-5  MAX_CLAUDE=1  RUNPOD_MAX_WORKERS=10  HARD_STOP_S=30
+# cost guard (already in .env.example): RUNPOD_DAILY_BUDGET_USD=10  GPU_PRICE_PER_S=0.00053
 # optional Postiz channel apps: YOUTUBE_CLIENT_ID/SECRET, FACEBOOK_APP_ID/SECRET, TIKTOK_CLIENT_ID/SECRET
 ```
 
@@ -168,8 +169,11 @@ billing on purpose: `CLAUDE_AUTH=api` plus `ORCH_ANTHROPIC_API_KEY=` in `.env`.
 
 ### Google Drive (your own Google account)
 
-The watcher reads the INBOX folder as **you**, so nothing has to be shared with a robot account and
-finals can later be written into your Drive. One-time login on the Mac:
+The watcher reads the INBOX folder(s) as **you**, and the orchestrator writes into your Drive with the
+same login: every final (video, thumb, a .txt with title/caption/hashtags; carousels as a folder of
+slides) goes to `DRIVE_OUTPUT_FOLDER_ID/<Dan|DepthMe>/<YYYY-MM-DD> <source title>/`, app recordings to
+`<Dan|DepthMe>/App uploads/`. Drive is the permanent home; R2 only keeps files for days. One-time
+login on the Mac, **with `--write`** (full Drive scope, needed for those uploads):
 
 1. Google Cloud console → a project → enable **Google Drive API** → APIs & Services → OAuth consent
    screen (External, add yourself as a test user; set it to "In production" so the login does not
@@ -181,10 +185,10 @@ pip install google-auth-oauthlib
 ```
 
 ```bash
-python3 deploy/watcher/drive_login.py --client ~/Downloads/client_secret_XXXX.json --out ~/drive.json
+python3 deploy/watcher/drive_login.py --client ~/Downloads/client_secret_XXXX.json --out ~/drive.json --write
 ```
 
-   (`gcloud auth application-default login --client-id-file=<that JSON> --scopes=https://www.googleapis.com/auth/drive.readonly`
+   (`gcloud auth application-default login --client-id-file=<that JSON> --scopes=https://www.googleapis.com/auth/drive`
    makes the same kind of file, if you prefer the gcloud CLI.)
 3. Copy the token to the server, then delete the local copy:
 
@@ -205,8 +209,9 @@ ssh root@<VPS_IP> "chmod 644 /opt/dan/deploy/vps/secrets/drive.json"
    `DRIVE_INBOX_FOLDER_ID_DEPTHME` (files there become brand `depthme`; leave empty to skip). `GOOGLE_APPLICATION_CREDENTIALS` is set by
    compose; leave the `.env` value as is.
 
-A service account JSON still works in the same place (`secrets/drive.json`) if you ever prefer one;
-the watcher tells the two apart by the file.
+If you logged in earlier without `--write`, run the login again with `--write` and replace
+`secrets/drive.json`, then `docker compose restart watcher orchestrator`. A service account JSON
+also works in the same place, but it can only write into a Shared Drive.
 
 ### Cloudflare R2
 
@@ -218,9 +223,22 @@ Then, on the bucket → Settings → **CORS policy**, add the rule from
 (PUT allowed from `https://app.<DOMAIN>`, `ExposeHeaders: ["ETag"]`). Without it, phone uploads
 still work, but they are routed through the VPS instead of going straight to R2.
 
+**Lifecycle rules (R2 is a short buffer).** After step 5, run once:
+
+```bash
+docker compose run --rm -v ./r2_lifecycle.py:/tmp/r2_lifecycle.py orchestrator python3 /tmp/r2_lifecycle.py
+```
+
+It sets: `bundles/` deleted after 3 days, `sources/` after 7, `pieces/` after 30, unfinished uploads
+after 1 day; `storyblocks/` is kept. Everything that matters is on Drive by then; a re-edit after
+7 days gets the raw file and transcript back from Drive automatically. Add `--show` to see the rules.
+
 ### RunPod
 
-Endpoint id and API key from the RunPod console (lane B builds the worker image).
+Endpoint id and API key from the RunPod console (lane B builds the worker image). The key needs
+**read and write** on Serverless: the orchestrator sets the endpoint's max workers to 0 when its queue
+is empty (the hard stop) and back to `RUNPOD_MAX_WORKERS` before the next job. Set
+`RUNPOD_DAILY_BUDGET_USD` (default 10) and `GPU_PRICE_PER_S` (5090 at $1.89/h is about 0.000525).
 
 ## 5. Start
 
@@ -256,10 +274,15 @@ Check the cron script sees its environment: `docker compose exec hermes hermes c
 (e.g. forward a group message to @userinfobot, ids start with `-100`), then in `.env` set
 `TELEGRAM_GROUP_ALLOWED_CHATS=<id>` (Hermes answers there when @mentioned, only to you) and, if the
 alerts should go to the group, `TELEGRAM_ALERT_CHAT_ID=<id>`. `docker compose up -d hermes orchestrator`.
-The daily health report arrives at 8:00 (server time). Alerts and the health report use no model.
-Only the `status` chat does: Hermes calls Claude (`claude-sonnet-5-5`, `deploy/vps/hermes/config.yaml`)
-through `ANTHROPIC_API_KEY`, which is API billing (small: a few short questions a day). Leave the key
-empty and alerts + the daily report still work; `status` answers then need another model setup.
+The daily health report arrives at 8:00 (server time).
+
+**What Hermes costs.** Alerts arrive through a webhook route that delivers without a model, and the
+daily health report is a plain script (`--no-agent`): neither ever calls Claude. The model only runs
+when someone asks Hermes something (Telegram, WhatsApp, the app's Ask screen), on Haiku
+(`claude-haiku-5-5`, `deploy/vps/hermes/config.yaml`). Hermes authenticates to Anthropic with
+`ANTHROPIC_API_KEY`, which is API billing (it cannot use your Claude subscription like the
+orchestrator does). **Set a monthly spend limit** for that key in the Anthropic console
+(Settings → Limits). Leave the key empty and alerts + the daily report still work; only questions stop.
 
 ## 6b. WhatsApp groups (Evolution API)
 
@@ -302,8 +325,8 @@ and the daily report go to Telegram and to the WhatsApp chats in `WA_ALERT_JIDS`
 `/api/sessions/...` for a running conversation; `X-Hermes-Session-Id` keeps a thread). The API is
 only on the internal network; the key never goes to the browser.
 
-Hermes answers (Telegram, WhatsApp, app) use its model (`ANTHROPIC_API_KEY`); alerts and the daily
-report don't.
+Hermes answers (Telegram, WhatsApp, app) use its Haiku model (`ANTHROPIC_API_KEY`); alerts and the
+daily report don't.
 
 ## 7. Postiz: account, channels, API key
 
@@ -338,17 +361,46 @@ Watch a plan job think: `docker compose exec orchestrator ls /work` then
 | update skills / memories | `VPS=... deploy/vps/sync_engine.sh` |
 | re-run a failed plan | `update jobs set status='queued', attempts=0 where id='<job>'` (psql as dan) |
 | backup the db | `docker compose exec postgres pg_dump -U dan dan > dan-$(date +%F).sql` |
+| progress + ETA | `docker compose exec postgres psql -U dan -c "select title, status, pieces_ready, pieces_total, eta_at from autopilot_progress order by created_at desc limit 5"` |
+| re-render a piece from its Drive backtrace (no Claude) | `docker compose exec orchestrator python3 /app/remake.py --piece <piece_id>` |
+| free disk space now | `bash /opt/dan/deploy/vps/maintenance.sh` (`DRY=1` to preview) |
+
+### Disk space
+
+The VPS keeps no media longer than a job needs it:
+
+- Every temporary file (the watcher's download, the orchestrator's Drive and R2 copies) is deleted right
+  after its upload; a planner's `/work/<job_id>` folder is deleted once its files are archived on Drive.
+- Container logs rotate at 20 MB x 5 files per service (`logging` in `docker-compose.yml`).
+- Weekly clean-up of old images, build cache and host logs (volumes are never touched). Install once:
+
+```bash
+ln -sf /opt/dan/deploy/vps/maintenance.sh /etc/cron.weekly/dan-maintenance
+```
+
+- The orchestrator checks the disk every hour and alerts once a day at 80 % (`DISK_ALERT_PCT`); the
+  daily health report shows the same number.
 
 ## How the loop behaves (orchestrator)
 
 - One intake path: the watcher and the app's record/upload only put the file in R2 and write the
   `sources` row (`uploaded`, `brand`). The orchestrator is the only writer of transcribe jobs: one per
   `uploaded` source, never two. Pieces inherit the source's brand (`dan` or `depthme`).
-- At most `MAX_IN_FLIGHT` (10) GPU jobs running on RunPod; transcribes go first.
+- Every queued GPU job goes to RunPod at once (transcribes first); RunPod's max workers (10) caps
+  parallelism, so workers go straight from job to job. `MAX_IN_FLIGHT` (default 0 = no limit) is
+  only a manual throttle.
+- Hard stop: when RunPod's queue is empty and nothing runs but workers are still up for 30 s
+  (`HARD_STOP_S`), the endpoint's max workers is set to 0; it goes back to 10 before the next submit.
+  On shutdown the RunPod queue is purged (jobs that had not started return to `queued` here).
+- Cost: each GPU job's `(executionTime + delayTime) x GPU_PRICE_PER_S` is saved in
+  `jobs.result.cost_usd` (summed over retries; a cancelled stuck job is charged its whole wait). At
+  `RUNPOD_DAILY_BUDGET_USD` per UTC day no GPU job is sent and you get one alert; they wait for the
+  next day or a higher budget.
 - RunPod request: `{"input": <job.json> + {"bundle_key": "bundles/<job_id>.tar.gz" | null}}`
   (`null` for transcribe). The worker's `output` is CONTRACTS' result object, optionally with `qa`.
-- Worker crash / timeout / FAILED: the same job is sent again, up to 2 more times, then the piece
-  or source is parked and you get a Telegram alert.
+- Worker crash / timeout / FAILED: the same job is sent again to the GPU, without Claude, up to 2
+  more times, then the piece or source is parked and you get a Telegram alert. Claude only re-edits
+  after a real QA failure or your fix note.
 - QA `"pass": false`: piece → `qa_failed`, Claude gets a `refix` job with the failures, a new
   bundle renders; after 2 retries the piece stays `qa_failed` and you get an alert.
 - Swipe up (`fix_requested`): 15 s later (the app's undo window) a `refix` job with your note; the piece goes `planned` → `rendering` →
@@ -356,9 +408,33 @@ Watch a plan job think: `docker compose exec orchestrator ls /work` then
 - A source is `done` when none of its pieces is still planned/rendering; then "batch ready".
 - Claude runs on your Claude account (never API credits) as `claude -p --output-format json` in `/engine` with an explicit `--allowedTools`
   list (file tools, skills, subagents, python/ffmpeg/node shell commands; no web, git, docker, pip).
-- Not built yet: copying finals to `DRIVE_OUTPUT_FOLDER_ID/<source title>/` (CONTRACTS). With your own
-  Google login this works in a normal My Drive folder; it needs `drive_login.py --write` (full Drive
-  scope) and the copy step itself. The watcher today only reads.
+- Drive: when a piece is `ready` its video, thumb and `.txt` go to
+  `DRIVE_OUTPUT_FOLDER_ID/<Dan|DepthMe>/<YYYY-MM-DD> <source title>/<n> - <title>.*` (carousels: a
+  `<n> - <title>/` folder with the slides, once the app has drawn them) and `pieces.drive_file_id` is
+  set. Same-name files are updated in place (a fixed piece replaces its old version). App uploads go
+  to `<Brand>/App uploads/` (`sources.archive_drive_id`), transcripts to the batch folder as
+  `_transcript.json`. Uploads are resumable and retried with backoff (alert after 8 failures).
+- DepthMe 10-a-day: for each brand with active `brand_slots` rows (seeded from the `depthme-daily-10`
+  skill), once per brand-local day (from `DAILY_PLAN_HOUR`, default 0) the orchestrator adds a `daily`
+  source (`drive_file_id = depthme-daily-<YYYY-MM-DD>`, no footage) and a plan job with
+  `DAN_SKILL=depthme-daily-10`: one piece per active slot (`pieces.slot`, `pieces.meta`). Voiced videos
+  get a `tts` GPU job first (DepthMe's ElevenLabs voice; `ELEVENLABS_API_KEY` / `DEPTHME_VOICE_ID`
+  live on the RunPod worker), and their render waits for it. Not started while the day's GPU budget is
+  used up; it shares the Claude limit (`MAX_CLAUDE`) with every other plan.
+- Progress: each source and piece gets `stage_times` (sources `queued, transcribing, planning,
+  rendering, done`; pieces `queued, rendering, qa, ready`) and an `eta_at`, every job `started_at`,
+  `finished_at` and `eta_at`. ETAs are the median of the last 30 finished jobs of the same kind
+  (renders per format); until there are 3, the blueprint's planning numbers. The app reads the
+  `autopilot_progress` view. Batches of `PIECE_ALERT_MIN` (10) pieces or more also send "N more ready
+  (x/total)" as pieces land, each piece once, at most every 5 minutes.
+- Backtrace: every finished job is archived on Drive at `<Dan|DepthMe>/<date> <source>/_jobs/<job_id>/`
+  (`jobs.archive_drive_id`): `result.json` (status, timings, cost) plus the transcript, the planner's
+  files (slate, claude.json), the render bundle without video files (`job.json`, `render.sh`,
+  `bundle.tar.gz`), the QA report or the voice's word timings. `remake.py --piece <id>` re-renders a
+  piece from that archive without Claude; the planner uses `autopilot.py archived-bundle` to edit an
+  old piece whose R2 bundle has expired.
+- If R2's lifecycle already deleted a source's raw file or transcript, the next job for it waits while
+  the orchestrator copies them back from Drive (the inbox file or the App uploads copy).
 - State that is not in `schema.sql` (Drive page token, heartbeats) lives in table `autopilot_state`,
   created by the watcher/orchestrator.
 
@@ -374,4 +450,8 @@ ADMIN_DATABASE_URL=postgresql://postgres:pw@localhost/postgres python3 deploy/vp
 
 It makes a throw-away database, drops a fake video in a mock Drive folder and runs the watcher
 and orchestrator with `MOCK_DRIVE_DIR`, `MOCK_RUNPOD=1`, `MOCK_CLAUDE=1`, `STORAGE_DIR` until the
-source is `done` and every piece `ready` (including one QA retry each and a swipe-up fix).
+source is `done` and every piece `ready` (including one QA retry each and a swipe-up fix). It also
+checks the Drive copies (`MOCK_DRIVE_OUT_DIR`), the RunPod hard stop, purge and per-job cost, the
+restore from Drive after R2's delete, the progress stamps and ETAs, the job archive on Drive and a
+`remake`, the lifecycle rules (against moto's mock S3:
+`pip install "moto[s3]"`) and the daily budget stop.

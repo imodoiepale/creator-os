@@ -7,12 +7,14 @@ import { useReview } from './review';
 import { useNav } from './nav';
 import { PlatformIcon } from './PlatformIcon';
 import { BrandAvatar } from './BrandAvatar';
+import { DailySlates } from './DailySlate';
 
+const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const PL: Record<string, string> = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok' };
 
 /** Approved -> scheduled -> posted, with Postiz state per channel, errors and Retry. */
 export function QueueView({ onChanged }: { onChanged: () => void }) {
-  const { brand } = useReview();
+  const { brand, stats } = useReview();
   const nav = useNav();
   const [data, setData] = useState<Awaited<ReturnType<typeof api.queue>> | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -39,6 +41,7 @@ export function QueueView({ onChanged }: { onChanged: () => void }) {
           {rate.wait_s > 0 ? <> · next send in {Math.ceil(rate.wait_s / 60)} min</> : <> · ready to send</>}
         </p>
       </div>
+      <DailySlates daily={stats?.daily} caps={stats?.caps} showCaps />
       {data.attention.length > 0 && (
         <>
           <h3 className="sec-h flush">Needs attention ({data.attention.length})</h3>
@@ -73,6 +76,7 @@ function QueueCard({ p, onRetry }: { p: Piece; onRetry: () => Promise<void> }) {
     if (pub?.status === 'failed') { label = 'Failed'; cls = 'bad'; }
     else if (pub?.status === 'running') { label = 'Sending to Postiz…'; cls = 'busy'; }
     else if (pub?.next_try_at) { label = `Retrying ${fmtWhen(pub.next_try_at)}`; cls = 'busy'; }
+    else if (p.scheduled_at && new Date(p.scheduled_at).getTime() > Date.now() + 120_000) { label = `Goes out ${fmtWhen(p.scheduled_at)}`; cls = 'wait'; }
     else { label = pub?.when === 'now' ? 'Waiting to post now' : 'Waiting for next slot'; cls = 'wait'; }
   } else if (p.status === 'scheduled') {
     const anyErr = Object.values(p.postiz_post_ids || {}).some((r) => r.state === 'ERROR');
@@ -86,7 +90,8 @@ function QueueCard({ p, onRetry }: { p: Piece; onRetry: () => Promise<void> }) {
       <div className="q-body">
         <span className={`status ${cls}`}>{label}</span>
         <h4>{(p.title || p.hook || 'Untitled').replace(/\*/g, '')}</h4>
-        <p className="q-sub"><BrandAvatar brand={p.brand} size={16} /> {p.source_title} · {p.format === '9x16' ? 'Short' : p.format === '4x5' ? 'Carousel' : 'Long-form'}</p>
+        <p className="q-sub"><BrandAvatar brand={p.brand} size={16} /> {p.source_title} · {p.format === '9x16' ? 'Short' : p.format === '4x5' ? 'Carousel' : 'Long-form'}{p.slot != null ? <> · <span className="slot-chip">Slot {p.slot}</span></> : null}</p>
+        {pub?.rolled && p.status !== 'posted' && <p className="q-roll">⤳ {pub.rolled.reason}: moved from {dayLabel(pub.rolled.from)} to {dayLabel(pub.rolled.to)}</p>}
         <div className="q-plats">
           {(p.postiz_post_ids && Object.keys(p.postiz_post_ids).length ? Object.keys(p.postiz_post_ids) : (p.platforms || [])).map((pl) => {
             const ref = p.postiz_post_ids?.[pl];

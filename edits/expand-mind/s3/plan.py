@@ -23,11 +23,11 @@ SHOTS = [
 ]
 HOOK = None
 Q = dict(kicker="you're not your thoughts, so", big=["who are", "you?"], at=305.0, dur=2.8, cam="lp")
-GIANT = dict(kicker="your thoughts are just", lines=["passing", "by."], end=3.90)
+GIANT = dict(kicker="your thoughts are just", lines=["passing", "by."], end=3.90, t=[1.46, 1.70, 1.89, 2.30, 2.77, 3.02])
 GFXS = [dict(name="s3_buddha", t0=52.40, t1=66.60)]
 HIDE = [(52.40, 66.60)]
 PHRASES = [
-    "{is} You're not your thoughts.", "#Your thoughts are just passing by.",
+    "{is} You're not your thoughts.", "#[Your@1.46] {Your} thoughts are just passing by.",
     "So you're not your thoughts.", "You're not your body.", "So who are *you?*",
     "So if this thing that is always", "{stuck} {in} [talking] inside your mind", "is not you, who are *you?*", "Who am I and who are you?",
     "I don't know, you know, like", "[Luang_Pi_Peem@21.46] {Lumpi} {Pin} has been", "a monk for *10* *years.*",

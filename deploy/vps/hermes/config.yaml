@@ -19,6 +19,17 @@ terminal:
   env_passthrough:
     - DAN_RO_DATABASE_URL
 
+# Tools per platform (deploy/SECURITY.md F5). Hermes' defaults give chats web, browser, file write, cron and
+# send_message; this operator only reads the database through its skill. Everything a chat or the app's
+# /assistant says is untrusted (anyone in an allowed group, text quoted from transcripts and fix notes).
+# api_server = the swipe app's /assistant and the WhatsApp bridge. After deploy, check it took effect:
+#   docker compose exec hermes hermes chat --list-toolsets
+platform_toolsets:
+  cli: [hermes-cli]            # only reachable with `docker compose exec` on the server
+  telegram: [terminal, skills, todo]
+  whatsapp: [terminal, skills, todo]
+  api_server: [terminal, skills, todo]
+
 approvals:
   mode: smart          # risky shell commands ask Dan in Telegram first
   timeout: 300
@@ -31,13 +42,23 @@ approvals:
     - "psql * -c *UPDATE*"
     - "psql * -c *INSERT*"
     - "psql * -c *DROP*"
+    # nothing in the status skill needs these: they are how injected text would exfiltrate or pivot
+    - "*/proc/*"
+    - "*environ*"
+    - "*/opt/data/.env*"
+    - "curl *"
+    - "wget *"
+    - "nc *"
+    - "*python* -c *"
+    - "*node* -e *"
 
 security:
   allow_private_urls: false
   allow_lazy_installs: false
 
 memory:
-  write_approval: false
+  # a poisoned "memory" would steer every later answer: Dan approves what Hermes remembers
+  write_approval: true
 
 cron:
   failure_nudge_threshold: 3
