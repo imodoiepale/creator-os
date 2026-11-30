@@ -187,7 +187,7 @@ def is_video(f: dict) -> bool:
 def _load_brands() -> dict:
     """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
     for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
-              Path(__file__).resolve().parents[1] / "brands.json"):
+              (lambda ps: ps[1] / "brands.json" if len(ps) > 1 else None)(Path(__file__).resolve().parents)):
         if f and Path(f).is_file():
             return {b["id"]: b for b in json.loads(Path(f).read_text())}
     return {"dan": {"id": "dan", "name": "Dan"}, "depthme": {"id": "depthme", "name": "DepthMe"}}

@@ -16,6 +16,7 @@ upload finals, carousel slides, app recordings and transcripts to DRIVE_OUTPUT_F
 raw files from Drive after R2's 7-day delete. Without --write it is read-only (inbox only).
 """
 import argparse
+import json
 import os
 
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -29,6 +30,6 @@ a = ap.parse_args()
 scopes = ["https://www.googleapis.com/auth/drive" if a.write else "https://www.googleapis.com/auth/drive.readonly"]
 creds = InstalledAppFlow.from_client_secrets_file(a.client, scopes).run_local_server(port=a.port, prompt="consent")
 with open(a.out, "w") as fh:
-    fh.write(creds.to_json())          # type "authorized_user": client id/secret + refresh token
+    fh.write(json.dumps({**json.loads(creds.to_json()), "type": "authorized_user"}))          # type "authorized_user": client id/secret + refresh token
 os.chmod(a.out, 0o600)
 print(f"saved {a.out} (scope: {scopes[0].rsplit('/', 1)[-1]}). Copy it to the server: deploy/vps/secrets/drive.json")
