@@ -317,6 +317,27 @@ def tts_job(job, work, log):
     wav.parent.mkdir(parents=True, exist_ok=True); wj.parent.mkdir(parents=True, exist_ok=True)
     if env.get("TTS_MOCK") == "1":
         words = tts_mock(text, wav, log)
+    elif env.get("FISH_API_KEY") and (spec.get("provider") or env.get("TTS_PROVIDER") or "fish") == "fish":
+        # Fish Audio (our own professional voices). drama-3 = the acting model: [free-text direction] and
+        # <emphasis>/<slow>/<whisper>… tags. Fish returns audio only, so words come from whisper on that audio.
+        import urllib.request, urllib.error
+        voice = spec.get("voice_id") or env.get("FISH_VOICE_ID") or env.get("DEPTHME_VOICE_ID")
+        model = spec.get("model") or env.get("FISH_TTS_MODEL") or "drama-3"
+        body = {"text": text, "reference_id": voice, "format": "wav", "sample_rate": 48000, "normalize": True}
+        req = urllib.request.Request("https://api.fish.audio/v1/tts", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {env['FISH_API_KEY']}", "model": model,
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                raw = wav.with_suffix(".fish.wav"); raw.write_bytes(r.read())
+        except urllib.error.HTTPError as e:   # status and Fish's message only, never the key
+            raise RuntimeError(f"Fish HTTP {e.code}: {e.read()[:300].decode(errors='replace')}") from None
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)], check=True)
+        raw.unlink()
+        tx = wj.with_suffix(".tx.json"); transcribe(wav, tx, language=spec.get("language", "en"), log=log)
+        words = [{"w": w[2].strip(), "s": w[0], "e": w[1]} for seg in json.loads(tx.read_text()) for w in seg["w"] if w[2].strip()]
+        tx.unlink()
+        log(f"tts: {len(words)} words, fish voice {str(voice)[:4]}…, model {model}")
     else:
         key, voice = env.get("ELEVENLABS_API_KEY"), spec.get("voice_id") or env.get("DEPTHME_VOICE_ID")
         if not key or not voice:
