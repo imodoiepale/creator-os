@@ -6,9 +6,16 @@
 # Alerts (webhook route below, deliver_only) and the daily health cron (--no-agent script) never call it.
 # Hermes authenticates to Anthropic with ANTHROPIC_API_KEY (API billing): set a monthly spend limit
 # in the Anthropic console. Haiku keeps those answers cheap.
+# Free models first (same as the server's existing Hermes): OpenRouter, then a free OpenRouter Llama,
+# then Groq (setup.sh appends it when GROQ_API_KEY is set). Keys: OPENROUTER_API_KEY / GROQ_API_KEY.
 model:
-  provider: "anthropic"
-  default: "claude-haiku-5-5"
+  provider: "openrouter"
+  default: "stealth/ox-alpha"
+  base_url: "https://openrouter.ai/api/v1"
+
+fallback_providers:
+  - provider: "openrouter"
+    model: "meta-llama/llama-3.3-70b-instruct:free"
 
 # Only Dan's Telegram user (TELEGRAM_ALLOWED_USERS) can talk to it; cron output goes to his DM
 # (TELEGRAM_HOME_CHANNEL). Both come from the compose environment.
