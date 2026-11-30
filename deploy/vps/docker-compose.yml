@@ -253,6 +253,9 @@ services:
       LOG_LEVEL: ERROR,WARN
       LANGUAGE: en
       QRCODE_LIMIT: "30"
+      # WhatsApp rejects old web-client versions ("try again later" on link): keep this current
+      CONFIG_SESSION_PHONE_VERSION: ${WA_WEB_VERSION:-2.3000.1056554060}
+      CONFIG_SESSION_PHONE_CLIENT: ${WA_CLIENT_NAME:-Creator OS}
     ports:
       - "127.0.0.1:8085:8080"
     volumes:
