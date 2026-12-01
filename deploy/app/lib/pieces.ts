@@ -37,7 +37,7 @@ export const STORY_KEY = `coalesce(p.meta->>'creator', CASE WHEN s.track = 'ugc'
 export async function readyFeed(format: Format | null, story: string | null, brand: Scope): Promise<Piece[]> {
   const rows = await q<Row>(
     `SELECT ${PIECE_COLS}, ${STORY_KEY} AS story FROM pieces p JOIN sources s ON s.id = p.source_id
-     WHERE p.status = 'ready' AND (p.format = ANY($1::text[])) AND (${STORY_KEY} = ANY($2::text[]))
+     WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::text IS NULL OR ${STORY_KEY} = $2)
        AND (p.brand = ANY($3::text[]))
      ORDER BY p.created_at DESC, p.id LIMIT 300`,
     [format, story, brand],
