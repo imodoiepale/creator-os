@@ -1,13 +1,32 @@
 # Dan Autopilot edge. Caddy gets Let's Encrypt certificates on its own once DNS points here.
 
+# Headers for every site (deploy/SECURITY.md F10). The app sets its own CSP; HSTS lives here because only
+# the edge knows the site is HTTPS. "-Server" hides the Caddy banner.
+(secure_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
 # The swipe app (lane D, deploy/app). APP_PORT is the port its container listens on.
-app.{$DOMAIN} {
+{$APP_HOST} {
+	import secure_headers
+	# phone uploads go straight to R2; the in-app fallback sends 8 MB parts, webhooks are tiny
+	request_body {
+		max_size 16MB
+	}
 	encode zstd gzip
 	reverse_proxy app:{$APP_PORT}
 }
 
 # Self-hosted Postiz. Its image serves the UI and /api together on port 5000.
-post.{$DOMAIN} {
+{$POSTIZ_HOST} {
+	import secure_headers
+	header X-Frame-Options "SAMEORIGIN"
 	request_body {
 		max_size 4GB
 	}

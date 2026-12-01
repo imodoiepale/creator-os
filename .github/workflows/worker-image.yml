@@ -1,0 +1,36 @@
+# Builds the RunPod GPU worker (deploy/runpod/Dockerfile.volume: the library lives on the network volume
+# creator-os-assets, not in the image) and pushes it to GHCR. RunPod pulls ghcr.io/<owner>/creator-os-worker.
+name: worker-image
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/multi-brand-vps, main]
+    paths: [deploy/runpod/**, tools/**, .github/workflows/worker-image.yml]
+permissions:
+  contents: read
+  packages: write
+concurrency: { group: worker-image, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space (the image is ~15-20 GB)
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with: { tool-cache: true, android: true, dotnet: true, haskell: true, large-packages: true, docker-images: true, swap-storage: true }
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/runpod/Dockerfile.volume
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/creator-os-worker:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/creator-os-worker:latest
+      - run: df -h /

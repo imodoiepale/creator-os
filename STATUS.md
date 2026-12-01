@@ -621,3 +621,38 @@ Next steps (new session):
 - Raw: `raw/IMG_4949.MOV`, moved from Downloads. iPhone 4K 30 fps, 11:52, 2026-04-18, a locked wide of Dan + a teacher seated among stupas at sunset.
 - Dan's 7 existing Shorts (Drive folder `1vtaLw5rsdOpsJUjQEwPgCF-uhLg-_zkK`) are downloaded to `existing/`.
 - Task: find the sections not yet clipped, plan new Shorts (or 5 fresh + ~3 revamps) in the new premium monk style, and show the plan first.
+
+## 2026-11-30 Luang Pi Peem wisdom Shorts (edits/expand-mind) - DELIVERED
+- 6 Shorts (61-87 s) in `out/2026-11-30/pending/LUANG-PI-PEEM-WISDOM-SHORTS/`, uploaded to Drive `SHORT CONTENT/LUANG PI PEEM WISDOM SHORTS/`
+  (1 What Happens When You Die, 2 Is Hell Real, 3 If You're Not Your Thoughts Who Are You, 4 The Core Teaching of Buddhism Let Go,
+  5 Your Thoughts Are the Thief of Your Happiness, 6 Why Is the Mind So Negative).
+- Final QA: black/freeze 0, -15.1..-15.3 LUFS, TP <= -1.6, 1-s video peak <= 13.3 Mb/s (encode now maxrate 10M / bufsize 6M),
+  `work/timing_audit.py` on every final (voice sync 0 ms, captions vs voice onsets, giant words vs splice-tested onsets).
+- Giant words were up to 0.4 s early (Whisper compresses phrase starts): now pinned with `GIANT t=[...]` (giant.py) from 5 ms energy + prefix/splice tests.
+- Left in the audio on purpose: micro-stutters with no silence to cut in (S1 "you, you", S2 "if, if", S4 "something something",
+  S5 "the, the", S6 "trying, trying"); captions show each word once. A trial cut in S6 removed "always" instead (caught by prefix test, reverted).
+
+### 2026-11-30 Luang Pi Peem wisdom Shorts V2 (Dan's revision round)
+- 6 Shorts (62-82 s) in `out/2026-11-30/pending/LUANG-PI-PEEM-WISDOM-SHORTS-V2/` as "<n> <Title> V2.mp4", uploaded to Drive
+  `SHORT CONTENT/LUANG PI PEEM WISDOM SHORTS/LUANG PI PEEM WISDOM SHORTS V2/` (V1 untouched).
+- Changes (build in `edits/expand-mind/`): rounded SQUARE two-shot card held still (`card_sq`), whole-phrase captions, no black/fade/bloom
+  at the start, one riser peaking on the key word, `level_voice` per-line levelling, every join re-cut and splice-tested
+  (`work/joins.py`, `work/remap.py`), S2 "*hell" note (`P.NOTES`), S3 B-roll ends before the camera lifts, S6 starts at the second
+  "When you are having something" (caption "suffering").
+- Cut-out fix: S1 opener matte cache was from an older crop (32 px off = pale halo); shifted the cached mattes (backup
+  `edits/lumpi-river/matte_cache/bak_s1_q_stale/`). S2-S6 measured 0 px.
+- S3 bright statue B-roll: new `low=` option in `broll_piece` darkens the lower frame so the caption reads.
+- S4 first render failed (remap moved shot 0 to 0.067 s) - fixed to 0.000; re-check shot 0 after any remap.
+- QA: `work/v2qa.sh sN` (timing audit, joins, level 4.2, 1-s peak <= 12 Mb/s, loudness per 5 s -13.5..-17.4 body), -15.1..-15.2 LUFS, TP <= -1.6.
+- Whisper invents a word over the opener riser (~2.5 s, "Goal"/"Please") - check voice-only `voice.npy` before chasing it.
+
+### 2026-12-01 Luang Pi Peem V2: Dan's fix round on S3/S4/S5 (replaced in the V2 Drive folder, same names)
+- S3: start moved past the tail of "this" (was heard as "is"), now opens on "You're not your thoughts"; LP's false start
+  "So who we are, at a deeper level, who we are" removed, answer starts on "At the deeper level"; a quiet "okay" before
+  "there are many deeper self" removed (it was in V2 too). 60.2 s.
+- S4: half-cut "thoughts" at 0:38 removed, starts clean on "Don't go with your thoughts". 77.7 s.
+- S5: "thoughts" at 0:44 had its final "s" clipped (span ended before the sibilant) - restored; "thinking" tail and the "s" of
+  the following "So" restored too. 62.5 s.
+- Spans backed up in sN/bak_v3/; previous V2 files in out/2026-11-30/pending/LUANG-PI-PEEM-WISDOM-SHORTS-V2/_before_v3/.
+- Lesson: Whisper word ends sit 0.1-0.3 s early on "-s"/"-ing" tails; place join edges with the 10 ms energy + high-frequency
+  (sibilance) profile, not Whisper times, and re-transcribe the FINAL around every join (a quiet "okay" only showed there).

@@ -1,0 +1,46 @@
+# OWASP ZAP Automation Framework plan for the LOCAL throwaway swipe app (local_app.sh). Never point it elsewhere.
+# Env: APP_URL (http://127.0.0.1:3310), ZAP_COOKIE (dan_session=...), ZAP_OUT (report folder). Active scan is capped at 8 min.
+env:
+  contexts:
+    - name: app
+      urls: ["${APP_URL}"]
+      includePaths: ["${APP_URL}.*"]
+      excludePaths:
+        - "${APP_URL}/api/logout.*"
+        - "${APP_URL}/go/.*"
+  parameters:
+    failOnError: true
+    progressToStdout: false
+jobs:
+  - type: replacer
+    rules:
+      - description: session
+        matchType: req_header
+        matchString: Cookie
+        replacementString: "${ZAP_COOKIE}"
+      - description: same-origin
+        matchType: req_header
+        matchString: Origin
+        replacementString: "${APP_URL}"
+  - type: requestor
+    requests:
+      - url: "${APP_URL}/home"
+      - url: "${APP_URL}/api/pieces"
+      - url: "${APP_URL}/api/queue"
+      - url: "${APP_URL}/api/studio"
+      - url: "${APP_URL}/api/uploads"
+      - url: "${APP_URL}/api/calendar"
+      - url: "${APP_URL}/api/insights"
+      - url: "${APP_URL}/api/storyblocks/search?q=temple"
+      - url: "${APP_URL}/login"
+      - url: "${APP_URL}/privacy"
+  - type: spider
+    parameters: { context: app, maxDuration: 2, maxDepth: 6 }
+  - type: passiveScan-wait
+    parameters: { maxDuration: 3 }
+  - type: activeScan
+    parameters: { context: app, maxRuleDurationInMins: 1, maxScanDurationInMins: 8 }
+  - type: report
+    parameters: { template: traditional-json, reportDir: "${ZAP_OUT}", reportFile: zap.json }
+  - type: report
+    parameters: { template: traditional-html, reportDir: "${ZAP_OUT}", reportFile: zap.html }

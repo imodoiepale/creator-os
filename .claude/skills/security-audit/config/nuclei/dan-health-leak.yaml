@@ -1,0 +1,12 @@
+id: dan-health-leak
+info:
+  name: Dan Autopilot - public health check leaks internals
+  author: security-audit
+  severity: low
+http:
+  - method: GET
+    path: ["{{BaseURL}}/api/health"]
+    matchers:
+      - type: regex
+        part: body
+        regex: ["(?i)(error|password|ECONNREFUSED|postgres|role )"]

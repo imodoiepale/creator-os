@@ -35,6 +35,8 @@ MT.W, MT.H = W, H
 sys.path.insert(0, ROOT); import mq as _mq
 al = _mq.clean_alphas(MT, src, NF, f"expmind_{N}_q_{cam}_{t_at:.1f}"); os.chdir(ROOT)
 ALP = [np.clip(a, 0, 1).astype(np.float32) if a is not None else np.zeros((H, W), np.float32) for a in al]
+if B.MIR: ALP = [np.ascontiguousarray(a[:, ::-1]) for a in ALP]   # matte cache is of the unflipped source; flip it with the frames
+LUT = (np.clip(255 * (np.arange(256) / 255) ** (1 / 1.2) + 0.03 * 255, 0, 255)).astype(np.float32) if B.MIR else None
 tops = [int(np.argmax((a[:, 300:780] > .5).any(1))) for a in ALP if (a[:, 300:780] > .5).any()]
 head = int(np.median(tops)) if tops else 520
 
@@ -82,7 +84,9 @@ enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_f
 last = None
 for k in range(NF):
     raw = rd.stdout.read(W * H * 3)
-    if len(raw) == W * H * 3: last = np.frombuffer(raw, np.uint8).reshape(H, W, 3).astype(np.float32)
+    if len(raw) == W * H * 3:
+        fr_ = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+        last = LUT[fr_[:, ::-1]] if B.MIR else fr_.astype(np.float32)   # MIRROR: flipped + lifted like build.py's footage
     b = last; t = k / FPS; a = ALP[min(k, len(ALP) - 1)]
     live = 1.0
     bg = b * np.array([1.10, .97, .82], np.float32) * .36 * (vig ** 1.6)
@@ -118,10 +122,10 @@ for k in range(NF):
     dan = b * (.92 + .08 * (1 - live))
     out = out * (1 - a[..., None]) + dan * a[..., None]           # Dan in front, lit
     lk = ease((t - (QD - .40)) / .40)                              # warm light leak blooms into the answer
-    if lk > 0: out = out * (1 - .35 * lk) + 255 * np.clip(leak * .9 * lk + .22 * lk ** 2, 0, .85)
+    pass                                                          # 2026-11-30 Dan: no bloom / weird fade into the answer, a clean cut
     z = 1 + .03 * t / QD + .4 * zmax                                    # slow push + punch on the slam
     Mz = np.float32([[z, 0, (1 - z) * W / 2], [0, z, (1 - z) * H * .4]]); out = cv2.warpAffine(out, Mz, (W, H), borderMode=cv2.BORDER_REFLECT)
-    out = out * ease(t / .30)                                       # opens out of black
+                                                                  # 2026-11-30 Dan: no black first frame, no fade-in: starts clean
     enc.stdin.write(np.clip(out + .5, 0, 255).astype(np.uint8).tobytes())
 enc.stdin.close(); enc.wait(); rd.kill()
 json.dump(dict(frames=NF, dur=NF / FPS, t_big=t_big, head=head, sizes=sizes, at=t_at), open(f"{N}/work/q.json", "w"))

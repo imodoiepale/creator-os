@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_IDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNav } from './nav';
 import { m } from 'motion/react';
@@ -29,7 +30,8 @@ export function Recorder({ from }: { from?: 'library' }) {
   const [secs, setSecs] = useState(0);
   const [dur, setDur] = useState<number | null>(null);
   const [title, setTitle] = useState('');
-  const [brand, setBrand] = useState<Brand>(current === 'depthme' ? 'depthme' : 'dan');
+  const [brand, setBrand] = useState<Brand>(isBrand(current) ? current : DEFAULT_BRAND);
+  const [track, setTrack] = useState<'camera' | 'screen'>('camera');
   const [pct, setPct] = useState(0);
   const [rate, setRate] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -110,7 +112,7 @@ export function Recorder({ from }: { from?: 'library' }) {
     abort.current = false;
     try {
       const start = await api.send<{ id: string; chunk: number; direct: boolean }>('/api/uploads', 'POST', {
-        filename: file.name, type: file.type || 'video/mp4', size: file.size, title: title.trim(), brand, duration_s: dur,
+        filename: file.name, type: file.type || 'video/mp4', size: file.size, title: title.trim(), brand, duration_s: dur, track: BRANDS[brand]?.tracks?.length ? track : undefined,
       });
       const parts = Math.ceil(file.size / start.chunk);
       const began = Date.now();
@@ -213,13 +215,26 @@ export function Recorder({ from }: { from?: 'library' }) {
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Morning talk about attention" disabled={stage === 'uploading'} />
             <label className="lbl">For which account</label>
             <div className="brand-pick">
-              {(['dan', 'depthme'] as Brand[]).map((b) => (
+              {BRAND_IDS.map((b) => (
                 <button key={b} className={`brand-opt ${brand === b ? 'on' : ''}`} onClick={() => setBrand(b)} disabled={stage === 'uploading'}>
                   <BrandAvatar brand={b} size={30} />
                   <span><b>{BRANDS[b].name}</b><i>{BRANDS[b].handle}</i></span>
                 </button>
               ))}
             </div>
+            {!!BRANDS[brand]?.tracks?.length && (
+              <>
+                <label className="lbl">Which recording</label>
+                <div className="seg" role="radiogroup">
+                  {(['camera', 'screen'] as const).map((t) => (
+                    <button key={t} role="radio" aria-checked={track === t} className={track === t ? 'on' : ''} onClick={() => setTrack(t)} disabled={stage === 'uploading'}>
+                      {t === 'camera' ? 'Camera (me talking)' : 'Screen recording'}
+                    </button>
+                  ))}
+                </div>
+                <p className="muted tiny">Send both: the autopilot pairs the camera with the screen recorded within 6 h (or with a matching name). A camera alone goes on after 30 min.</p>
+              </>
+            )}
             <p className="muted tiny">{file ? `${(file.size / 1e6).toFixed(0)} MB${dur ? ` · ${fmtDur(dur)}` : ''}` : ''} · The autopilot transcribes it, plans Shorts / long-form / carousels and sends them to Home for review.</p>
             {err && <p className="warn">{err}</p>}
             {stage === 'uploading' ? (

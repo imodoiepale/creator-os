@@ -3,6 +3,7 @@
 // Usage: DATABASE_URL=... LOCAL_STORAGE_DIR=.local/storage node scripts/seed-local.mjs
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,44 +15,91 @@ const out = (p) => path.join(repo, 'out', p);
 
 const SOURCES = [
   { key: 'sh', title: 'Shanghai - Everything Has a Checkout Date', kind: 'vlog360', drive: 'local-shanghai' },
-  { key: 'book', title: 'Book doc ep 1 - Why Your Mind Always Wants More', kind: 'book_doc', drive: 'local-bookdoc' },
-  { key: 'lpr', title: 'Luang Pi River - The 3 Levels of Samadhi', kind: 'interview', drive: 'local-lpr' },
+  { key: 'tot', title: 'The Sanctuary of Truth - Temple talk', kind: 'interview', drive: 'local-temple-of-truth' },
+  { key: 'peem', title: 'Luang Pi Peem - Wisdom at the stupa', kind: 'interview', drive: 'local-luang-pi-peem' },
+  { key: 'dm', title: 'DepthMe templates', kind: 'product', drive: 'local-depthme', brand: 'depthme' },
 ];
 
-const SH = '2026-11-19/pending/SHANGHAI-SHORTS/';
+// ---- DepthMe 10-a-day: the slots from .claude/skills/depthme-daily-10 (times are US Eastern) ----
+const SLOT_TZ = 'America/New_York';
+const BRAND_SLOTS = [
+  [1, '07:00', '9x16', 'dm-affirmation-claim', ['tiktok', 'youtube']],
+  [2, '08:30', '4x5', 'dan-carousel', ['instagram']],
+  [3, '11:00', '9x16', 'dm-signs-list', ['tiktok', 'youtube']],
+  [4, '12:30', '9x16', 'dm-hook-captions', ['instagram', 'youtube']],
+  [5, '14:00', '4x5', 'dan-carousel', ['tiktok']],
+  [6, '16:00', '9x16', 'dm-journal-prompt', ['tiktok', 'youtube']],
+  [7, '18:00', '9x16', 'dm-hook-captions', ['instagram']],
+  [8, '19:30', '4x5', 'dan-carousel', ['instagram']],
+  [9, '21:00', '9x16', 'dm-affirmation-claim', ['instagram', 'youtube']],
+  [10, '22:30', '9x16', 'dm-journal-prompt', ['youtube']],
+];
+const SLOT = Object.fromEntries(BRAND_SLOTS.map(([n, t, f, r, p]) => [n, { time: t, format: f, recipe: r, platforms: p }]));
+function tzParts(d, tz) {
+  const o = {};
+  for (const p of new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d))
+    if (p.type !== 'literal') o[p.type] = Number(p.value);
+  return o;
+}
+const dayIn = (d, tz) => { const p = tzParts(d, tz); return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`; };
+const addDays = (day, n) => { const [y, m, d] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+function zoned(day, hhmm, tz) {
+  const [y, m, d] = day.split('-').map(Number); const [h, mi] = hhmm.split(':').map(Number);
+  const want = Date.UTC(y, m - 1, d, h, mi); let t = want;
+  for (let i = 0; i < 3; i++) { const p = tzParts(new Date(t), tz); t += want - Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute); }
+  return new Date(t);
+}
+const TODAY = dayIn(new Date(), SLOT_TZ);
+const TOMORROW = addDays(TODAY, 1);
+SOURCES.push({ key: 'dmday', title: `DepthMe daily · ${TOMORROW}`, kind: 'daily', drive: `depthme-daily-${TOMORROW}`, brand: 'depthme' });
+const DM = 'depthme/templates/';
+
+const TOT = '2026-11-28/pending/TEMPLE-OF-TRUTH-SHORTS-V2/';
+const PEEM = '2026-11-30/pending/LUANG-PI-PEEM-WISDOM-SHORTS/';
 const PIECES = [
-  { src: 'sh', format: '9x16', recipe: 'dan-shorts-chop', file: SH + 'S1 - Everything Has a Checkout Date.mp4',
-    title: 'Everything Has a Checkout Date', hook: 'Everything has a checkout date',
-    caption: 'The hotel, the trip, this body. Nothing here is yours to keep, and that is exactly why it is precious.',
-    hashtags: ['shanghai', 'impermanence', 'monklife', 'travel'] },
-  { src: 'sh', format: '9x16', recipe: 'dan-shorts-chop', file: SH + "S2 - You Don't Have To. You Get To..mp4",
-    title: "You Don't Have To. You Get To.", hook: "You don't have to. You get to.",
-    caption: 'One word changes the whole day. Try it on the next thing you are dreading.',
-    hashtags: ['mindset', 'gratitude', 'shanghai'] },
-  { src: 'sh', format: '9x16', recipe: 'dan-shorts-chop', file: SH + 'S3 - Be Your Own Best Friend.mp4',
-    title: 'Be Your Own Best Friend', hook: 'Would you talk to a friend like that?',
-    caption: 'The voice in your head is with you 24/7. Make it a kind one.',
-    hashtags: ['selflove', 'meditation', 'innercritic'] },
-  { src: 'sh', format: '9x16', recipe: 'dan-shorts-chop', file: SH + 'S4 - How to Pay in China.mp4',
-    title: 'How to Pay in China', hook: 'Your card is useless in China',
-    caption: 'Alipay + WeChat Pay, set up before you land. Here is exactly how.',
-    hashtags: ['china', 'travelchina', 'alipay', 'traveltips'] },
-  { src: 'sh', format: '9x16', recipe: 'dan-shorts-chop', file: SH + 'S5 - The Apps You Need in China.mp4',
-    title: 'The Apps You Need in China', hook: 'Download these before you fly',
-    caption: 'Maps, translation, payments, a VPN. The 5 apps that saved me in Shanghai.',
-    hashtags: ['china', 'shanghai', 'travelhacks'] },
-  { src: 'sh', format: '16x9', recipe: 'dan-masterpiece-edit', file: '2026-11-16/pending/SHANGHAI-WISDOM-V2/Everything Has a Checkout Date - Shanghai v2 (1080p preview).mp4',
-    title: 'Everything Has a Checkout Date | A Monk in Shanghai', hook: 'Everything has a checkout date',
-    caption: '24 hours in Shanghai as a former monk: payments, apps, the city at night, and the one lesson that kept showing up.\n\n0:00 Checkout\n2:10 Getting around\n6:30 The lesson',
-    hashtags: ['shanghai', 'china', 'travelvlog', 'buddhism'] },
-  { src: 'book', format: '16x9', recipe: 'dan-book-doc', file: '2026-11-20/pending/BOOK-DOC-EP1/WHY YOUR MIND ALWAYS WANTS MORE (1080p).mp4',
-    title: 'WHY Your Mind ALWAYS Wants MORE | The Trap Nobody Warns You About', hook: 'You got everything you wanted. Why isn\'t it enough?',
-    caption: "You can spend months wanting something... and once you finally get it, your mind quietly moves the finish line. This is hedonic adaptation.\n\n0:00 The thing nobody warns you about\n2:28 Hedonic adaptation\n3:34 The number that never feels like enough",
-    hashtags: ['hedonicadaptation', 'buddhism', 'mindfulness', 'psychology'] },
-  { src: 'lpr', format: '16x9', recipe: 'dan-cinematic-edit', file: '2026-11-08/pending/LUANG-PI-RIVER-LEVELS-OF-SAMADHI/LUANG PI RIVER THE 3 LEVELS OF SAMADHI.mp4',
-    title: 'A Thai Monk Explains the 3 Levels of Samadhi', hook: 'Why you only see chaos',
-    caption: 'Luang Pi River on the three levels of concentration, and what a taste of real stillness feels like.',
-    hashtags: ['samadhi', 'meditation', 'thaimonk', 'buddhism'] },
+  { src: 'peem', format: '9x16', recipe: 'dan-shorts-chop', file: PEEM + '2 Is Hell Real.mp4',
+    title: 'Is Hell Real?', hook: 'Is hell real?',
+    caption: 'A Thai monk answers the question everyone is afraid to ask.',
+    hashtags: ['buddhism', 'monk', 'karma', 'wisdom'] },
+  { src: 'peem', format: '9x16', recipe: 'dan-shorts-chop', file: PEEM + '4 The Core Teaching of Buddhism Let Go.mp4',
+    title: 'The Core Teaching of Buddhism: Let Go', hook: 'The whole teaching in two words',
+    caption: 'Every practice, every sutta, every retreat points back to one thing.',
+    hashtags: ['lettinggo', 'buddhism', 'meditation'] },
+  { src: 'peem', format: '9x16', recipe: 'dan-shorts-chop', file: PEEM + '5 Your Thoughts Are the Thief of Your Happiness.mp4',
+    title: 'Your Thoughts Are the Thief of Your Happiness', hook: 'Your thoughts are the thief',
+    caption: 'Nothing outside you stole your peace. Watch where it actually goes.',
+    hashtags: ['overthinking', 'mindfulness', 'monklife'] },
+  { src: 'tot', format: '9x16', recipe: 'dan-shorts-chop', file: TOT + '7 The Breath Is Your Anchor V2.mp4',
+    title: 'The Breath Is Your Anchor', hook: 'The breath is your anchor',
+    caption: 'When the mind runs, come back to the one thing that is always here.',
+    hashtags: ['breathwork', 'meditation', 'anxietyrelief'] },
+  { src: 'tot', format: '9x16', recipe: 'dan-shorts-chop', file: TOT + '4 Anxiety Is Arising V2.mp4',
+    title: 'Anxiety Is Arising', hook: 'Say this when anxiety hits',
+    caption: '"I am anxious" becomes "anxiety is arising". One sentence, a different life.',
+    hashtags: ['anxiety', 'mindfulness', 'buddhism'] },
+  { src: 'tot', format: '9x16', recipe: 'dan-shorts-chop', file: TOT + '13 No One Can Make You Feel Inferior V2.mp4',
+    title: 'No One Can Make You Feel Inferior', hook: 'No one can make you feel inferior',
+    caption: 'Without your consent, the insult has nowhere to land.',
+    hashtags: ['selfworth', 'confidence', 'wisdom'] },
+  { src: 'tot', format: '16x9', recipe: 'dan-cinematic-edit', file: '2026-11-24/pending/TEMPLE-OF-TRUTH-SAMPLE/TEMPLE OF TRUTH - SAMPLE A (1080p).mp4',
+    title: 'Inside the Sanctuary of Truth | A Monk Explains', hook: 'Every carving here tells you how to live',
+    caption: 'A walk through the Sanctuary of Truth and the teaching carved into its walls.\n\n0:00 Arrival\n0:45 The teaching',
+    hashtags: ['sanctuaryoftruth', 'thailand', 'buddhism', 'pattaya'] },
+  { src: 'dmday', brand: 'depthme', slot: 4, format: '9x16', recipe: 'dm-hook-captions', file: DM + 'dm-hook-captions.mp4',
+    title: 'Your inner voice is not you', hook: 'Your inner voice is not you',
+    caption: 'inner voice reframe',
+    hashtags: ['innervoice', 'selftalk', 'mindset'],
+    meta: { device: 'dm-hook-captions', hook_pattern: 'reframe', trigger: 'curiosity gap + transformation', guide: 'core-loop' } },
+  { src: 'dmday', brand: 'depthme', slot: 1, format: '9x16', recipe: 'dm-affirmation-claim', file: DM + 'dm-affirmation-claim.mp4',
+    title: 'Morning affirmations: say it with me', hook: 'If this found you this morning, it is yours',
+    caption: 'morning affirmations',
+    hashtags: ['affirmations', 'morningroutine', 'selflove'],
+    meta: { device: 'dm-affirmation-claim', hook_pattern: 'claim-it', trigger: 'identity + participation', guide: 'morning-intentions' } },
+  { src: 'dmday', brand: 'depthme', slot: 3, format: '9x16', recipe: 'dm-signs-list', file: DM + 'dm-signs-list.mp4',
+    title: '4 signs your inner voice is working against you', hook: '4 signs your inner voice is working against you',
+    caption: 'inner voice signs most people miss',
+    hashtags: ['shadowwork', 'innervoice', 'selftalk', 'healing'],
+    meta: { device: 'dm-signs-list', hook_pattern: 'signs', trigger: 'relatability + self-diagnosis', guide: 'shadow-work' } },
 ];
 
 const probe = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString().trim());
@@ -59,14 +107,21 @@ const probe = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entri
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await client.connect();
 await client.query(readFileSync(path.join(repo, 'deploy/schema.sql'), 'utf8'));
-await client.query('TRUNCATE feedback, jobs, pieces, sources RESTART IDENTITY CASCADE');
+// Local stand-ins until they land in deploy/schema.sql (asked of the coordinator / lane C, 2026-11-30):
+// push_subscriptions for web push, and lane C's stage timestamps + ETAs. All re-runnable no-ops once real.
+await client.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, keys jsonb NOT NULL,
+  brand text DEFAULT 'all' CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'), user_agent text, created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0)`);
+await client.query('TRUNCATE feedback, jobs, pieces, sources, brand_slots, push_subscriptions RESTART IDENTITY CASCADE');
+for (const [n, t, f, r, p] of BRAND_SLOTS)
+  await client.query(`INSERT INTO brand_slots (brand, slot, local_time, tz, format, recipe, platforms) VALUES ('depthme',$1,$2,$3,$4,$5,$6)`, [n, t, SLOT_TZ, f, r, p]);
+console.log(`seeded ${BRAND_SLOTS.length} DepthMe brand_slots (${SLOT_TZ}), daily source for ${TOMORROW}`);
 rmSync(path.join(store, 'pieces'), { recursive: true, force: true });
 
 const srcIds = {};
 for (const s of SOURCES) {
   const { rows } = await client.query(
-    `INSERT INTO sources (drive_file_id, title, kind, status) VALUES ($1,$2,$3,'done') RETURNING id`,
-    [s.drive, s.title, s.kind],
+    `INSERT INTO sources (drive_file_id, title, kind, status, brand) VALUES ($1,$2,$3,'done',$4) RETURNING id`,
+    [s.drive, s.title, s.kind, s.brand || 'dan'],
   );
   srcIds[s.key] = rows[0].id;
 }
@@ -79,9 +134,10 @@ for (const [i, p] of PIECES.entries()) {
     continue;
   }
   const { rows } = await client.query(
-    `INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, duration_s, status, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ready', now() - make_interval(mins => $9)) RETURNING id`,
-    [srcIds[p.src], p.format, p.recipe, p.title, p.hook, p.caption, p.hashtags, probe(file), i],
+    `INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, duration_s, status, created_at, brand, slot, meta, platforms)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ready', now() - make_interval(mins => $9), $10, $11, $12, $13) RETURNING id`,
+    [srcIds[p.src], p.format, p.recipe, p.title, p.hook, p.caption, p.hashtags, probe(file), i, p.brand || 'dan',
+     p.slot ?? null, p.slot ? JSON.stringify({ slot: p.slot, ...p.meta }) : null, p.slot ? SLOT[p.slot].platforms : '{}'],
   );
   const id = rows[0].id;
   const dir = path.join(store, 'pieces', id);
@@ -109,8 +165,101 @@ for (const c of carousels) {
   console.log(`seeded carousel ${c.title}${c.studio ? ' (studio draft)' : ''}`);
 }
 
+// ---- DepthMe daily slate for tomorrow: three mood carousels (slots 2, 5, 8; slot 5 in TikTok's 3:4) the app
+//      renders in the DepthMe theme, two slots already scheduled (6, 10) and three posts today (caps test)
+const MOODS = [
+  { slot: 2, title: "Journal prompts for the nights your mind won't switch off", caption: 'journal prompts for overthinking', hashtags: ['journalprompts', 'journaling', 'shadowwork'],
+    guide: 'journal', trigger: 'self-insight + save', aspect: '4x5',
+    lines: ["Journal prompts for the nights your mind won't *switch off*", 'What did I keep replaying today, and what was I really afraid of?', 'Whose voice was that criticism in, mine or someone I grew up with?',
+      'What would I say to a friend who had my exact day?', 'What is one thing I handled better than I admit?', 'Which worry can wait until morning, on paper, not in my head?',
+      'Save this for tonight. *Night Reflections* in DepthMe reads it back to you.'] },
+  { slot: 5, title: 'Why your inner voice sounds like someone else', caption: 'inner voice psychology', hashtags: ['innervoice', 'psychology', 'selftalk'],
+    guide: 'affirmations', trigger: 'curiosity + validation', aspect: '3x4',
+    lines: ['Why your inner voice sounds like *someone else*', 'Most of your self-talk was learned before you could question it.', 'The tone you use on yourself is usually the tone you heard most.',
+      'Repeated words become the default voice your mind falls back on.', 'You can re-teach it, one sentence at a time, out loud.', 'Hear your own voice say the new line. That is the whole idea of *DepthMe*.'] },
+  { slot: 8, title: "Signs you're healing, even when it doesn't feel like it", caption: 'signs of healing', hashtags: ['healing', 'growth', 'selfcare'],
+    guide: 'streaks', trigger: 'validation + identity', aspect: '4x5',
+    lines: ["Signs you're *healing*, even when it doesn't feel like it", 'You notice the old reaction a second before it happens.', 'Rest stopped feeling like something you have to earn.',
+      'You leave conversations that drain you, without a speech.', 'Your evenings are quieter, and you do not rush to fill them.', 'Seven nights in a row. Start the *7-Day Ritual* in DepthMe tonight.'] },
+];
+for (const c of MOODS) {
+  const slides = { storyline: 'depthme-mood', theme: 'depthme', aspect: c.aspect, slides: c.lines.map((text, i) => ({ n: i + 1, layout: 'mood', text })) };
+  await client.query(
+    `INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, status, platforms, slides, qa, updated_at, brand, slot, meta)
+     VALUES ($1,'4x5','dan-carousel',$2,$2,$3,$4,'planned',$5,$6,'{}', now() - interval '1 minute', 'depthme', $7, $8)`,
+    [srcIds.dmday, c.title, c.caption, c.hashtags, SLOT[c.slot].platforms, JSON.stringify(slides), c.slot,
+     JSON.stringify({ slot: c.slot, device: 'dm-carousel-mood', hook_pattern: 'list', trigger: c.trigger, guide: c.guide })],
+  );
+  console.log(`seeded DepthMe mood carousel (slot ${c.slot}, ${c.aspect}) ${c.title}`);
+}
+const dmVideo = (await client.query(`SELECT video_key, thumb_key FROM pieces WHERE brand='depthme' AND video_key IS NOT NULL LIMIT 1`)).rows[0];
+const dmPost = async (title, slot, when, status, keys) => {
+  const ids = Object.fromEntries(keys.map((k) => { const [b, p] = k.split(':'); return [k, { postId: `dm-${slot ?? 'x'}-${p}-${when.getTime()}`, integration: `int-${p.slice(0, 2)}-dm`, platform: p, brand: b, state: status === 'posted' ? 'PUBLISHED' : 'QUEUE', publishDate: when.toISOString() }]; }));
+  await client.query(
+    `INSERT INTO pieces (source_id, format, recipe, title, hook, status, platforms, scheduled_at, postiz_post_ids, duration_s, updated_at, brand, slot, meta, video_key, thumb_key)
+     VALUES ($1,'9x16',$2,$3,$3,$4,$5,$6,$7,16,now(),'depthme',$8,$9,$10,$11)`,
+    [srcIds.dmday, slot ? SLOT[slot].recipe : 'dm-hook-captions', title, status, keys.map((k) => k.split(':')[1]), when.toISOString(), JSON.stringify(ids), slot,
+     slot ? JSON.stringify({ slot, device: SLOT[slot].recipe }) : null, dmVideo?.video_key || null, dmVideo?.thumb_key || null],
+  );
+};
+await dmPost('Day 7/30: what are you still carrying from last year?', 6, zoned(TOMORROW, SLOT[6].time, SLOT_TZ), 'scheduled', ['depthme:tiktok', 'depthme:youtube']);
+await dmPost('Night 7/30: what did today ask of you?', 10, zoned(TOMORROW, SLOT[10].time, SLOT_TZ), 'scheduled', ['depthme:youtube']);
+for (const [i, t] of ['07:00', '11:00', '14:00'].entries())
+  await dmPost(`Earlier today #${i + 1}`, null, zoned(TODAY, t, SLOT_TZ), 'posted', ['depthme:tiktok']);
+console.log(`seeded DepthMe: slots 6 + 10 scheduled for ${TOMORROW}, 3 TikTok posts today (cap 4)`);
+
+// ---- in progress (the Generating view): a Dan source mid-render with lane C's stage times (24 pieces: 6 ready,
+//      4 rendering, 1 in QA, 13 queued; GPU jobs done today with cost), a DepthMe source being planned, and a
+//      Dan source just transcribing WITHOUT stage times (exercises the app's own estimates).
+// scripts/sim-gpu.mjs then moves them along live (and so fires the "ready" alerts).
+{
+  const iso = (minAgo) => new Date(Date.now() - minAgo * 60_000).toISOString();
+  const danVid = (await client.query(`SELECT video_key, thumb_key FROM pieces WHERE brand='dan' AND format='9x16' AND video_key IS NOT NULL LIMIT 1`)).rows[0] || dmVideo;
+  const { rows: [koh] } = await client.query(
+    `INSERT INTO sources (drive_file_id, title, kind, status, brand, duration_s, created_at, updated_at, stage_times, eta_at)
+     VALUES ('local-koh-phangan','Koh Phangan - Silence Is the Answer','talk','rendering','dan',2710, now() - interval '58 minutes', now(), $1, now() + interval '24 minutes') RETURNING id`,
+    [JSON.stringify({ queued: iso(58), transcribing: iso(57), planning: iso(49), rendering: iso(41) })]);
+  await client.query(`INSERT INTO jobs (kind, source_id, status, created_at, updated_at, started_at, finished_at, result) VALUES
+    ('transcribe',$1,'done', now() - interval '57 minutes', now() - interval '49 minutes', now() - interval '57 minutes', now() - interval '49 minutes', '{"cost_usd":0.21}'),
+    ('plan',$1,'done', now() - interval '49 minutes', now() - interval '41 minutes', now() - interval '49 minutes', now() - interval '41 minutes', '{}')`, [koh.id]);
+  const TITLES = ['Silence is the answer', 'Why you cannot stop thinking', 'The monk who never spoke', 'Your phone is a slot machine', 'Stop chasing calm',
+    'What 10 days of silence did', 'The loudest thing in the room', 'Boredom is a door', 'You are not your thoughts', 'Noise is a habit',
+    'Say less, see more', 'The pause before you react', 'Island rules for the mind', 'Why monks walk slowly', 'Where silence lives',
+    'Listening without waiting', 'The 3 second rule', 'Quiet is not empty', 'Your inner commentary', 'Sitting with nothing',
+    'The question behind the noise', 'Rest without a screen', 'The full moon party lesson', 'Silence Is the Answer (long-form)'];
+  for (const [i, t] of TITLES.entries()) {
+    const long = i === TITLES.length - 1;
+    const stage = i < 6 ? 'ready' : i < 10 ? 'rendering' : i === 10 ? 'qa' : 'queued';
+    const status = stage === 'ready' ? 'ready' : stage === 'queued' ? 'planned' : 'rendering';
+    const readyAt = 38 - i * 4, runFor = 3 + (i - 6) * 2;
+    const sa = { queued: iso(41), ...(stage !== 'queued' ? { rendering: iso(stage === 'ready' ? readyAt + 7 : runFor) } : {}), ...(stage === 'qa' ? { qa: iso(1) } : {}), ...(stage === 'ready' ? { qa: iso(readyAt + 1), ready: iso(readyAt) } : {}) };
+    const { rows: [p] } = await client.query(
+      `INSERT INTO pieces (source_id, format, recipe, title, hook, caption, hashtags, duration_s, status, brand, created_at, updated_at, stage_times, eta_at, video_key, thumb_key)
+       VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,'dan', now() - interval '41 minutes', now() - make_interval(mins => $9), $10, $11, $12, $13) RETURNING id`,
+      [koh.id, long ? '16x9' : '9x16', long ? 'dan-masterpiece-edit' : 'dan-shorts-chop', t, `${t}. A lesson from a silent retreat on Koh Phangan.`, ['silence', 'meditation', 'kohphangan'],
+       long ? 1260 : 70, status, stage === 'ready' ? readyAt : 0, JSON.stringify(sa),
+       stage === 'ready' ? null : new Date(Date.now() + (stage === 'queued' ? (Math.floor((i - 11) / 10) + 1) * 7 + 4 : 9 - runFor + (stage === 'qa' ? -7 : 0)) * 60_000).toISOString(),
+       stage === 'ready' ? (danVid?.video_key || null) : null, stage === 'ready' ? (danVid?.thumb_key || null) : null]);
+    await client.query(
+      `INSERT INTO jobs (kind, source_id, piece_id, status, created_at, updated_at, started_at, finished_at, result)
+       VALUES ($1,$2,$3,$4, now() - interval '41 minutes', now(), $5, $6, $7)`,
+      [stage === 'qa' ? 'qa' : 'render', koh.id, p.id, stage === 'ready' ? 'done' : stage === 'queued' ? 'queued' : 'running',
+       stage === 'queued' ? null : iso(stage === 'ready' ? readyAt + 7 : runFor), stage === 'ready' ? iso(readyAt) : null,
+       stage === 'ready' ? JSON.stringify({ cost_usd: 0.19 + (i % 3) * 0.04 }) : null]);
+  }
+  const { rows: [dmSrc] } = await client.query(
+    `INSERT INTO sources (drive_file_id, title, kind, status, brand, created_at, updated_at, stage_times) VALUES
+     ('app-upload-local-dm1','DepthMe: why journaling at night works','talk','planning','depthme', now() - interval '14 minutes', now() - interval '6 minutes', $1) RETURNING id`,
+    [JSON.stringify({ queued: iso(14), transcribing: iso(13), planning: iso(6) })]);
+  await client.query(`INSERT INTO jobs (kind, source_id, status, created_at, updated_at, started_at) VALUES ('plan',$1,'running', now() - interval '6 minutes', now(), now() - interval '6 minutes')`, [dmSrc.id]);
+  const { rows: [raw] } = await client.query(
+    `INSERT INTO sources (drive_file_id, title, kind, status, brand, duration_s, created_at, updated_at) VALUES
+     ('local-bangkok-raw','Bangkok street walk (raw 360)','vlog360','transcribing','dan', 3300, now() - interval '3 minutes', now() - interval '2 minutes') RETURNING id`);
+  await client.query(`INSERT INTO jobs (kind, source_id, status, created_at, updated_at) VALUES ('transcribe',$1,'running', now() - interval '2 minutes', now() - interval '2 minutes')`, [raw.id]);
+  console.log('seeded Generating: Koh Phangan (24 pieces mid-render), DepthMe planning, Bangkok transcribing (no stage times)');
+}
+
 // ---- history for Insights: posted pieces over the last 8 weeks + conversions
-const s6 = out('2026-11-19/pending/SHANGHAI-SHORTS/S6 - 24 Hours in Shanghai.mp4');
 const posted = [];
 for (let w = 1; w <= 8; w++) {
   for (let k = 0; k < (w % 3) + 2; k++) {
@@ -125,9 +274,10 @@ for (let w = 1; w <= 8; w++) {
     posted.push(rows[0].id);
   }
 }
-if (existsSync(s6)) for (const id of posted) {
+const anyReel = (await client.query(`SELECT id FROM pieces WHERE format='9x16' AND status='ready' AND thumb_key IS NOT NULL LIMIT 1`)).rows[0];
+if (anyReel) for (const id of posted) {
   const dir = path.join(store, 'pieces', id); mkdirSync(dir, { recursive: true });
-  symlinkSync(path.join(store, 'pieces', (await client.query(`SELECT id FROM pieces WHERE format='9x16' AND status='ready' LIMIT 1`)).rows[0].id, 'thumb.jpg'), path.join(dir, 'thumb.jpg'));
+  symlinkSync(path.join(store, 'pieces', anyReel.id, 'thumb.jpg'), path.join(dir, 'thumb.jpg'));
   await client.query(`UPDATE pieces SET thumb_key=$2 WHERE id=$1`, [id, `pieces/${id}/thumb.jpg`]);
 }
 for (let i = 0; i < 160; i++) {
@@ -142,4 +292,16 @@ for (const [r, k] of [['Weak hook', 4], ['Boring middle', 2], ['Captions wrong',
 console.log(`seeded ${posted.length} past posts, 160 conversions, review history`);
 await client.query(`INSERT INTO sources (drive_file_id, title, status, brand, r2_key) VALUES ('app-upload-seed-1','Morning talk on attention (recorded in app)','planning','dan','sources/x/original.mp4'),
   ('app-upload-seed-2','DepthMe: how the evening wind-down works','uploaded','depthme','sources/y/original.mp4')`);
+// James camera/screen pairs: one waiting, one paired with an offset to check (lag nudge), one unmatched.
+{
+  const ins = (t, track, status, pair, ago) => client.query(
+    `INSERT INTO sources (drive_file_id, title, status, brand, r2_key, track, pair, created_at) VALUES ($1,$2,$3,'james',$4,$5,$6, now() - make_interval(mins => $7)) RETURNING id`,
+    [`app-upload-james-${randomUUID()}`, t, status, `sources/j/${randomUUID()}.mp4`, track, pair, ago]).then((r) => r.rows[0].id);
+  await ins('Python decorators explained (camera)', 'camera', 'uploaded', null, 4);
+  const pr = { ok: true, method: 'audio_xcorr', lag_s: 1.84, confidence: 0.41, flags: ['verify_offset'] };
+  const a = await ins('Git rebase in 5 minutes (camera)', 'camera', 'pairing', pr, 9);
+  const b = await ins('Git rebase in 5 minutes (screen)', 'screen', 'pairing', pr, 9);
+  await client.query('UPDATE sources SET pair_id = CASE id WHEN $1::uuid THEN $2::uuid ELSE $1::uuid END WHERE id IN ($1,$2)', [a, b]);
+  await ins('Docker volumes (screen)', 'screen', 'unmatched', { ok: false, reason: 'no camera recorded within 6 h' }, 50);
+}
 await client.end();

@@ -94,7 +94,7 @@ class MockRunPod:
         rid = "mock-" + uuid.uuid4().hex[:12]
         self.jobs[rid] = (time.time(), job_input)
         self.workers_up = min(self.max_workers, max(self.workers_up, len(self.jobs)))
-        self._log(f"run {job_input.get('kind')}")
+        self._log(f"run {job_input.get('kind')} {job_input.get('piece_id') or ''}".rstrip())
         return rid
 
     def cancel(self, run_id: str) -> None:
@@ -134,7 +134,14 @@ class MockRunPod:
             return {"job_id": job["job_id"], "ok": False, "outputs": [], "seconds": 0,
                     "log_tail": f"missing bundle {job['bundle_key']}"}
         qa = None
-        if job["kind"] == "transcribe":
+        if job["kind"] == "tts":
+            words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.35}
+                     for i, w in enumerate(str((job.get("tts") or {}).get("text", "")).split())]
+            for out in job.get("outputs", []):
+                body = json.dumps(words).encode() if out["path"].endswith(".json") else b"RIFF mock voice"
+                self.store.put_bytes(body, out["r2_key"])
+            self._log(f"tts done {job.get('piece_id')}")
+        elif job["kind"] == "transcribe":
             words = [{"word": w, "start": i * 0.4, "end": i * 0.4 + 0.35}
                      for i, w in enumerate("the mind is a guest house every morning a new arrival".split())]
             self.store.put_bytes(json.dumps({"language": "en", "duration": 4.4,

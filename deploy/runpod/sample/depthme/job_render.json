@@ -1,0 +1,14 @@
+{
+  "job_id": "00000000-0000-4000-8000-00000000d002",
+  "kind": "render",
+  "piece_id": "00000000-0000-4000-8000-00000000dp01",
+  "source_id": null,
+  "inputs": [{"r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/voice.wav",  "path": "in/voice.wav"},
+             {"r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/words.json", "path": "in/words.json"}],
+  "entry": "render.sh",
+  "outputs": [{"path": "out/video.mp4", "r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/video.mp4"},
+              {"path": "out/thumb.jpg", "r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/thumb.jpg"},
+              {"path": "out/qa.json",   "r2_key": "pieces/00000000-0000-4000-8000-00000000dp01/qa.json"}],
+  "env": {"DAN_VENC": "h264_nvenc"},
+  "timeout_s": 900
+}

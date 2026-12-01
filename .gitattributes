@@ -1,0 +1,7 @@
+# keep scripts LF everywhere (Windows checkouts broke shebangs on the VPS)
+*.sh text eol=lf
+*.py text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

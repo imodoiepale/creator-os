@@ -1,18 +1,19 @@
 import { PNG } from 'pngjs';
-import { H, W } from './carousel-render';
-import type { Slide } from './types';
+import { dims, W } from './carousel-render';
+import type { Slide, SlideAspect, ThemeId } from './types';
 
 // Carousel QA (CONTRACTS: the app fills pieces.qa before 'ready').
 // Each slide is rendered twice: normal, and with the main text hidden (chrome stays). The pixel
 // difference is exactly the main text, so the checks are measured, not estimated:
 //   1. not empty     : the main text drew pixels (and list / split slides have their second part)
-//   2. safe area     : the text box sits inside x 56..1024, y 120..1230 (clear of the top bar, the
-//                      footer, Instagram's 3:4 grid crop keeps x 34..1046 anyway)
+//   2. safe area     : the text box sits inside x 56..1024, y 120..H-120 (clear of the top bar, the
+//                      footer, Instagram's 3:4 grid crop keeps x 34..1046 anyway); H = 1350 (4x5) or 1440 (3x4)
 //   3. readable      : WCAG contrast between the text and the photo right behind it >= 4.5:1
 //                      (90th-percentile luminance of the background under the text)
 //   4. word budget   : cover <= 16 words, other slides <= 45 words (research: 4-12 / 15-40)
 
-export const SAFE = { x0: 56, y0: 120, x1: W - 56, y1: H - 120 };
+export const safeArea = (aspect?: SlideAspect | null) => ({ x0: 56, y0: 120, x1: W - 56, y1: dims(aspect).h - 120 });
+export const SAFE = safeArea('4x5');
 const STEP = 2; // sample every 2nd pixel: plenty for boxes and luminance
 
 export interface SlideQa {
@@ -49,10 +50,10 @@ export function structuralIssues(s: Slide): string[] {
 }
 
 /** Measured checks from the two renders. */
-export function measure(full: Buffer, hidden: Buffer, layout: Slide['layout']): { box: SlideQa['box']; contrast: number | null; pixels: number } {
+export function measure(full: Buffer, hidden: Buffer, layout: Slide['layout'], theme: ThemeId = 'dan'): { box: SlideQa['box']; contrast: number | null; pixels: number } {
   const a = PNG.sync.read(full);
   const b = PNG.sync.read(hidden);
-  let x0 = W, y0 = H, x1 = -1, y1 = -1, pixels = 0;
+  let x0 = a.width, y0 = a.height, x1 = -1, y1 = -1, pixels = 0;
   const bgL: number[] = [];
   const fgL: number[] = [];
   for (let y = 0; y < a.height; y += STEP) {
@@ -70,7 +71,7 @@ export function measure(full: Buffer, hidden: Buffer, layout: Slide['layout']): 
     }
   }
   if (!pixels) return { box: null, contrast: null, pixels };
-  if (layout === 'cta') return { box: [x0, y0, x1, y1], contrast: null, pixels }; // black on solid yellow by design
+  if (layout === 'cta' && theme === 'dan') return { box: [x0, y0, x1, y1], contrast: null, pixels }; // black on solid yellow by design
   bgL.sort((p, q) => p - q);
   fgL.sort((p, q) => p - q);
   const bgP90 = bgL[Math.floor(bgL.length * 0.9)];
@@ -78,7 +79,8 @@ export function measure(full: Buffer, hidden: Buffer, layout: Slide['layout']): 
   return { box: [x0, y0, x1, y1], contrast: Math.round(ratio(fgMed, bgP90) * 100) / 100, pixels };
 }
 
-export function judge(s: Slide, m: ReturnType<typeof measure>, dim: number): SlideQa {
+export function judge(s: Slide, m: ReturnType<typeof measure>, dim: number, aspect?: SlideAspect | null): SlideQa {
+  const SAFE = safeArea(aspect);
   const issues = structuralIssues(s);
   if (!m.box && !issues.some((i) => i.startsWith('empty'))) issues.push('empty slide: nothing was drawn');
   if (m.box) {

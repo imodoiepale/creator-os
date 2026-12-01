@@ -1,14 +1,17 @@
+import { brandName, DEFAULT_BRAND } from './brands';
 import { q } from './db';
+import { isSlideKey } from './security';
 import { fetchToFile, mediaUrl, storageMode } from './storage';
 import {
-  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError,
-  type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy,
+  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError, type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy, postizFor, sameWorkspace, workspaceApis, type PostizApi,
 } from './postiz';
 import type { PostRef, Slides } from './types';
 import type { Brand } from './brands';
 import { renderCarousel, renderPlannedCarousels } from './carousel';
 import { maybeCollect } from './analytics';
 import { notify } from './notify';
+import { planDate } from './slots';
+import { checkReady } from './ready-notify';
 
 // Publisher: approved pieces -> Postiz. Runs inside the app container (instrumentation.ts starts it).
 //
@@ -40,7 +43,7 @@ type JobRow = {
   result: { media?: { video?: Media; thumb?: Media; slides?: Media[] }; create_calls?: string[]; error?: string } | null;
 };
 type PieceRow = {
-  id: string; brand: Brand; format: '9x16' | '16x9' | '4x5'; slides: Slides | null; title: string | null; hook: string | null; caption: string | null;
+  id: string; brand: Brand; slot: number | null; meta: { description?: string; tags?: string } | null; format: '9x16' | '16x9' | '4x5'; slides: Slides | null; title: string | null; hook: string | null; caption: string | null;
   hashtags: string[] | null; platforms: string[]; video_key: string | null; thumb_key: string | null; status: string;
 };
 
@@ -102,6 +105,7 @@ export function buildPosts(
   const caption = (piece.caption || '').trim();
   const social = [caption, hashLine(tags)].filter(Boolean).join('\n\n');
   const link = trackedLink(piece.id, 'youtube');
+  const ytText = (piece.meta?.description || '').trim() || caption; // YouTube description (regenerated in the app) or the caption
   const posts: PostItem[] = [];
   const isCarousel = piece.format === '4x5';
   const imgs = isCarousel ? (media.slides || []).slice(0, 10) : [media.video!];
@@ -112,13 +116,13 @@ export function buildPosts(
     if (p === 'youtube') {
       posts.push({
         integration: { id: i.id },
-        value: [{ content: clip(link ? `${caption}\n\n${link}\n\n${hashLine(tags)}`.trim() : social, 4900), image: [media.video!] }],
+        value: [{ content: clip(link ? `${ytText}\n\n${link}\n\n${hashLine(tags)}`.trim() : [ytText, hashLine(tags)].filter(Boolean).join('\n\n'), 4900), image: [media.video!] }],
         settings: {
           __type: 'youtube',
           title: clip((piece.title || piece.hook || 'Untitled').trim(), 100),
           type: job.payload.youtube?.type || 'public',
           selfDeclaredMadeForKids: 'no',
-          tags: tags.slice(0, 30).map((t) => ({ value: t, label: t })),
+          tags: (piece.meta?.tags ? piece.meta.tags.split(/\s*,\s*/).filter(Boolean) : tags).slice(0, 30).map((t) => ({ value: t, label: t })),
           ...(media.thumb ? { thumbnail: media.thumb } : {}),
         },
       });
@@ -160,16 +164,16 @@ export function buildPosts(
 
 // POSTIZ_UPLOAD_MODE: multipart (default) streams the file to POST /upload; url hands Postiz a 1 h presigned
 // R2 URL via POST /upload-from-url. With multipart, a 413 (body too large) falls back to url automatically.
-async function uploadKey(key: string, type: string): Promise<Media> {
+async function uploadKey(key: string, type: string, pz: PostizApi = postiz): Promise<Media> {
   const viaUrl = async () => {
     const u = await mediaUrl(key);
     if (!u || !/^https:/.test(u)) throw new PostizError('upload-from-url needs R2 storage (public HTTPS URL)', 0);
-    const m = await postiz.uploadFromUrl(u);
+    const m = await pz.uploadFromUrl(u);
     return { id: m.id, path: m.path };
   };
   if (process.env.POSTIZ_UPLOAD_MODE === 'url') return viaUrl();
   try {
-    return await uploadMultipart(key, type);
+    return await uploadMultipart(key, type, pz);
   } catch (e) {
     if ((e as PostizError).status === 413 && storageMode() === 'r2') {
       log(`multipart upload too large for Postiz, retrying ${key} via upload-from-url`);
@@ -179,10 +183,10 @@ async function uploadKey(key: string, type: string): Promise<Media> {
   }
 }
 
-async function uploadMultipart(key: string, type: string): Promise<Media> {
+async function uploadMultipart(key: string, type: string, pz: PostizApi = postiz): Promise<Media> {
   const f = await fetchToFile(key);
   try {
-    const m = await postiz.upload(f.file, type);
+    const m = await pz.upload(f.file, type);
     return { id: m.id, path: m.path };
   } finally {
     await f.cleanup();
@@ -221,7 +225,7 @@ async function publishOne(): Promise<boolean> {
   if (!job) return false;
   try {
     const [piece] = await q<PieceRow>(
-      `SELECT id, brand, format, title, hook, caption, hashtags, platforms, video_key, thumb_key, status, slides FROM pieces WHERE id=$1`,
+      `SELECT id, brand, slot, meta, format, title, hook, caption, hashtags, platforms, video_key, thumb_key, status, slides FROM pieces WHERE id=$1`,
       [job.piece_id],
     );
     if (!piece || piece.status !== 'approved') {
@@ -230,53 +234,67 @@ async function publishOne(): Promise<boolean> {
     }
     if (piece.format === '4x5') piece.platforms = piece.platforms.filter((p) => p !== 'youtube');
     if (piece.format !== '4x5' && !piece.video_key) throw new PostizError('piece has no video_key', 0);
+    // a piece may only publish its own files: video_key/thumb_key are written from job outputs (deploy/SECURITY.md F4)
+    for (const k of [piece.video_key, piece.thumb_key]) {
+      if (k && !k.startsWith(`pieces/${piece.id}/`)) throw new PostizError(`refusing to publish ${k}: not under pieces/${piece.id}/`, 0);
+    }
     // channels chosen in the approve sheet ("<brand>:<platform>"); older jobs: the piece's brand x platforms
-    const keys = (job.payload.channels?.length ? job.payload.channels : piece.platforms.map((p) => `${piece.brand || 'dan'}:${p}`))
+    const keys = (job.payload.channels?.length ? job.payload.channels : piece.platforms.map((p) => `${piece.brand || DEFAULT_BRAND}:${p}`))
       .filter((k) => !(piece.format === '4x5' && k.endsWith(':youtube')));
     const resolve = (map: ReturnType<typeof channelsByBrand>) =>
       keys.map((k) => { const c = parseChannelKey(k); return c ? { key: k, ...c, integ: map[c.brand][c.platform] } : null; }).filter(Boolean) as (Omit<Target, 'integ'> & { integ?: Target['integ'] })[];
     let found = resolve(channelsByBrand(await cachedIntegrations()));
     if (found.some((x) => !x.integ)) found = resolve(channelsByBrand(await cachedIntegrations(0))); // just connected?
-    const missing = found.filter((x) => !x.integ).map((x) => `${x.brand === 'depthme' ? 'DepthMe' : 'Dan'} ${x.platform}`);
+    const missing = found.filter((x) => !x.integ).map((x) => `${brandName(x.brand)} ${x.platform}`);
     if (missing.length && missing.length === found.length) throw new PostizError(`No ${missing.join(', ')} channel connected in Postiz`, 0);
     if (missing.length) {
       log(`job ${job.id}: skipping ${missing.join(', ')} (not connected in Postiz)`);
       await saveResult(job.id, { skipped: missing });
     }
-    const targets = found.filter((x) => x.integ) as Target[];
+    // one Postiz workspace per post: the piece brand's own (POSTIZ_API_KEY_<BRAND>) or the shared one
+    const pz = postizFor(piece.brand);
+    const all = found.filter((x) => x.integ) as Target[];
+    const targets = all.filter((t) => sameWorkspace(piece.brand, t.brand));
+    if (targets.length < all.length) log(`piece ${piece.id}: skipped ${all.length - targets.length} channel(s) in another Postiz workspace`);
+    if (!targets.length) throw new Error("no selected channel is in this brand's Postiz workspace");
 
     // 1. Upload (once; reused on retries).
     const media = { ...(job.result?.media || {}) };
     if (piece.format === '4x5') {
       if (!media.slides?.length) {
         let slides = piece.slides;
-        if (!slides?.rendered_at || slides.slides.some((x) => !x.png_key)) slides = (await renderCarousel(piece.id)).slides;
+        if (!slides?.rendered_at || slides.slides.some((x) => !isSlideKey(x.png_key, piece.id))) slides = (await renderCarousel(piece.id)).slides;
         const up: Media[] = [];
-        for (const sl of slides!.slides.slice(0, 10)) up.push(await uploadKey(sl.png_key!, 'image/png'));
+        for (const sl of slides!.slides.slice(0, 10)) {
+          // only this piece's own rendered slides can go public (png_key comes from slide JSON)
+          if (!isSlideKey(sl.png_key, piece.id)) throw new Error(`slide ${sl.n}: unexpected png_key`);
+          up.push(await uploadKey(sl.png_key, 'image/png', pz));
+        }
         media.slides = up;
         await saveResult(job.id, { media });
       }
     } else if (!media.video) {
-      media.video = await uploadKey(piece.video_key!, 'video/mp4');
+      media.video = await uploadKey(piece.video_key!, 'video/mp4', pz);
       await saveResult(job.id, { media });
     }
     const wantThumb = piece.platforms.includes('youtube') && piece.format === '16x9' && piece.thumb_key && process.env.POSTIZ_YOUTUBE_THUMBNAIL !== 'false';
     if (wantThumb && !media.thumb) {
-      media.thumb = await uploadKey(piece.thumb_key!, 'image/jpeg');
+      media.thumb = await uploadKey(piece.thumb_key!, 'image/jpeg', pz);
       await saveResult(job.id, { media });
     }
 
-    // 2. Date.
+    // 2. Date: "now", the piece's DepthMe slot, or the latest of Postiz's next free slots; then platform_caps
+    //    (a channel at its per_day cap moves the post to the next day, recorded in jobs.result.rolled).
     let type: 'now' | 'schedule' = 'schedule';
     let date = new Date(Date.now() + 60_000);
     if (job.payload.when === 'now') {
       type = 'now';
       date = new Date();
-    } else {
+    } else if (piece.slot == null) {
       for (const tg of targets) {
         const p = tg.platform;
         try {
-          const s = await postiz.findSlot(tg.integ.id);
+          const s = await pz.findSlot(tg.integ.id);
           const d = new Date(s.date);
           if (!Number.isNaN(d.getTime()) && d > date) date = d;
         } catch (e) {
@@ -284,6 +302,11 @@ async function publishOne(): Promise<boolean> {
         }
       }
     }
+    const plan = await planDate({ pieceId: piece.id, brand: piece.brand, slot: piece.slot, keys: targets.map((t) => t.key), when: job.payload.when === 'now' ? 'now' : 'slot', base: date });
+    date = plan.date;
+    if (plan.date.getTime() > Date.now() + 120_000) type = 'schedule';
+    await saveResult(job.id, { rolled: plan.rolled });
+    if (plan.rolled) log(`job ${job.id}: ${plan.rolled.reason} -> ${plan.rolled.to}`);
 
     // 3. Create (rate-limited). Record the call before sending so a crash still counts it.
     const body: CreatePostRequest = { type, date: date.toISOString(), shortLink: false, tags: [], posts: buildPosts(piece, job, targets, media) };
@@ -298,7 +321,7 @@ async function publishOne(): Promise<boolean> {
     );
     let created;
     try {
-      created = await postiz.createPost(body);
+      created = await pz.createPost(body);
     } catch (e) {
       const pe = e as PostizError & { createdMaybe?: boolean };
       if (pe.status === 0) pe.createdMaybe = true; // network error or timeout after sending: outcome unknown
@@ -334,7 +357,7 @@ export async function syncStatuses(): Promise<void> {
   const times = rows.map((r) => new Date(r.scheduled_at || Date.now()).getTime());
   const start = new Date(Math.min(...times) - 2 * 86400_000).toISOString();
   const end = new Date(Math.max(...times) + 2 * 86400_000).toISOString();
-  const { posts } = await postiz.listPosts(start, end);
+  const posts = (await Promise.all(workspaceApis().map((w) => w.listPosts(start, end)))).flatMap((r) => r.posts);
   const byId = new Map(posts.map((p) => [p.id, p]));
   for (const r of rows) {
     const ids = { ...r.postiz_post_ids };
@@ -400,5 +423,12 @@ export function startPublisher(): void {
   if (st.timer) return;
   const every = Math.max(5, Number(process.env.PUBLISHER_INTERVAL_S || 20)) * 1000;
   st.timer = setInterval(() => void tick(), every);
+  // ready alerts on their own clock, so a slow upload or render never delays them
+  let checking = false;
+  setInterval(() => {
+    if (checking) return;
+    checking = true;
+    checkReady().catch((e) => log('ready alerts', (e as Error).message)).finally(() => { checking = false; });
+  }, Number(process.env.NOTIFY_READY_CHECK_S || 15) * 1000);
   log(`started, every ${every / 1000}s, limit ${rateLimit()}/h`);
 }

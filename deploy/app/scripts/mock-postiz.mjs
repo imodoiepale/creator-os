@@ -18,6 +18,8 @@ const integrations = [
   { id: 'int-ig-1', name: 'danmejia3d', identifier: 'instagram', picture: '', disabled: false, profile: 'danmejia3d', customer: null },
   { id: 'int-tt-1', name: 'danmejia', identifier: 'tiktok', picture: '', disabled: false, profile: 'danmejia', customer: null },
   { id: 'int-ig-dm', name: 'depthme.app', identifier: 'instagram', picture: '', disabled: false, profile: 'depthme.app', customer: { id: 'cust-dm', name: 'DepthMe' } },
+  { id: 'int-tt-dm', name: 'depthme.app', identifier: 'tiktok', picture: '', disabled: false, profile: 'depthme.app', customer: { id: 'cust-dm', name: 'DepthMe' } },
+  { id: 'int-yt-dm', name: 'DepthMe', identifier: 'youtube', picture: '', disabled: false, profile: 'depthme', customer: { id: 'cust-dm', name: 'DepthMe' } },
 ];
 const media = new Map();
 const posts = new Map();

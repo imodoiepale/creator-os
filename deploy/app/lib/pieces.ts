@@ -1,8 +1,10 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { q, tx } from './db';
 import { mediaUrl } from './storage';
 import { normTags, type ApproveBody, type Format, type Piece, type Stats, type UndoToken } from './types';
 import type { Brand } from './brands';
 import { parseChannelKey } from './postiz';
+import { capUse, dailySlates, planDate } from './slots';
 
 // All piece reads/writes the app does. The same SQL is documented in .claude/skills/content-db/SKILL.md.
 
@@ -12,7 +14,7 @@ export const PUBLISH_GRACE_S = 10;
 
 const PIECE_COLS = `p.id, p.brand, p.source_id, s.title AS source_title, p.format, p.recipe, p.title, p.hook, p.caption,
   coalesce(p.hashtags,'{}') AS hashtags, p.duration_s::float8 AS duration_s, p.status, coalesce(p.platforms,'{}') AS platforms,
-  p.scheduled_at, p.postiz_post_ids, p.slides, p.created_at, p.updated_at, p.video_key, p.thumb_key`;
+  p.scheduled_at, p.postiz_post_ids, p.slides, p.slot, p.meta, p.created_at, p.updated_at, p.video_key, p.thumb_key`;
 
 type Row = Omit<Piece, 'video_url' | 'thumb_url'> & { video_key: string | null; thumb_key: string | null; pub?: Piece['publish'] };
 
@@ -28,13 +30,16 @@ async function withUrls(rows: Row[]): Promise<Piece[]> {
   );
 }
 
-export async function readyFeed(format: Format | null, sourceId: string | null, brand: Brand | null = null): Promise<Piece[]> {
+/** One story per creator (UGC: the Drive subfolder) or per source. SQL over pieces p JOIN sources s. */
+export const STORY_KEY = `coalesce(p.meta->>'creator', CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) END, s.id::text)`;
+
+export async function readyFeed(format: Format | null, story: string | null, brand: Brand | null = null): Promise<Piece[]> {
   const rows = await q<Row>(
-    `SELECT ${PIECE_COLS} FROM pieces p JOIN sources s ON s.id = p.source_id
-     WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::uuid IS NULL OR p.source_id = $2::uuid)
+    `SELECT ${PIECE_COLS}, ${STORY_KEY} AS story FROM pieces p JOIN sources s ON s.id = p.source_id
+     WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::text IS NULL OR ${STORY_KEY} = $2)
        AND ($3::text IS NULL OR p.brand = $3)
      ORDER BY p.created_at DESC, p.id LIMIT 300`,
-    [format, sourceId, brand],
+    [format, story, brand],
   );
   return withUrls(rows);
 }
@@ -44,7 +49,8 @@ export async function queueFeed(brand: Brand | null = null): Promise<Piece[]> {
   const rows = await q<Row>(
     `SELECT ${PIECE_COLS},
        (SELECT json_build_object('job_id', j.id, 'status', j.status, 'attempts', j.attempts,
-                 'error', j.result->>'error', 'next_try_at', j.payload->>'next_try_at', 'when', j.payload->>'when')
+                 'error', j.result->>'error', 'next_try_at', j.payload->>'next_try_at', 'when', j.payload->>'when',
+                 'rolled', coalesce(j.result->'rolled', j.payload->'rolled'))
           FROM jobs j WHERE j.piece_id = p.id AND j.kind = 'publish' ORDER BY j.created_at DESC LIMIT 1) AS pub
      FROM pieces p JOIN sources s ON s.id = p.source_id
      WHERE (p.status IN ('approved','scheduled')
@@ -78,12 +84,14 @@ export async function stats(brand: Brand | null = null): Promise<Stats> {
     [brand],
   );
   const sources = await q<{ id: string; title: string; ready: number }>(
-    `SELECT s.id, s.title, count(p.id)::int AS ready FROM sources s
+    `SELECT ${STORY_KEY} AS id, min(CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) ELSE s.title END) AS title,
+            count(p.id)::int AS ready FROM sources s
      JOIN pieces p ON p.source_id = s.id AND p.status = 'ready' AND ($1::text IS NULL OR p.brand = $1)
-     GROUP BY s.id, s.title ORDER BY max(p.created_at) DESC`,
+     GROUP BY 1 ORDER BY max(p.created_at) DESC`,
     [brand],
   );
-  return { ready: c.ready, ready_9x16: c.ready_9x16, ready_16x9: c.ready_16x9, ready_4x5: c.ready_4x5, approved: c.approved, scheduled: c.scheduled, posted: c.posted, failed: f.failed, qa_failed: c.qa_failed, sources };
+  const [daily, caps] = await Promise.all([dailySlates(brand), capUse(brand)]);
+  return { ready: c.ready, ready_9x16: c.ready_9x16, ready_16x9: c.ready_16x9, ready_4x5: c.ready_4x5, approved: c.approved, scheduled: c.scheduled, posted: c.posted, failed: f.failed, qa_failed: c.qa_failed, sources, daily, caps };
 }
 
 export class ActionError extends Error {
@@ -104,20 +112,26 @@ async function lockReady(query: <R extends object>(t: string, p?: unknown[]) => 
 const snapOf = (r: Snap): UndoToken['snapshot'] => ({ title: r.title, caption: r.caption, hashtags: r.hashtags || [] });
 
 export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
-  const [fmt] = await q<{ format: string; brand: Brand }>(`SELECT format, brand FROM pieces WHERE id=$1`, [id]);
+  const [fmt] = await q<{ format: string; brand: Brand; slot: number | null }>(`SELECT format, brand, slot FROM pieces WHERE id=$1`, [id]);
   // channels "<brand>:<platform>"; older clients send only platforms (= the piece's own brand)
-  const channels = [...new Set((b.channels?.length ? b.channels : (b.platforms || []).map((p) => `${fmt?.brand || 'dan'}:${p}`)))]
+  const channels = [...new Set((b.channels?.length ? b.channels : (b.platforms || []).map((p) => `${fmt?.brand || DEFAULT_BRAND}:${p}`)))]
     .filter((k) => { const c = parseChannelKey(k); return !!c && !(fmt?.format === '4x5' && c.platform === 'youtube'); });
   const platforms = [...new Set(channels.map((k) => parseChannelKey(k)!.platform))];
   if (!platforms.length) throw new ActionError('pick at least one platform', 400);
   if (platforms.includes('youtube') && (b.title || '').trim().length < 2) throw new ActionError('YouTube needs a title (2-100 characters)', 400);
   const hashtags = normTags(b.hashtags || []);
+  // Slot pieces get their slot time now (the card and the "x/10" strip show it); "now" approvals are checked
+  // against the daily caps. Other "slot" approvals get Postiz's next free slot when the publisher sends them.
+  const when = b.when === 'now' ? 'now' : 'slot';
+  const plan = when === 'now' || fmt?.slot != null
+    ? await planDate({ pieceId: id, brand: fmt?.brand || DEFAULT_BRAND, slot: fmt?.slot ?? null, keys: channels, when, base: new Date() })
+    : null;
   return tx(async (query) => {
     const row = await lockReady(query, id);
     await query(
       `UPDATE pieces SET status='approved', platforms=$2, title=$3, caption=$4, hashtags=$5,
-         scheduled_at = CASE WHEN $6 = 'now' THEN now() ELSE NULL END, updated_at=now() WHERE id=$1`,
-      [id, platforms, (b.title || '').trim().slice(0, 100), b.caption ?? '', hashtags, b.when],
+         scheduled_at = $6, updated_at=now() WHERE id=$1`,
+      [id, platforms, (b.title || '').trim().slice(0, 100), b.caption ?? '', hashtags, plan ? plan.date.toISOString() : null],
     );
     const note = `channels=${channels.join(',')}; when=${b.when}` +
       (row.title !== b.title || row.caption !== b.caption || (row.hashtags || []).join(' ') !== hashtags.join(' ') ? '; edited text' : '');
@@ -129,12 +143,13 @@ export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
       tiktok: { privacy_level: b.tiktok_privacy || 'PUBLIC_TO_EVERYONE' },
       instagram: { post_type: 'post' },
       not_before: new Date(Date.now() + PUBLISH_GRACE_S * 1000).toISOString(),
+      ...(plan?.rolled ? { rolled: plan.rolled } : {}),
     };
     const [job] = await query<{ id: string }>(
       `INSERT INTO jobs (kind, source_id, piece_id, payload) VALUES ('publish',$1,$2,$3) RETURNING id`,
       [row.source_id, id, JSON.stringify(payload)],
     );
-    return { piece_id: id, feedback_id: Number(fb.id), job_id: job.id, snapshot: snapOf(row) };
+    return { piece_id: id, feedback_id: Number(fb.id), job_id: job.id, snapshot: snapOf(row), scheduled_at: plan?.date.toISOString() ?? null, rolled: plan?.rolled ?? null };
   });
 }
 

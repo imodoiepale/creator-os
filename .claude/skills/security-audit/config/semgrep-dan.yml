@@ -1,0 +1,85 @@
+# Project rules for the Dan Autopilot (deploy/SECURITY.md finding ids in brackets).
+# Each rule encodes a mistake that was found once, so it can never come back quietly.
+rules:
+  - id: dan-agent-full-env
+    languages: [python]
+    severity: ERROR
+    message: >-
+      [F1] A process that runs model-written code (claude -p, a render bundle) gets a copy of the whole
+      environment. Build its env from an allowlist instead (orchestrator/agent_env.py, handler run_env()).
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+      - pattern: $E = dict(os.environ)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(job_env|run_job|_run|bundle_env)$
+
+  - id: dan-tar-extract-no-filter
+    languages: [python]
+    severity: ERROR
+    message: tarfile.extractall without filter="data" lets a bundle write outside its folder (path traversal, links).
+    patterns:
+      - pattern: $T.extractall(...)
+      - pattern-not: $T.extractall(..., filter="data", ...)
+
+  - id: dan-r2-output-key-unchecked
+    languages: [python]
+    severity: WARNING
+    message: >-
+      [F4] An upload key that comes from a job/bundle must be checked against the job's own prefix
+      (pieces/<piece_id>/ or sources/<source_id>/transcript.json) before store.put.
+    patterns:
+      - pattern: $STORE.put($P, $O["r2_key"])
+      - pattern-not-inside: |
+          if not allowed_output(...):
+            ...
+          ...
+
+  - id: dan-ts-fetch-dynamic-url
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      [F9] Server-side fetch of a URL built from data (database, request, model output). Pass it through
+      safeImageUrl()/an allowlist first, or this is an SSRF path into the internal network (hermes, wa-bridge, postgres).
+    paths:
+      include: ["deploy/app/lib/**", "deploy/app/app/**"]
+    patterns:
+      - pattern: fetch($URL, ...)
+      - pattern-not: fetch("...", ...)
+      - pattern-not: fetch(`...`, ...)
+      - pattern-not: fetch(base() + $X, ...)
+      - pattern-not-inside: |
+          if (!safeImageUrl($URL)) ...
+          ...
+      - pattern-not-inside: |
+          function getJson(...) { ... }
+      - pattern-not-inside: |
+          async function getJson<$T>(...) { ... }
+
+  - id: dan-ts-xff-first-hop
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      [F12] The first X-Forwarded-For entry is whatever the client typed. Use clientIp() from lib/ratelimit.ts
+      (last hop added by Caddy).
+    pattern-regex: x-forwarded-for['"]\)[^;\n]*split\(','\)\[0\]
+
+  - id: dan-compose-shared-env-file
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      [F6] A service that runs model-written code or talks to outsiders loads the whole deploy/.env.
+      Give it only the variables it needs under `environment:`.
+    paths:
+      include: ["deploy/vps/docker-compose*.yml"]
+    patterns:
+      - pattern-inside: |
+          services:
+            ...
+      - pattern: |
+          orchestrator:
+            ...
+            env_file: $X
+            ...

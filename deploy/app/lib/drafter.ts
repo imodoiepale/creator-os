@@ -19,7 +19,7 @@ const DraftSchema = z.object({
   hashtags: z.array(z.string()).describe('3-5 specific niche hashtags without # (Instagram allows 5 at most)'),
   slides: z.array(
     z.object({
-      layout: z.enum(['cover', 'point', 'quote', 'list', 'story', 'split', 'cta']),
+      layout: z.enum(['cover', 'point', 'quote', 'list', 'story', 'split', 'cta', 'mood']),
       text: z.string().describe('main line on the slide; wrap 1-3 key words in *asterisks* to make them yellow; for split slides this is the INSTEAD OF line'),
       sub: z.string().describe('supporting line(s); for list slides one item per line; for split slides the TRY line; for quote slides the attribution; empty string if none'),
       image_query: z.string().describe('2-5 word stock photo search for the background (no text, no faces of famous people)'),
@@ -42,9 +42,8 @@ async function rules(): Promise<string> {
 
 export interface DraftOpts { storyline: string; brief: string; slideCount?: number; brand?: Brand }
 
-const DEPTHME = `This carousel is for the DepthMe brand account (${BRANDS.depthme.handle}), not Dan's personal account. DepthMe is Dan Mejia's meditation and inner-work app and the home of his book "Your Perception Is F*cking Up Your Life". Write as the brand ("we" / "DepthMe"), quoting Dan where useful. Show what the reader gains (calmer mind, seeing their perception clearly, a daily practice) and how the app or the book helps, concretely, without hype or medical claims. The CTA can point to the app or the book (link in bio).`;
-
-const brandNote = (b?: Brand) => (b === 'depthme' ? `\n\n${DEPTHME}` : '');
+const note = (b?: Brand) => (b && BRANDS[b]?.drafterNote?.replace('{handle}', BRANDS[b].handle)) || '';
+const brandNote = (b?: Brand) => (note(b) ? `\n\n${note(b)}` : '');
 
 const SYSTEM = `You write Instagram and TikTok carousel posts for Dan Mejia, a former Buddhist monk turned creator (meditation, Buddhist wisdom, perception, monk life, travel lessons) and founder of the meditation app DepthMe.
 Voice: warm, direct, plain words, short sentences, no clichés, no emojis on slides, no hashtags on slides. Never invent facts about Dan's life beyond what the brief gives; when unsure, write the lesson, not a fake anecdote. Never mention MIT or any instructor training.
@@ -64,7 +63,7 @@ export async function draftCarousel(opts: DraftOpts): Promise<Draft> {
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'high', format: betaZodOutputFormat(DraftSchema) },
-    system: [{ type: 'text', text: `${SYSTEM}\n\n<research_rules>\n${await rules()}\n</research_rules>`, cache_control: { type: 'ephemeral' } }, ...(opts.brand === 'depthme' ? [{ type: 'text' as const, text: DEPTHME }] : [])],
+    system: [{ type: 'text', text: `${SYSTEM}\n\n<research_rules>\n${await rules()}\n</research_rules>`, cache_control: { type: 'ephemeral' } }, ...(note(opts.brand) ? [{ type: 'text' as const, text: note(opts.brand) }] : [])],
     messages: [
       {
         role: 'user',
@@ -94,7 +93,7 @@ function userPrompt(opts: DraftOpts): string {
 
 /** Hermes has no structured-output mode here: ask for JSON only, validate with the same schema, retry once. */
 async function draftViaHermes(opts: DraftOpts): Promise<Draft> {
-  const shape = '{"title": str, "hook": str, "series": str, "caption": str, "hashtags": [str, 3-5, no #], "slides": [{"layout": "cover|point|quote|list|story|split|cta", "text": str, "sub": str, "image_query": str}]}';
+  const shape = '{"title": str, "hook": str, "series": str, "caption": str, "hashtags": [str, 3-5, no #], "slides": [{"layout": "cover|point|quote|list|story|split|cta|mood", "text": str, "sub": str, "image_query": str}]}';
   const messages = [
     { role: 'system' as const, content: `${SYSTEM}${brandNote(opts.brand)}\n\n<research_rules>\n${(await rules()).slice(0, 12_000)}\n</research_rules>\n\nReply with ONE JSON object only, no prose, no code fence, exactly this shape: ${shape}. In "text", wrap 1-3 key words in *asterisks* for yellow.` },
     { role: 'user' as const, content: userPrompt(opts) },

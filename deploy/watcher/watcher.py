@@ -11,6 +11,10 @@ transcribe jobs. Idempotent on drive_file_id (UNIQUE in schema.sql): a file is n
 Mock mode for local tests (no Google, no R2):
   MOCK_DRIVE_DIR=/some/folder   every video file dropped there counts as a new upload to the dan inbox
   MOCK_DRIVE_DIR_DEPTHME=/other the same for the depthme inbox
+  MOCK_DRIVE_DIR_JAMES_CAMERA / MOCK_DRIVE_DIR_JAMES_SCREEN   James' camera and screen inboxes
+
+James (brand james): DRIVE_INBOX_FOLDER_ID_JAMES_CAMERA / _SCREEN set sources.track camera|screen; the
+orchestrator pairs them (james-intake) before transcribing the camera take.
   STORAGE_DIR=/some/folder      "R2" is a local folder
   python watcher.py --once      one pass, then exit
 """
@@ -183,16 +187,41 @@ def is_video(f: dict) -> bool:
     return ext in VIDEO_EXT or str(f.get("mimeType", "")).startswith("video/")
 
 
+
+def _load_brands() -> dict:
+    """Brand registry shared with the app: deploy/brands.json (mounted at /config/brands.json)."""
+    for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
+              (lambda ps: ps[1] / "brands.json" if len(ps) > 1 else None)(Path(__file__).resolve().parents)):
+        if f and Path(f).is_file():
+            return {b["id"]: b for b in json.loads(Path(f).read_text())}
+    return {"dan": {"id": "dan", "name": "Dan"}, "depthme": {"id": "depthme", "name": "DepthMe"}}
+
 class Watcher:
     def __init__(self) -> None:
         # inbox folder id -> brand
-        self.inboxes = {os.environ["DRIVE_INBOX_FOLDER_ID"]: "dan"}
-        if os.environ.get("DRIVE_INBOX_FOLDER_ID_DEPTHME"):
-            self.inboxes[os.environ["DRIVE_INBOX_FOLDER_ID_DEPTHME"]] = "depthme"
+        # DRIVE_INBOX_FOLDER_ID -> the first brand in brands.json; DRIVE_INBOX_FOLDER_ID_<BRAND> -> that brand;
+        # a brand with "tracks" (camera+screen pairing) also reads DRIVE_INBOX_FOLDER_ID_<BRAND>_<TRACK> -> "<brand>:<track>"
+        self.brands = _load_brands()
+        brands = list(self.brands)
+        self.inboxes = {os.environ["DRIVE_INBOX_FOLDER_ID"]: brands[0]}
+        for b in brands:
+            env = f"DRIVE_INBOX_FOLDER_ID_{b.upper().replace('-', '_')}"
+            if b != brands[0] and os.environ.get(env):
+                self.inboxes[os.environ[env]] = b
+            if os.environ.get(f"{env}_UGC"):   # creators' videos: refreshed as-is, never cut (orchestrator ugc_sources)
+                self.inboxes[os.environ[f"{env}_UGC"]] = f"{b}:ugc"
+            for track in self.brands[b].get("tracks") or []:
+                if os.environ.get(f"{env}_{track.upper()}"):
+                    self.inboxes[os.environ[f"{env}_{track.upper()}"]] = f"{b}:{track}"
         if os.environ.get("MOCK_DRIVE_DIR"):
             dirs = {os.environ["DRIVE_INBOX_FOLDER_ID"]: os.environ["MOCK_DRIVE_DIR"]}
             if os.environ.get("MOCK_DRIVE_DIR_DEPTHME") and os.environ.get("DRIVE_INBOX_FOLDER_ID_DEPTHME"):
                 dirs[os.environ["DRIVE_INBOX_FOLDER_ID_DEPTHME"]] = os.environ["MOCK_DRIVE_DIR_DEPTHME"]
+            for b in self.brands:   # MOCK_DRIVE_DIR_<BRAND>_<TRACK> for brands with camera+screen tracks
+                for track in (t.upper() for t in self.brands[b].get("tracks") or []):
+                    sfx = f"{b.upper().replace('-', '_')}_{track}"
+                    if os.environ.get(f"MOCK_DRIVE_DIR_{sfx}") and os.environ.get(f"DRIVE_INBOX_FOLDER_ID_{sfx}"):
+                        dirs[os.environ[f"DRIVE_INBOX_FOLDER_ID_{sfx}"]] = os.environ[f"MOCK_DRIVE_DIR_{sfx}"]
             self.drive = MockDrive(dirs)
         else:
             self.drive = Drive()
@@ -200,7 +229,8 @@ class Watcher:
         self.tmp = os.environ.get("TMP_DIR") or tempfile.gettempdir()
         Path(self.tmp).mkdir(parents=True, exist_ok=True)
         self.db = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
-        self.db.execute(STATE_SQL)
+        if self.db.execute("SELECT 1 FROM pg_class WHERE relname = 'autopilot_state'").fetchone() is None:
+            self.db.execute(STATE_SQL)  # least-privilege roles may not CREATE; initdb/04 makes the table
 
     def brand_of(self, f: dict) -> str | None:
         for parent in f.get("parents") or []:
@@ -219,8 +249,20 @@ class Watcher:
             "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()", (key, value))
 
     # one pass --------------------------------------------------------------
+    def ugc_subfolders(self) -> None:
+        """A UGC inbox holds one folder per creator: each becomes an inbox too, labelled with the creator."""
+        self.creator = getattr(self, "creator", {})
+        for folder, label in list(self.inboxes.items()):
+            if not label.endswith(":ugc") or folder in self.creator:
+                continue
+            for f in self.drive.list_folder(folder):
+                if f.get("mimeType") == "application/vnd.google-apps.folder" and f["id"] not in self.inboxes:
+                    self.inboxes[f["id"]] = label
+                    self.creator[f["id"]] = f.get("name") or ""
+
     def poll(self) -> int:
         n = 0
+        self.ugc_subfolders()
         if self.state("drive_page_token") is None:
             # first run ever: remember where "now" is; the backfill below catches what is already there
             self.set_state("drive_page_token", self.drive.start_page_token())
@@ -242,20 +284,24 @@ class Watcher:
     def resume_stuck(self) -> int:
         """Sources left half-ingested by a crash or a failed download get another try."""
         rows = self.db.execute(
-            "SELECT drive_file_id, title, brand FROM sources WHERE status IN ('new','downloading') "
+            "SELECT drive_file_id, title, brand || coalesce(':' || track, '') FROM sources WHERE status IN ('new','downloading') "
             "AND r2_key IS NULL AND drive_file_id NOT LIKE 'app-upload-%%' "
             "AND updated_at < now() - interval '15 minutes'").fetchall()
         return sum(self.ingest({"id": fid, "name": title}, brand, resume=True) for fid, title, brand in rows)
 
-    def ingest(self, f: dict, brand: str, resume: bool = False) -> int:
+    def ingest(self, f: dict, label: str, resume: bool = False) -> int:
+        brand, _, track = label.partition(":")   # "dan" | "depthme" | "james:camera" | "james:screen"
         fid, name = f["id"], f.get("name") or f["id"]
+        who = next((getattr(self, "creator", {}).get(p) for p in f.get("parents") or [] if getattr(self, "creator", {}).get(p)), None)
+        if who and track == "ugc" and not name.startswith(who + " / "):
+            name = f"{who} / {name}"
         ext = Path(name).suffix.lower() or ".mp4"
         dur = None
         if f.get("videoMediaMetadata", {}).get("durationMillis"):
             dur = int(f["videoMediaMetadata"]["durationMillis"]) / 1000
         row = self.db.execute(
-            "INSERT INTO sources (drive_file_id, title, duration_s, status, brand) VALUES (%s,%s,%s,'new',%s) "
-            "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id", (fid, name, dur, brand)).fetchone()
+            "INSERT INTO sources (drive_file_id, title, duration_s, status, brand, track) VALUES (%s,%s,%s,'new',%s,%s) "
+            "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id", (fid, name, dur, brand, track or None)).fetchone()
         if row is None:
             if not resume:
                 return 0  # already known: idempotent

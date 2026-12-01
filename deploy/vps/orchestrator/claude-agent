@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs Claude Code as the unprivileged "agent" user (deploy/SECURITY.md F1). Started by the orchestrator through
+#   sudo -n -u agent --preserve-env=<allowlist> /usr/local/bin/claude-agent <claude args>
+# agent cannot read /secrets (Drive token), the orchestrator's environment (/proc/<pid>/environ of uid dan) or
+# dan's files; it can write /work (group "work") and its own ~/.claude.
+umask 002
+export HOME=/home/agent
+cd "${ENGINE_DIR:-/engine}" || exit 1
+exec /usr/local/bin/claude "$@"

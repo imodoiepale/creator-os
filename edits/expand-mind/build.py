@@ -23,6 +23,11 @@ def deflare(t):
     x = FLARE["x"][0] + FLARE["x"][1] * t; y = FLARE["y"][0] + FLARE["y"][1] * t
     return f"delogo=x={int(x) - 28}:y={int(y) - 28}:w=56:h=56"
 GRADE = "eq=contrast=1.04:saturation=1.06,unsharp=5:5:0.45:5:5:0"
+# MIRROR=1 (Dan 2026-12-01: "brighten and mirror them so they look like a totally new episode"): footage only (camera, card,
+# B-roll, cut-outs) is flipped left-right and lifted (gamma 1.2); captions, giant words, explainer graphics and the outro read normally.
+MIR = os.environ.get("MIRROR") == "1"
+FLIP = ",hflip" if MIR else ""
+if MIR: GRADE = "eq=contrast=1.04:saturation=1.06,eq=gamma=1.2:brightness=0.03:saturation=1.07,unsharp=5:5:0.45:5:5:0"
 
 
 def run(cmd):
@@ -66,16 +71,35 @@ def cam_piece(N, S, cam, f0, f1, o):
         nf = g1 - g0; p = f"{o}.{k}.mp4"; base = f"fps=30,{TONE},{deflare(ss + nf / FPS / 2)}"
         if cam == "wide":
             q = f"{o}.{k}_w.mp4"
-            run([FF, "-v", "error", "-y", "-ss", f"{ss:.4f}", "-i", mq.RAW, "-an", "-vf", f"{base},scale=1920:1080:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={nf},format=yuv420p",
+            run([FF, "-v", "error", "-y", "-ss", f"{ss:.4f}", "-i", mq.RAW, "-an", "-vf", f"{base},scale=1920:1080:flags=lanczos,setsar=1{FLIP},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={nf},format=yuv420p",
                  "-frames:v", str(nf), "-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "12"] + TAGS + [q])
-            card_piece(dict(f=q, ss=0), nf, p, "fps=30"); os.remove(q)
+            card_sq(q, nf, p); os.remove(q)
         else:
             c_ = CAM[cam]
             run([FF, "-v", "error", "-y", "-ss", f"{ss:.4f}", "-i", mq.RAW, "-an", "-vf",
-                 f"{base},crop={c_['w']}:{c_['h']}:{c_['cx'] - c_['w'] // 2}:{c_['top']},scale=1080:1920:flags=lanczos,{GRADE},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={nf},format=yuv420p",
+                 f"{base},crop={c_['w']}:{c_['h']}:{c_['cx'] - c_['w'] // 2}:{c_['top']},scale=1080:1920:flags=lanczos,{GRADE}{FLIP},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={nf},format=yuv420p",
                  "-frames:v", str(nf), "-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "14"] + TAGS + [p])
         parts.append(p)
     return parts, (cam,)
+
+
+def card_sq(f, nf, o):
+    """the two-shot in a rounded SQUARE card (1036 x 998, radius 48, Dan's Luang Pi River card) over the same frame blurred and darkened;
+    held still - no push - so jump cuts inside a two-shot never zoom, cut and zoom again (Dan 2026-11-30). Crop centred between the monks."""
+    from PIL import Image, ImageDraw
+    mk = "work_card_sq_mask.png"
+    if not os.path.exists(mk):
+        im = Image.new("L", (1036, 998), 0); ImageDraw.Draw(im).rounded_rectangle((0, 0, 1035, 997), radius=48, fill=255); im.save(mk)
+    run([FF, "-v", "error", "-y", "-i", f, "-loop", "1", "-i", mk, "-an", "-filter_complex",
+         f"[0:v]fps=30,scale=1920:1080:flags=lanczos,setsar=1,{GRADE},split[a][b];[a]scale=-2:1920,crop=1080:1920,boxblur=40:3,eq=brightness=-0.25:saturation=0.8[bg];"
+         f"[b]crop=1122:1080:{SQ_X0}:0,scale=1036:998:flags=lanczos,format=yuva420p[fg0];[1:v]format=gray,scale=1036:998[m];[fg0][m]alphamerge[fg];"
+         f"[bg][fg]overlay=22:412:shortest=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={nf},setsar=1,format=yuv420p[v]", "-map", "[v]",
+         "-frames:v", str(nf), "-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "15"] + TAGS + [o])
+    return [o]
+
+
+SQ_X0 = 381   # 1920-wide frame: monks' faces at x 730 / 1155, card crop 1122 wide centred on 942
+if MIR: SQ_X0 = 1920 - 381 - 1122   # mirrored frame: the same two-shot crop, centred on 978
 
 
 def card_piece(a, nf, o, fr):
@@ -86,7 +110,7 @@ def card_piece(a, nf, o, fr):
         im = Image.new("L", (1036, 582), 0); ImageDraw.Draw(im).rounded_rectangle((0, 0, 1035, 581), radius=48, fill=255); im.save(mk)
     d = nf / FPS; z = f"(1.0+0.04*(0.5-0.5*cos(PI*min(t/{max(d, .5):.3f}\\,1))))"
     run([FF, "-v", "error", "-y", "-ss", f"{a.get('ss', 0):.3f}", "-i", a["f"], "-loop", "1", "-i", mk, "-an", "-filter_complex",
-         f"[0:v]{fr},scale=1920:1080:flags=lanczos,setsar=1,{'null' if a.get('nograde') else GRADE},split[a][b];[a]scale=-2:1920,crop=1080:1920,boxblur=40:3,eq=brightness=-0.25:saturation=0.8[bg];"
+         f"[0:v]{fr},scale=1920:1080:flags=lanczos,setsar=1,{'null' if a.get('nograde') else GRADE}{FLIP},split[a][b];[a]scale=-2:1920,crop=1080:1920,boxblur=40:3,eq=brightness=-0.25:saturation=0.8[bg];"
          f"[b]scale=w='trunc(1036*{z}/2)*2':h=-2:eval=frame:flags=bicubic,crop=1036:582,format=yuva420p[fg0];[1:v]format=gray,scale=1036:582[m];[fg0][m]alphamerge[fg];"
          f"[bg][fg]overlay=22:620:shortest=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={nf},setsar=1,format=yuv420p[v]", "-map", "[v]",
          "-frames:v", str(nf), "-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "15"] + TAGS + [o])
@@ -124,9 +148,11 @@ def broll_piece(a, nf, o):
     fps = float(r[0]) / float(r[1] if len(r) > 1 else 1); fr = "fps=30" if fps > 45 or abs(fps - 30) < .5 else "framerate=fps=30"
     if a.get("card"): return card_piece(a, nf, o, fr)
     z = f"(1.0+0.05*(0.5-0.5*cos(PI*min(t/{max(d, .5):.3f}\\,1))))"; sx = a.get("sx", .5)
+    # a["low"] (0-1): soft darkening of the lower part so the subtitle reads on a bright clip (Dan 2026-11-30: no boxes, just legible)
+    low = f",geq=lum='lum(X\\,Y)*(1-{a['low']:.2f}*clip((Y-1150)/450\\,0\\,1))':cb='cb(X\\,Y)':cr='cr(X\\,Y)'" if a.get("low") else ""
     run([FF, "-v", "error", "-y", "-ss", f"{a.get('ss', 0):.3f}", "-i", f, "-an", "-vf",
          f"{fr},scale=-2:1920:flags=lanczos,setsar=1,scale=w=-2:h='trunc(1920*{z}/2)*2':eval=frame:flags=bicubic,"
-         f"crop=1080:1920:x='max(0\\,min(iw-1080\\,iw*{sx:.3f}-540))':y='(ih-1920)/2',{GRADE},setsar=1,"
+         f"crop=1080:1920:x='max(0\\,min(iw-1080\\,iw*{sx:.3f}-540))':y='(ih-1920)/2',{GRADE}{FLIP},setsar=1,format=yuv420p{low},"
          f"tpad=stop_mode=clone:stop_duration=2,trim=end_frame={nf},format=yuv420p",
          "-frames:v", str(nf), "-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "15"] + TAGS + [o])
     return [o]
@@ -199,6 +225,7 @@ def fresh(N):
 
 
 CS = 64           # monk caption size (Dan 2026-11-29 set: 56 read too small on a full-body seated frame)
+NOTE_Y = 1470     # bottom of a correction note (P.NOTES), just above a one-line subtitle, below the square card
 def caps(N, P):
     """v5 monk captions (Dan 2026-11-28, all videos): Public Sans italic, pure white, *starred* words yellow; no outline, a separate soft
     blurred shadow; phrases by meaning (P.PHRASES); every word fades in with a soft blur on its OWN spoken onset; the line breathes
@@ -246,7 +273,7 @@ def caps(N, P):
         for ln in lines[:-1]: acc += len(ln.split()); breaks.add(acc)
         txt = []; sh = []
         for j, x in enumerate(u["words"]):
-            tw = max(0, int(round((x["s"] - .03 - s) * 1000)))
+            tw = 0                                                     # whole phrase at once (Dan 2026-11-30)
             col = "\\1c&H0000E3FF&" if x["y"] else "\\1c&H00FFFFFF&"
             sep = "\\N" if j in breaks else (" " if j else "")
             txt.append(f"{sep}{{\\alpha&HFF&{col}\\blur6\\t({tw},{tw + 190},\\alpha&H00&\\blur0)}}{x['w']}")
@@ -255,6 +282,10 @@ def caps(N, P):
         outx = f"\\t({D - 230},{D},\\alpha&HFF&\\blur9)" if out_ else ""
         ev.append(f"Dialogue: 1,{tass(s)},{tass(e)},S,,0,0,0,,{{\\an2\\pos(540,{1920 - 292 + 6})\\bord0\\shad0\\blur11\\1c&H000000&{breathe}{outx}}}" + "".join(sh))
         ev.append(f"Dialogue: 2,{tass(s)},{tass(e)},C,,0,0,0,,{{\\an2\\pos(540,{1920 - 292})\\bord0\\shad0{breathe}{outx}}}" + "".join(txt))
+    for t0, t1, txt in getattr(P, "NOTES", []):
+        D = int(round((t1 - t0) * 1000))
+        ev.append(f"Dialogue: 3,{tass(t0)},{tass(t1)},S,,0,0,0,,{{\\an2\\pos(540,{NOTE_Y + 6})\\fs84\\b1\\bord0\\shad0\\blur11\\1c&H000000&\\alpha&H70&\\fad(180,220)}}{txt}")
+        ev.append(f"Dialogue: 4,{tass(t0)},{tass(t1)},C,,0,0,0,,{{\\an2\\pos(540,{NOTE_Y})\\fs84\\b1\\bord0\\shad0\\1c&H0000E3FF&\\fad(180,220)\\t(0,{D},\\fscx103\\fscy103)}}{txt}")
     hdr = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
            f"Style: C,Public Sans,{CS},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,2,192,192,292,1\n"
@@ -284,6 +315,25 @@ def outro_sfx(k):
     return ast.literal_eval(node.value)[k]
 
 
+RISER_PEAK = 1.86   # s from the start of swoosh-riser-reverb to its peak
+
+
+def level_voice(v, win=.45, lo=-7.0, hi=9.0):
+    """ride the cut voice to one loudness: 50 ms RMS over voiced frames, a centred ~0.45 s average per moment of speech, gain = median - local
+    (clamped), held through pauses and smoothed 0.25 s so nothing pumps. Lines that drop away (a far speaker, a tired phrase end) come back up."""
+    k = int(.05 * SR); n = len(v) // k
+    r = 20 * np.log10(np.sqrt((v[:n * k].reshape(n, k) ** 2).mean(1)) + 1e-9)
+    on = r > max(np.percentile(r, 85) - 24, -55)
+    if on.sum() < 10: return v
+    w = max(1, int(win / .05)); num = np.convolve(np.where(on, 10 ** (r / 10), 0), np.ones(w), "same"); den = np.convolve(on.astype(float), np.ones(w), "same")
+    loc = np.where(den > 0, 10 * np.log10(np.maximum(num, 1e-12) / np.maximum(den, 1e-9)), np.nan)
+    tgt = np.nanmedian(loc[on]); g = np.clip(tgt - loc, lo, hi)
+    idx = np.where(on)[0]; g = np.interp(np.arange(n), idx, g[idx])      # pauses hold the neighbouring speech's gain
+    sm = max(1, int(.25 / .05)); g = np.convolve(np.pad(g, sm, mode="edge"), np.ones(sm) / sm, "same")[sm:-sm]
+    G = 10 ** (np.interp(np.arange(len(v)), np.arange(n) * k + k / 2, g) / 20)
+    return (v * G).astype(np.float32)
+
+
 def mix(N, P):
     fresh(N); S = mq.spans(N); v1 = np.load(f"{N}/voice.npy"); body = len(v1); tail = int(OF / FPS * SR)
     qj = json.load(open(f"{N}/work/q.json")) if os.path.exists(f"{N}/work/q.json") and getattr(P, "Q", None) else None
@@ -294,7 +344,10 @@ def mix(N, P):
     v = np.frombuffer(subprocess.run([FF, "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", p, "-af",
                                       "highpass=f=70,acompressor=threshold=-20dB:ratio=2:attack=12:release=180:makeup=1", "-f", "f32le", "-ac", "1", "-"],
                                      capture_output=True).stdout, np.float32)[:body]
-    v = np.concatenate([v, np.zeros(body - len(v), np.float32)]); V = np.stack([v, v], 1)
+    v = np.concatenate([v, np.zeros(body - len(v), np.float32)])
+    v = level_voice(v)                                               # every line at the same loudness, start to end (Dan 2026-11-30)
+    n0 = int(.02 * SR); v[:n0] *= np.linspace(0, 1, n0)              # never a click on the first sample
+    V = np.stack([v, v], 1)
     vl = lufs(V)
     # music: one DAN SOUNDTRAX track from frame 0 through the outro, ~7.5 dB under the voice, 0.35 s in, easing to 10 % over the outro
     m = dec(MUSIC_DIR + P.MUSIC, P.MUSIC_SS, L / SR + .5)[:L]
@@ -314,8 +367,12 @@ def mix(N, P):
     q0 = qs / SR
     hits = [((anchors.get(t) if isinstance(t, str) else t), f, db) for t, f, db in P.SFX]
     hits = [(None if t is None else q0 + t, f, db) for t, f, db in hits] + [(q0 + body / SR + t, f, db) for t, f, db in outro_sfx(P.OUTRO)]
-    if qj:   # the question scene: a riser into the slam, a sub hit on it, a soft flare into the answer
-        hits += [(0.0, "swoosh-riser-reverb-390309.mp3", -10), (qj["t_big"] - .02, "Cinematic Sub Drop - 03.wav", -6), (q0 - .32, "Flare.wav", -12)]
+    # the opening (Dan 2026-11-30: don't overdo it): ONE riser, its peak on the spoken key moment - the giant word's main line if there is
+    # one, else the first word of the answer. Every planned SFX before that moment (+0.6 s) is dropped.
+    G = getattr(P, "GIANT", None)
+    key = q0 + (G["t"][len(G["kicker"].split())] if G and G.get("t") else 0.0)
+    hits = [h for h in hits if h[0] is None or h[0] > key + .6 or h[0] >= q0 + body / SR]
+    hits += [(max(0.0, key - RISER_PEAK), "swoosh-riser-reverb-390309.mp3", -9)]
     last = None; n = 0
     for t, f, db in sorted([h for h in hits if h[0] is not None]):
         if f == last: print(f"  note: {f} twice in a row at {t:.2f}, skipped"); continue
@@ -344,7 +401,7 @@ def asm(N, P):
         ov = f"[{ib}:v]setpts=PTS-STARTPTS+{bj['f0']}/30/TB[bm];" + ov + f"[bm]overlay=0:0:eof_action=pass,format=yuv420p[b1];[b1]"
     iq = 3 + bool(gi) + bool(bm)
     if QF:   # question pre-roll, then the answer comes out of the same warm light
-        fc = (f"{ov}ass={w}/caps.ass:fontsdir=fonts,fade=in:st=0:d=0.30:color=0xFFF1D6,format=yuv420p[main];"
+        fc = (f"{ov}ass={w}/caps.ass:fontsdir=fonts,format=yuv420p[main];"
               f"[{iq}:v]fps=30,format=yuv420p,setsar=1,trim=end_frame={QF},setpts=PTS-STARTPTS[q];"
               f"[1:v]fps=30,scale=1080:1920,format=yuv420p,setsar=1,trim=end_frame={OF},setpts=PTS-STARTPTS[out];[q][main][out]concat=n=3:v=1:a=0[v]")
     else:

@@ -1,0 +1,26 @@
+id: dan-exposed-files
+info:
+  name: Dan Autopilot - secrets or source files served by the app
+  author: security-audit
+  severity: high
+  description: The swipe app must never serve env files, git data, build secrets or the server bundle.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.env"
+      - "{{BaseURL}}/.env.local"
+      - "{{BaseURL}}/.git/config"
+      - "{{BaseURL}}/deploy/.env"
+      - "{{BaseURL}}/server.js"
+      - "{{BaseURL}}/.next/required-server-files.json"
+      - "{{BaseURL}}/_next/../.env"
+      - "{{BaseURL}}/package.json"
+      - "{{BaseURL}}/api/media/..%2f..%2f.env"
+    stop-at-first-match: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        regex:
+          - "(?i)(DATABASE_URL|APP_PASSWORD_HASH|R2_SECRET|\\[core\\]|\"dependencies\"|previewModeSigningKey|require\\(\"next)"
