@@ -75,7 +75,7 @@ COPY deploy/runpod/requirements-gpu.txt /tmp/requirements-gpu.txt
 RUN uv python install "$PYTHON_VERSION" \
  && uv venv /opt/venv --python "$PYTHON_VERSION" \
  && ln -sf /opt/venv/bin/python /usr/local/bin/python3 && ln -sf /opt/venv/bin/python /usr/local/bin/python \
- && uv pip install --no-cache --require-hashes -r /tmp/requirements.lock \
+ && uv pip install --no-cache --require-hashes --no-deps -r /tmp/requirements.lock \
  && uv pip uninstall onnxruntime \
  && uv pip install --no-cache -r /tmp/requirements-gpu.txt \
  && if [ "$WITH_TORCH" = "1" ]; then uv pip install --no-cache --index-url https://download.pytorch.org/whl/cu128 "torch==${TORCH_VERSION}"; fi \
