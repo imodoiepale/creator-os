@@ -13,7 +13,8 @@
     "local:seed": "node scripts/seed-local.mjs",
     "local:postiz": "node scripts/mock-postiz.mjs",
     "prebuild": "node -e \"try{require('fs').copyFileSync('../brands.json','brands.json')}catch{}\"",
-    "check:brands": "node scripts/check-brands.mjs"
+    "check:brands": "node scripts/check-brands.mjs",
+    "check:postiz-keys": "node scripts/check-postiz-keys.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",

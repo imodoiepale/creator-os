@@ -89,6 +89,8 @@ export class PostizError extends Error {
 const envKey = (b: string) => process.env[`POSTIZ_API_KEY_${b.toUpperCase().replace(/-/g, '_')}`] || '';
 /** The Postiz API key a brand publishes with: its own workspace, else the shared one. */
 export const keyFor = (brand?: string | null) => (brand && envKey(brand)) || process.env.POSTIZ_API_KEY || '';
+/** A piece of `pieceBrand` may only publish to a channel of `channelBrand` when both use the same Postiz key. */
+export const sameWorkspace = (pieceBrand: string, channelBrand: string) => keyFor(pieceBrand) === keyFor(channelBrand);
 /** [ws brand | null (shared), key] for every distinct configured workspace. */
 function workspaces(): [string | null, string][] {
   const out: [string | null, string][] = [];

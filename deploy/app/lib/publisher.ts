@@ -3,7 +3,7 @@ import { q } from './db';
 import { isSlideKey } from './security';
 import { fetchToFile, mediaUrl, storageMode } from './storage';
 import {
-  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError, type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy, postizFor, keyFor, workspaceApis, type PostizApi,
+  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError, type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy, postizFor, sameWorkspace, workspaceApis, type PostizApi,
 } from './postiz';
 import type { PostRef, Slides } from './types';
 import type { Brand } from './brands';
@@ -254,7 +254,7 @@ async function publishOne(): Promise<boolean> {
     // one Postiz workspace per post: the piece brand's own (POSTIZ_API_KEY_<BRAND>) or the shared one
     const pz = postizFor(piece.brand);
     const all = found.filter((x) => x.integ) as Target[];
-    const targets = all.filter((t) => keyFor(t.brand) === keyFor(piece.brand));
+    const targets = all.filter((t) => sameWorkspace(piece.brand, t.brand));
     if (targets.length < all.length) log(`piece ${piece.id}: skipped ${all.length - targets.length} channel(s) in another Postiz workspace`);
     if (!targets.length) throw new Error("no selected channel is in this brand's Postiz workspace");
 
