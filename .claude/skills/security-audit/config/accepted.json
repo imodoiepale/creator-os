@@ -92,6 +92,11 @@
    "rule": "last-user-is-root",
    "path": "deploy/vps/hermes/Dockerfile",
    "reason": "Hermes' base image starts as root (s6 /init); server step 4 checks the gateway user (F5)"
+  },
+  {
+   "rule": "sqlalchemy-execute-raw-query",
+   "path": "deploy/vps/orchestrator/(orchestrator|remake)\\.py",
+   "reason": "only int() seconds or a fixed SQL fragment is interpolated; values are bound parameters"
   }
  ],
  "bandit": [

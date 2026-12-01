@@ -150,7 +150,10 @@ const PLATFORM_MATCH: Record<Platform, string[]> = {
 /** Which brand a Postiz channel belongs to: its Postiz customer name matched to brands.json postizCustomer, else the default brand. */
 export function brandOf(i: Integration): Brand {
   const c = (i.customer?.name || '').toLowerCase();
-  return BRAND_IDS.find((b) => BRANDS[b].postizCustomer.toLowerCase() === c) || DEFAULT_BRAND;
+  // exact postizCustomer first, then any word of it ("James" or "Epale" -> James Epale)
+  return BRAND_IDS.find((b) => BRANDS[b].postizCustomer.toLowerCase() === c)
+    || (c && BRAND_IDS.find((b) => BRANDS[b].postizCustomer.toLowerCase().split(/\s+/).some((w) => c.includes(w))))
+    || DEFAULT_BRAND;
 }
 
 export type ChannelMap = Record<Brand, Partial<Record<Platform, Integration>>>;

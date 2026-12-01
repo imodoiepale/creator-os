@@ -49,6 +49,8 @@ def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="dan-e2e-"))
     inbox, inbox_dm, r2, work = tmp / "drive-inbox", tmp / "drive-inbox-depthme", tmp / "r2", tmp / "work"
     gdrive, rp_log = tmp / "drive-out", tmp / "runpod.log"
+    jcam, jscr = tmp / "james-camera", tmp / "james-screen"
+    jcam.mkdir(), jscr.mkdir()
     for d in (inbox, inbox_dm, r2, work):
         d.mkdir()
     (inbox / "Bangkok talk with Luang Pi River.mp4").write_bytes(b"\x00" * 2048)
@@ -61,6 +63,8 @@ def main() -> None:
                ALERT_LOG=str(tmp / "alerts.log"), HERMES_WEBHOOK_URL="", TELEGRAM_BOT_TOKEN="",
                MOCK_DRIVE_OUT_DIR=str(gdrive), DRIVE_OUTPUT_FOLDER_ID="drive-out", MOCK_RUNPOD_LOG=str(rp_log),
                HARD_STOP_S="1", GPU_PRICE_PER_S="0.00053", RUNPOD_DAILY_BUDGET_USD="10",
+               MOCK_DRIVE_DIR_JAMES_CAMERA=str(jcam), MOCK_DRIVE_DIR_JAMES_SCREEN=str(jscr), MOCK_PAIR="1",
+               DRIVE_INBOX_FOLDER_ID_JAMES_CAMERA="inbox-james-cam", DRIVE_INBOX_FOLDER_ID_JAMES_SCREEN="inbox-james-scr",
                PIECE_ALERT_MIN="3", PIECE_ALERT_EVERY_S="0", ETA_EVERY_S="0", DISK_ALERT_PCT="1")
     for k in ("WA_NOTIFY_URL", "MAX_IN_FLIGHT"):
         env.pop(k, None)
@@ -130,6 +134,10 @@ def main() -> None:
     print(f"   RunPod: {sum(x.startswith('run render') for x in lines)} renders sent, hard stop (max workers 0) + purge logged; "
           f"cost per job ~${costs[0][0]:.5f}")
 
+    cap, tags_, meta_ = db.execute("SELECT caption, hashtags, meta FROM pieces WHERE id=%s", (pieces[0][0],)).fetchone()
+    assert cap.startswith("Every thought is a visitor") and "Key insights:" in cap and len(tags_) == 8, (cap, tags_)
+    assert meta_["seo"]["tags"].startswith("guest house poem"), meta_
+    print("   dan-seo: piece 1 has the checked description, 8 hashtags and SEO tags in meta.seo")
     print("== progress: stage times, ETAs, piece-ready alerts, the progress view")
     sid0 = db.execute("SELECT id FROM sources").fetchone()[0]
     st0 = db.execute("SELECT stage_times, eta_at FROM sources WHERE id=%s", (sid0,)).fetchone()
@@ -301,6 +309,28 @@ def main() -> None:
         got = {(r["Filter"].get("Prefix"), r.get("Expiration", {}).get("Days")) for r in r2_lifecycle.show(s3, "dan-content")}
     assert {("bundles/", 3), ("sources/", 7), ("pieces/", 30)} <= got and not any(p == "storyblocks/" for p, _ in got), got
     print(f"   rules on the bucket: {sorted(x for x in got if x[1])} (+ abort unfinished uploads after 1 day)")
+
+    print("== James (brand james): a camera take + its screen recording -> paired, one transcribe, pieces get both")
+    (jcam / "WIN_20261201_10_00_00 lesson3-cam.mp4").write_bytes(b"\x05" * 4096)
+    (jscr / "Screen Recording lesson3-screen.mp4").write_bytes(b"\x06" * 4096)
+    run(str(DEPLOY / "watcher/watcher.py"), "--once")
+    js = {r[1]: r for r in db.execute("SELECT id, track, status, brand FROM sources WHERE brand='james'").fetchall()}
+    assert set(js) == {"camera", "screen"} and all(r[2] == "uploaded" for r in js.values()), js
+    run(str(DEPLOY / "vps/orchestrator/orchestrator.py"), "--until-idle", "--max-seconds", "120")
+    cam_id, scr_id = js["camera"][0], js["screen"][0]
+    cam = db.execute("SELECT status, pair_id, pair FROM sources WHERE id=%s", (cam_id,)).fetchone()
+    scr = db.execute("SELECT status, pair_id FROM sources WHERE id=%s", (scr_id,)).fetchone()
+    assert cam[0] == "done" and cam[1] == scr_id and cam[2]["ok"] and scr == ("paired", cam_id), (cam, scr)
+    assert (r2 / f"sources/{cam_id}/pair.json").exists()
+    tx = {r[0]: r[1] for r in db.execute("SELECT source_id, count(*) FROM jobs WHERE kind='transcribe' AND source_id = "
+                                         "ANY(%s) GROUP BY 1", ([cam_id, scr_id],)).fetchall()}
+    assert tx == {cam_id: 1}, tx   # the screen recording is never transcribed
+    jp = db.execute("SELECT brand FROM pieces WHERE source_id=%s", (cam_id,)).fetchall()
+    assert jp and all(b == "james" for (b,) in jp), jp
+    ins = db.execute("SELECT payload->'inputs' FROM jobs WHERE source_id=%s AND kind='render' LIMIT 1", (cam_id,)).fetchone()[0]
+    assert any(i["path"] == "in/screen.mp4" and i["r2_key"].startswith(f"sources/{scr_id}/") for i in ins), ins
+    print(f"   paired (mock pair.py), screen 'paired' and never transcribed, {len(jp)} james pieces whose renders "
+          "get in/screen.mp4")
 
     print("== DepthMe 10-a-day: active brand_slots -> one daily source + plan, tts before renders that speak")
     db.execute("INSERT INTO brand_slots (brand, slot, local_time, format, recipe, platforms, active) VALUES "

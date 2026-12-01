@@ -76,7 +76,7 @@ function pieceStage(p: PieceRow): Stage {
 }
 function sourceStage(s: SrcRow, pieces: JobPiece[]): Stage {
   if (s.status === 'failed') return 'failed';
-  if (['new', 'uploaded', 'downloading'].includes(s.status)) return 'queued';
+  if (['new', 'uploaded', 'downloading', 'pairing', 'unmatched'].includes(s.status)) return 'queued';
   if (s.status === 'transcribing') return 'transcribing';
   if (s.status === 'planning') return 'planning';
   const open = pieces.filter((p) => !['ready', 'qa_failed'].includes(p.stage));
@@ -94,7 +94,7 @@ export async function jobsView(brand: Brand | null): Promise<JobsView> {
             (SELECT ${JOB_JSON('j')} FROM jobs j WHERE j.source_id = s.id AND j.piece_id IS NULL AND j.kind IN ('transcribe','plan')
               ORDER BY j.created_at DESC LIMIT 1) AS job
      FROM sources s
-     WHERE coalesce(s.kind,'') <> 'studio' AND ($1::text IS NULL OR s.brand = $1)
+     WHERE coalesce(s.kind,'') <> 'studio' AND s.status <> 'paired' AND ($1::text IS NULL OR s.brand = $1)
        AND (s.status NOT IN ('done','failed') OR s.updated_at > now() - interval '24 hours'
             OR EXISTS (SELECT 1 FROM pieces p WHERE p.source_id = s.id AND p.status IN ('planned','rendering','fix_requested'))
             OR EXISTS (SELECT 1 FROM pieces p WHERE p.source_id = s.id AND p.updated_at > now() - interval '24 hours' AND p.status IN ('ready','qa_failed')))

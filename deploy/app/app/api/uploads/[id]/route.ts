@@ -1,4 +1,4 @@
-import { abortUpload, completeUpload, CHUNK, putPart, signParts, UploadGone, UploadRefused } from '@/lib/uploads';
+import { abortUpload, setPairLag, completeUpload, CHUNK, putPart, signParts, UploadGone, UploadRefused } from '@/lib/uploads';
 import { readJsonLimited } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const b = (await readJsonLimited(req, 256 * 1024)) as { action?: string; parts?: number; etags?: Record<string, string> };
   try {
+    if (b.action === 'lag') {
+      const r = await setPairLag(id, Number((b as { lag_s?: unknown }).lag_s));
+      return Response.json(r, { status: r.ok ? 200 : 400 });
+    }
     if (b.action === 'abort') {
       await abortUpload(id);
       return Response.json({ ok: true });

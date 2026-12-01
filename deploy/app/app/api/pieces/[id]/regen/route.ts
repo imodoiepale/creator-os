@@ -1,6 +1,6 @@
 import { hermesConfigured } from '@/lib/hermes';
 import { ActionError } from '@/lib/pieces';
-import { FIELDS, clean, regenPrompt, type Field } from '@/lib/regen';
+import { FIELDS, fromSeo, regenPrompt, type Field } from '@/lib/regen';
 import { hermesStream } from '@/lib/hermes';
 
 // POST /api/pieces/<id>/regen {field, hint?} -> text/plain stream of the new text, written by Hermes.
@@ -33,7 +33,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           all += chunk;
           c.enqueue(enc.encode(chunk));
         }
-        c.enqueue(enc.encode('\u0000' + JSON.stringify({ value: clean(field, all) })));
+        c.enqueue(enc.encode('\u0000' + JSON.stringify(fromSeo(field, all))));
       } catch (e) {
         console.log('[regen]', (e as Error).message.slice(0, 200));
         c.enqueue(enc.encode('\u0000' + JSON.stringify({ error: 'Hermes did not answer. Try again in a moment.' })));

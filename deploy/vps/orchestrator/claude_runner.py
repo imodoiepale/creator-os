@@ -186,6 +186,20 @@ def _mock(job: dict, env: dict, t0: float) -> dict:
             ]
             (base / "slate.json").write_text(json.dumps(slate))
             pieces = _helper(env, "slate", "--file", str(base / "slate.json"))["pieces"]
+            # dan-seo for a piece (the real planner does every piece)
+            first = pieces[0]
+            (base / "draft.json").write_text(json.dumps({
+                "brand": "dan", "format": "short", "title": first["title"], "title_ideas": [first["title"]],
+                "hook": "Every thought is a visitor, not a resident.",
+                "explore": "In this short, we explore how to welcome every feeling without becoming it.",
+                "insights": ["thoughts arrive and leave on their own", "resisting a feeling makes it stay",
+                             "noticing is the first step", "every guest brings a lesson",
+                             "peace is not the absence of visitors"],
+                "close": ["Let them come.", "Let them go."], "depthme": False,
+                "hashtags": ["#mindfulness", "#meditation", "#buddhism", "#innerpeace", "#monklife",
+                             "#selfawareness", "#letgo", "#wisdom"],
+                "tags": ["guest house poem", "mindfulness", "meditation for beginners", "buddhist wisdom"]}))
+            _helper(env, "seo", "--piece", first["piece_id"], "--draft", str(base / "draft.json"))
             bundles = 0
             for p in pieces:
                 if p["format"] == "4x5":

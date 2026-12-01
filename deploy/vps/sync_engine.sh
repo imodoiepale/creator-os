@@ -26,6 +26,10 @@ DRY=""
 FILTER="$(mktemp)"
 trap 'rm -f "$FILTER"' EXIT
 cat > "$FILTER" <<'RULES'
+# ---- James' engine is synced into the same tree below: keep it on the server across engine syncs
+P /.claude/skills/james-intake/
+P /.claude/skills/james-shorts/
+P /james/
 # ---- never, anywhere
 - .env
 - .env.*
@@ -97,6 +101,28 @@ ssh $SSH_OPTS "$VPS" "mkdir -p '$REMOTE_ENGINE' '$REMOTE_MEMORY'"
 # shellcheck disable=SC2086
 rsync -az --delete --delete-excluded --prune-empty-dirs $DRY --stats \
       -e "ssh $SSH_OPTS" --filter="merge $FILTER" "$ENGINE/" "$VPS:$REMOTE_ENGINE/"
+
+# ---- James Epale (brand james): his skills, scripts and style references, from his own repo
+JAMES_DIR="${JAMES_DIR:-$HOME/Documents/James Workspace}"
+if [ -d "$JAMES_DIR/.claude/skills/james-shorts" ]; then
+  echo "james   $JAMES_DIR -> $VPS:$REMOTE_ENGINE (.claude/skills/james-*, james/Pipeline, james/References)"
+  for sk in james-intake james-shorts; do
+    # shellcheck disable=SC2086
+    rsync -az --delete $DRY -e "ssh $SSH_OPTS" --exclude '__pycache__/' --exclude '*.pyc' \
+          "$JAMES_DIR/.claude/skills/$sk/" "$VPS:$REMOTE_ENGINE/.claude/skills/$sk/"
+  done
+  # Pipeline/ code only: no models (1.5 GB), no venv, no media
+  # shellcheck disable=SC2086
+  rsync -az --delete --prune-empty-dirs $DRY -e "ssh $SSH_OPTS" \
+        --exclude 'models/' --exclude '.venv/' --exclude 'venv/' --exclude '__pycache__/' --exclude 'node_modules/' \
+        --exclude '*.mp4' --exclude '*.mov' --exclude '*.wav' --exclude '*.mp3' --exclude '*.png' --exclude '*.jpg' \
+        "$JAMES_DIR/Pipeline/" "$VPS:$REMOTE_ENGINE/james/Pipeline/"
+  # shellcheck disable=SC2086
+  rsync -az $DRY -e "ssh $SSH_OPTS" --include '*.md' --exclude '*' \
+        "$JAMES_DIR/References/" "$VPS:$REMOTE_ENGINE/james/References/"
+else
+  echo "WARNING: James' engine not found at $JAMES_DIR (set JAMES_DIR=...): brand james cannot be planned" >&2
+fi
 
 if [ -d "$MEMORY_SRC" ]; then
   echo "memory  $MEMORY_SRC -> $VPS:$REMOTE_MEMORY"

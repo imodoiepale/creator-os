@@ -174,3 +174,19 @@ SELECT s.id AS source_id, s.title, s.brand, s.kind, s.status, s.stage_times, s.e
        max(p.eta_at) FILTER (WHERE p.status IN ('planned','rendering')) AS last_piece_eta
 FROM sources s LEFT JOIN pieces p ON p.source_id = s.id
 GROUP BY s.id;
+
+-- James Epale (EPALE) as a third brand in the same stack (CONTRACTS "James: brand james"). Re-runnable.
+-- brand ids are config (deploy/brands.json): sources/pieces keep the regex check above; same for the slot tables.
+ALTER TABLE brand_slots   DROP CONSTRAINT IF EXISTS brand_slots_brand_check;
+ALTER TABLE brand_slots   ADD CONSTRAINT brand_slots_brand_check   CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$');
+ALTER TABLE platform_caps DROP CONSTRAINT IF EXISTS platform_caps_brand_check;
+ALTER TABLE platform_caps ADD CONSTRAINT platform_caps_brand_check CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$');
+-- A James session = a camera take + its screen recording, two sources rows paired by the orchestrator
+-- (james-intake's pair.py). track: which recording; pair_id: the other row; pair: pair.json (lag_s, span, flags).
+-- sources.status extra values for James: 'pairing' (waiting for its partner / being paired), 'paired' (a screen
+-- recording attached to its camera row, never transcribed), 'unmatched' (pair.py refused: "Needs pairing" in the app).
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS track text;
+ALTER TABLE sources DROP CONSTRAINT IF EXISTS sources_track_check;
+ALTER TABLE sources ADD CONSTRAINT sources_track_check CHECK (track IS NULL OR track IN ('camera','screen'));
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair_id uuid REFERENCES sources(id) ON DELETE SET NULL;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair jsonb;

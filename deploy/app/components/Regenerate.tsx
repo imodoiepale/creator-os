@@ -5,21 +5,23 @@ import { Sheet } from './Sheets';
 import { useReview } from './review';
 import { IconSparkle } from './Icons';
 
-export type TextField = 'title' | 'description' | 'caption' | 'hashtags';
-export interface PieceText { title: string | null; description: string; caption: string | null; hashtags: string[] }
+export type TextField = 'title' | 'description' | 'caption' | 'hashtags' | 'tags';
+export interface PieceText { title: string | null; description: string; caption: string | null; hashtags: string[]; tags: string }
 type Versions = Partial<Record<TextField, { v: string; at: string }[]>>;
 
 export const textOf = (p: Piece): PieceText => ({
   title: p.title, caption: p.caption, hashtags: p.hashtags,
   description: String((p.meta as { description?: string } | null)?.description || ''),
+  tags: String((p.meta as { tags?: string } | null)?.tags || ''),
 });
 const show = (t: PieceText, f: TextField) =>
-  f === 'hashtags' ? t.hashtags.map((x) => '#' + x).join(' ') : f === 'description' ? t.description : (t[f] as string | null) || '';
+  f === 'hashtags' ? t.hashtags.map((x) => '#' + x).join(' ') : f === 'description' ? t.description : f === 'tags' ? t.tags : (t[f] as string | null) || '';
 
 export function fieldsFor(p: Piece): { id: TextField; label: string }[] {
   const out: { id: TextField; label: string }[] = [];
   if (p.format !== '4x5') out.push({ id: 'title', label: 'Title' }, { id: 'description', label: 'YouTube description' });
   out.push({ id: 'caption', label: 'Caption' }, { id: 'hashtags', label: 'Hashtags' });
+  if (p.format !== '4x5') out.push({ id: 'tags', label: 'SEO tags' });
   return out;
 }
 
@@ -38,6 +40,7 @@ export function RegenSheet({ piece, text, initial, onClose, onSaved }: {
   const [final, setFinal] = useState<string | string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [alts, setAlts] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
   const versions = ((piece.meta as { text_versions?: Versions } | null)?.text_versions || {})[field] || [];
 
@@ -45,7 +48,7 @@ export function RegenSheet({ piece, text, initial, onClose, onSaved }: {
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
-    setBusy(true); setOut(''); setFinal(null); setErr(null);
+    setBusy(true); setOut(''); setFinal(null); setErr(null); setAlts([]);
     try {
       const r = await fetch(`/api/pieces/${piece.id}/regen`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ field, hint }), signal: ac.signal,
@@ -62,9 +65,10 @@ export function RegenSheet({ piece, text, initial, onClose, onSaved }: {
         setOut(cut >= 0 ? all.slice(0, cut) : all);
       }
       const cut = all.indexOf('\u0000');
-      const tail = cut >= 0 ? (JSON.parse(all.slice(cut + 1)) as { value?: string | string[]; error?: string }) : { value: all };
+      const tail = cut >= 0 ? (JSON.parse(all.slice(cut + 1)) as { value?: string | string[]; error?: string; alternatives?: string[] }) : { value: all };
       if (tail.error) throw new Error(tail.error);
       setFinal(tail.value ?? null);
+      setAlts(tail.alternatives || []);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setErr((e as Error).message);
     } finally {
@@ -96,7 +100,7 @@ export function RegenSheet({ piece, text, initial, onClose, onSaved }: {
   };
 
   const current = show(text, field);
-  const shown = final !== null ? (Array.isArray(final) ? final.map((x) => '#' + x).join(' ') : final) : out;
+  const shown = final !== null ? (Array.isArray(final) ? final.map((x) => '#' + x).join(' ') : final) : out.replace(/\n?\{[\s\S]*$/, '');
   return (
     <Sheet title="Regenerate with Hermes" onClose={onClose}>
       <div className="seg scroll regen-seg" role="tablist">
@@ -117,6 +121,11 @@ export function RegenSheet({ piece, text, initial, onClose, onSaved }: {
         {busy && <span className="caret" />}
       </div>
       {err && <p className="q-err">{err}</p>}
+      {alts.length > 0 && (
+        <div className="regen-alts" aria-label="Other title ideas">
+          {alts.map((a) => <button key={a} className={final === a ? 'on' : ''} onClick={() => setFinal(a)}>{a}</button>)}
+        </div>
+      )}
 
       <input className="regen-hint" placeholder="Direction (optional): shorter, add the word 'anxiety', more curious…" value={hint} maxLength={300}
         onChange={(e) => setHint(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void run(); }} />

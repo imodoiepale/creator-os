@@ -208,3 +208,19 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
 - **Supply chain**: exact versions everywhere (`==`, npm exact, image tags, and digests on the server); downloads
   in Dockerfiles carry a sha256.
 - **Before every deploy**: `python3 .claude/skills/security-audit/scripts/audit.py` ends with PASS.
+
+## James: brand `james` (added)
+
+- James Epale (EPALE) is a third brand in the same stack, database, R2 bucket, Drive output folder and app:
+  `brand IN ('dan','depthme','james')` on sources, pieces, brand_slots, platform_caps (and any app table with a brand).
+  His code stays in his repo (`AlexKalama/james-engine`); `sync_engine.sh` copies `james-intake`, `james-shorts` and
+  `Pipeline/` (no models, no venv) into the server engine. This replaces the separate stack in his repo's deploy/.
+- Intake: Drive inboxes `DRIVE_INBOX_FOLDER_ID_JAMES_CAMERA` and `..._JAMES_SCREEN` (or the app's upload with `track`)
+  write `sources` rows with brand `james`, `track` camera|screen, status `uploaded`. The orchestrator pairs a camera with
+  a screen of the same brand (recorded within 6 h, or names that match) by running `james-intake/scripts/pair.py` on
+  the VPS CPU: both rows get `pair_id` (each other) and `pair` (pair.json; also `sources/<camera_id>/pair.json` in R2).
+  The screen row becomes `paired` (never transcribed); the camera row goes on to its one transcribe job. `ok: false`
+  -> both `unmatched` + alert ("Needs pairing" in the app); a camera with no screen after `PAIR_WAIT_S` (30 min) goes on
+  camera-only (`pair` = {"camera_only": true}).
+- Planning: brand `james` routes to `james-shorts` (format 9x16, platforms `{instagram,tiktok}`); render bundles take
+  camera, screen and the kit (`kit/james-kit-<v>.tar.gz` in R2) as inputs. James' pieces speak as James, never as Dan.

@@ -1,3 +1,4 @@
+import { brandName } from './brands';
 import { q } from './db';
 import { BRANDS, type Brand } from './brands';
 import { parseChannelKey } from './postiz';

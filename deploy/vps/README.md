@@ -433,6 +433,15 @@ ln -sf /opt/dan/deploy/vps/maintenance.sh /etc/cron.weekly/dan-maintenance
   `bundle.tar.gz`), the QA report or the voice's word timings. `remake.py --piece <id>` re-renders a
   piece from that archive without Claude; the planner uses `autopilot.py archived-bundle` to edit an
   old piece whose R2 bundle has expired.
+- James Epale (brand `james`): his camera takes and screen recordings arrive in their own Drive inboxes
+  (`DRIVE_INBOX_FOLDER_ID_JAMES_CAMERA`, `..._JAMES_SCREEN`) or from the app with `track`. The orchestrator
+  pairs a camera with the screen recorded within 6 h (or with a matching name) by running his
+  `james-intake/scripts/pair.py` on the VPS CPU (`sources.pair_id`, `sources.pair`, R2
+  `sources/<camera>/pair.json`); the screen row becomes `paired`, the camera is transcribed and planned with
+  `james-shorts`. No match -> both `unmatched` + an alert ("Needs pairing" in the app); a camera alone for 30 min
+  (`PAIR_WAIT_S`) goes on camera-only. `sync_engine.sh` copies his skills, `Pipeline/` (code only) and style
+  references from `JAMES_DIR` (default `~/Documents/James Workspace`). His kit tarball must be in R2 at
+  `kit/james-kit-<v>.tar.gz` (built with his `make_kit.sh`).
 - If R2's lifecycle already deleted a source's raw file or transcript, the next job for it waits while
   the orchestrator copies them back from Drive (the inbox file or the App uploads copy).
 - State that is not in `schema.sql` (Drive page token, heartbeats) lives in table `autopilot_state`,

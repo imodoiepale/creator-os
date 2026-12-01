@@ -11,6 +11,10 @@ transcribe jobs. Idempotent on drive_file_id (UNIQUE in schema.sql): a file is n
 Mock mode for local tests (no Google, no R2):
   MOCK_DRIVE_DIR=/some/folder   every video file dropped there counts as a new upload to the dan inbox
   MOCK_DRIVE_DIR_DEPTHME=/other the same for the depthme inbox
+  MOCK_DRIVE_DIR_JAMES_CAMERA / MOCK_DRIVE_DIR_JAMES_SCREEN   James' camera and screen inboxes
+
+James (brand james): DRIVE_INBOX_FOLDER_ID_JAMES_CAMERA / _SCREEN set sources.track camera|screen; the
+orchestrator pairs them (james-intake) before transcribing the camera take.
   STORAGE_DIR=/some/folder      "R2" is a local folder
   python watcher.py --once      one pass, then exit
 """
@@ -195,17 +199,27 @@ def _load_brands() -> dict:
 class Watcher:
     def __init__(self) -> None:
         # inbox folder id -> brand
-        # DRIVE_INBOX_FOLDER_ID -> the first brand in brands.json; DRIVE_INBOX_FOLDER_ID_<BRAND> -> that brand
-        brands = list(_load_brands())
+        # DRIVE_INBOX_FOLDER_ID -> the first brand in brands.json; DRIVE_INBOX_FOLDER_ID_<BRAND> -> that brand;
+        # a brand with "tracks" (camera+screen pairing) also reads DRIVE_INBOX_FOLDER_ID_<BRAND>_<TRACK> -> "<brand>:<track>"
+        self.brands = _load_brands()
+        brands = list(self.brands)
         self.inboxes = {os.environ["DRIVE_INBOX_FOLDER_ID"]: brands[0]}
-        for b in brands[1:]:
-            fid = os.environ.get(f"DRIVE_INBOX_FOLDER_ID_{b.upper().replace('-', '_')}")
-            if fid:
-                self.inboxes[fid] = b
+        for b in brands:
+            env = f"DRIVE_INBOX_FOLDER_ID_{b.upper().replace('-', '_')}"
+            if b != brands[0] and os.environ.get(env):
+                self.inboxes[os.environ[env]] = b
+            for track in self.brands[b].get("tracks") or []:
+                if os.environ.get(f"{env}_{track.upper()}"):
+                    self.inboxes[os.environ[f"{env}_{track.upper()}"]] = f"{b}:{track}"
         if os.environ.get("MOCK_DRIVE_DIR"):
             dirs = {os.environ["DRIVE_INBOX_FOLDER_ID"]: os.environ["MOCK_DRIVE_DIR"]}
             if os.environ.get("MOCK_DRIVE_DIR_DEPTHME") and os.environ.get("DRIVE_INBOX_FOLDER_ID_DEPTHME"):
                 dirs[os.environ["DRIVE_INBOX_FOLDER_ID_DEPTHME"]] = os.environ["MOCK_DRIVE_DIR_DEPTHME"]
+            for b in self.brands:   # MOCK_DRIVE_DIR_<BRAND>_<TRACK> for brands with camera+screen tracks
+                for track in (t.upper() for t in self.brands[b].get("tracks") or []):
+                    sfx = f"{b.upper().replace('-', '_')}_{track}"
+                    if os.environ.get(f"MOCK_DRIVE_DIR_{sfx}") and os.environ.get(f"DRIVE_INBOX_FOLDER_ID_{sfx}"):
+                        dirs[os.environ[f"DRIVE_INBOX_FOLDER_ID_{sfx}"]] = os.environ[f"MOCK_DRIVE_DIR_{sfx}"]
             self.drive = MockDrive(dirs)
         else:
             self.drive = Drive()
@@ -256,20 +270,21 @@ class Watcher:
     def resume_stuck(self) -> int:
         """Sources left half-ingested by a crash or a failed download get another try."""
         rows = self.db.execute(
-            "SELECT drive_file_id, title, brand FROM sources WHERE status IN ('new','downloading') "
+            "SELECT drive_file_id, title, brand || coalesce(':' || track, '') FROM sources WHERE status IN ('new','downloading') "
             "AND r2_key IS NULL AND drive_file_id NOT LIKE 'app-upload-%%' "
             "AND updated_at < now() - interval '15 minutes'").fetchall()
         return sum(self.ingest({"id": fid, "name": title}, brand, resume=True) for fid, title, brand in rows)
 
-    def ingest(self, f: dict, brand: str, resume: bool = False) -> int:
+    def ingest(self, f: dict, label: str, resume: bool = False) -> int:
+        brand, _, track = label.partition(":")   # "dan" | "depthme" | "james:camera" | "james:screen"
         fid, name = f["id"], f.get("name") or f["id"]
         ext = Path(name).suffix.lower() or ".mp4"
         dur = None
         if f.get("videoMediaMetadata", {}).get("durationMillis"):
             dur = int(f["videoMediaMetadata"]["durationMillis"]) / 1000
         row = self.db.execute(
-            "INSERT INTO sources (drive_file_id, title, duration_s, status, brand) VALUES (%s,%s,%s,'new',%s) "
-            "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id", (fid, name, dur, brand)).fetchone()
+            "INSERT INTO sources (drive_file_id, title, duration_s, status, brand, track) VALUES (%s,%s,%s,'new',%s,%s) "
+            "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id", (fid, name, dur, brand, track or None)).fetchone()
         if row is None:
             if not resume:
                 return 0  # already known: idempotent

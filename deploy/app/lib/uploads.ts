@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import { q } from './db';
 import { localPath, storageMode } from './storage';
 import { looksLikeVideo } from './security';
-import type { Brand } from './brands';
+import { BRANDS, type Brand } from './brands';
 
 // Record / upload from the phone straight into the autopilot.
 // CONTRACTS "Brands and intake": one intake path. The app gets the file into R2 at
@@ -26,7 +26,8 @@ const MAX_OPEN = 12;
 const TTL_MS = 24 * 3600_000;
 const EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.insv']);
 
-type Up = { key: string; ext: string; size: number; maxParts: number; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null };
+export type Track = 'camera' | 'screen';
+type Up = { key: string; ext: string; size: number; maxParts: number; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null; track: Track | null };
 const g = globalThis as unknown as { __danUploads?: Map<string, Up> };
 const ups = () => (g.__danUploads ||= new Map());
 
@@ -60,7 +61,7 @@ function openUpload(id: string): Up {
   return up;
 }
 
-export async function startUpload(b: { filename: string; type: string; size: number; title: string; brand: Brand; duration_s?: number | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
+export async function startUpload(b: { filename: string; type: string; size: number; title: string; brand: Brand; duration_s?: number | null; track?: Track | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
   if (!Number.isFinite(b.size) || b.size < 1000 || b.size > MAX_BYTES) throw new UploadRefused('bad file size');
   for (const [id, u] of ups()) if (Date.now() - u.created > TTL_MS) await abortUpload(id);
   if (ups().size >= MAX_OPEN) throw new UploadRefused('too many uploads in progress: finish or cancel one first');
@@ -69,7 +70,7 @@ export async function startUpload(b: { filename: string; type: string; size: num
   const row = { id: randomUUID() };
   const key = `sources/${row.id}/original${ext}`;
   const duration = b.duration_s && Number.isFinite(b.duration_s) ? b.duration_s : null;
-  const up: Up = { key, ext, size: b.size, maxParts: Math.ceil(b.size / CHUNK) + 1, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration };
+  const up: Up = { key, ext, size: b.size, maxParts: Math.ceil(b.size / CHUNK) + 1, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration, track: b.track && BRANDS[b.brand]?.tracks?.includes(b.track) ? b.track : null };
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
     const r = await client.send(new mod.CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: b.type || 'video/mp4' }));
@@ -167,8 +168,10 @@ export async function completeUpload(id: string, parts: number, etags: Record<st
   }
   ups().delete(id);
   await q(
-    `INSERT INTO sources (id, drive_file_id, title, duration_s, status, r2_key, brand) VALUES ($1,$2,$3,$4,'uploaded',$5,$6)`,
-    [id, `app-upload-${randomUUID()}`, up.title, up.duration_s, up.key, up.brand],
+    up.track
+      ? `INSERT INTO sources (id, drive_file_id, title, duration_s, status, r2_key, brand, track) VALUES ($1,$2,$3,$4,'uploaded',$5,$6,$7)`
+      : `INSERT INTO sources (id, drive_file_id, title, duration_s, status, r2_key, brand) VALUES ($1,$2,$3,$4,'uploaded',$5,$6)`,
+    up.track ? [id, `app-upload-${randomUUID()}`, up.title, up.duration_s, up.key, up.brand, up.track] : [id, `app-upload-${randomUUID()}`, up.title, up.duration_s, up.key, up.brand],
   );
   return { key: up.key };
 }
@@ -185,12 +188,33 @@ export async function abortUpload(id: string): Promise<void> {
 
 /** Recent phone uploads with where they are in the pipeline. */
 export async function recentUploads(brand: Brand | null) {
-  return q<{ id: string; title: string; brand: string; status: string; error: string | null; created_at: string; pieces: number; ready: number; duration_s: number | null }>(
+  return q<{ id: string; title: string; brand: string; status: string; error: string | null; created_at: string; pieces: number; ready: number; duration_s: number | null; track: string | null; pair: Record<string, unknown> | null }>(
     `SELECT s.id, s.title, s.brand, s.status, s.error, s.created_at, s.duration_s::float8 AS duration_s,
+            to_jsonb(s)->>'track' AS track, to_jsonb(s)->'pair' AS pair,
             count(p.id)::int AS pieces, count(p.id) FILTER (WHERE p.status = 'ready')::int AS ready
      FROM sources s LEFT JOIN pieces p ON p.source_id = s.id
      WHERE s.drive_file_id LIKE 'app-upload-%' AND ($1::text IS NULL OR s.brand = $1)
      GROUP BY s.id ORDER BY s.created_at DESC LIMIT 30`,
     [brand],
   );
+}
+
+/**
+ * James nudges the camera/screen lag: lane C reads sources.pair.lag_s on both rows before planning starts.
+ * Only while both rows are still 'uploaded'/'pairing'; afterwards the change needs a fix note.
+ */
+export async function setPairLag(id: string, lag: number): Promise<{ ok: boolean; error?: string }> {
+  if (!Number.isFinite(lag) || Math.abs(lag) > 600) return { ok: false, error: 'lag must be within ±600 s' };
+  const rows = await q<{ id: string; status: string }>(
+    `SELECT id, status FROM sources WHERE track IS NOT NULL AND (id = $1 OR id = (SELECT pair_id FROM sources WHERE id = $1) OR pair_id = $1)`,
+    [id],
+  );
+  if (!rows.length) return { ok: false, error: 'not a paired camera/screen recording' };
+  if (rows.some((r) => !['uploaded', 'pairing'].includes(r.status))) return { ok: false, error: 'planning already started: send a fix note instead' };
+  await q(
+    `UPDATE sources SET pair = jsonb_set(coalesce(pair,'{}'::jsonb), '{lag_s}', to_jsonb($2::float8))
+          || jsonb_build_object('lag_set_by', 'app'), updated_at = now() WHERE id = ANY($1::uuid[])`,
+    [rows.map((r) => r.id), Math.round(lag * 100) / 100],
+  );
+  return { ok: true };
 }

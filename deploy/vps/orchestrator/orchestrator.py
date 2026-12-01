@@ -2,6 +2,8 @@
 
 Every TICK_S seconds:
   0. intake       every `uploaded` source (Drive watcher or the app's upload) -> exactly one transcribe job
+  0a. pairing     James (brand james): a camera take + its screen recording are paired with james-intake's
+                  pair.py on the CPU before the camera take is transcribed (screen rows end as `paired`)
   0b. daily       once a day per brand with active brand_slots: a `daily` source + a plan job
                   (DAN_SKILL=depthme-daily-10); postponed while the day's GPU budget is used up
   1. fix requests  pieces in fix_requested (swipe up) get a `refix` job
@@ -44,6 +46,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from psycopg.types.json import Jsonb
 
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import threading
@@ -74,6 +77,9 @@ APP_URL = (f"https://{os.environ.get('APP_HOST') or 'app.' + os.environ['DOMAIN'
 DRIVE_OUT = os.environ.get("DRIVE_OUTPUT_FOLDER_ID") or ""
 DAILY_PLAN_HOUR = int(os.environ.get("DAILY_PLAN_HOUR", "0"))   # brand-local hour the daily plan may start
 DAILY_SKILL = {"depthme": "depthme-daily-10"}
+PAIR_WAIT_S = float(os.environ.get("PAIR_WAIT_S", "1800"))     # a camera take waits this long for its screen
+PAIR_WINDOW_H = 6                                              # camera and screen recorded within 6 h
+PAIR_PY = ".claude/skills/james-intake/scripts/pair.py"
 WORK_DIR = os.environ.get("WORK_DIR", "/work")
 PIECE_ALERT_MIN = int(os.environ.get("PIECE_ALERT_MIN", "10"))      # batches this big also get "N more ready"
 PIECE_ALERT_EVERY_S = float(os.environ.get("PIECE_ALERT_EVERY_S", "300"))
@@ -250,6 +256,39 @@ def task_archive_job(a: dict) -> dict:
     return out
 
 
+def _stem(title: str) -> str:
+    t = PurePosixPath(title or "").stem.lower()
+    for w in ("camera", "cam", "face", "screen", "screenrec", "screen recording", "screen_recording", "capture"):
+        t = t.replace(w, "")
+    return "".join(ch for ch in t if ch.isalnum())
+
+
+def task_pair(a: dict) -> dict:
+    """james-intake: download both recordings, run pair.py (CPU), keep pair.json in R2."""
+    store, _ = _clients()
+    with tempfile.TemporaryDirectory() as tmp:   # both raw files are deleted as soon as pairing ends
+        cam = os.path.join(tmp, "camera" + PurePosixPath(a["cam_key"]).suffix)
+        scr = os.path.join(tmp, "screen" + PurePosixPath(a["scr_key"]).suffix)
+        out = os.path.join(tmp, "pair.json")
+        if os.environ.get("MOCK_PAIR") == "1":
+            res = {"ok": a["cam_title"] != "nomatch", "method": "name", "lag_s": 0.0, "confidence": 0.5,
+                   "flags": {"lag_unknown": True}, "span_in_s": 0.0, "span_out_s": 60.0, "mock": True}
+            if not res["ok"]:
+                res["reason"] = "mock: no match"
+        else:
+            store.get_file(a["cam_key"], cam)
+            store.get_file(a["scr_key"], scr)
+            r = subprocess.run([sys.executable, str(Path(claude_runner.ENGINE, PAIR_PY)), cam, scr, "--out", out],
+                               capture_output=True, text=True, timeout=1800)
+            if not os.path.exists(out):
+                raise RuntimeError(f"pair.py exit {r.returncode}: {(r.stderr or r.stdout)[-500:]}")
+            res = json.loads(Path(out).read_text())
+            res.pop("camera", None), res.pop("screen", None)   # local temp paths
+        Path(out).write_text(json.dumps(res, indent=1))
+        store.put_file(out, f"sources/{a['cam_id']}/pair.json")
+    return res
+
+
 def task_restore(s: dict) -> dict:
     """Bring a source's raw file and transcript back into R2 from Drive (after R2's 7-day delete)."""
     store, drive = _clients()
@@ -297,6 +336,8 @@ class Orchestrator:
         self.budget_blocked = False
         self.drive_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="drive")
         self.drive_tasks: dict[str, tuple[dict, Future]] = {}
+        self.pair_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pair")
+        self.pair_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
         self.est_cache: dict[str, float] = {}
         self.last_eta = 0.0
@@ -353,6 +394,7 @@ class Orchestrator:
         """The only writer of transcribe jobs (CONTRACTS "Brands and intake"). Idempotent: the source
         moves uploaded -> transcribing in the same transaction, and never gets a second job."""
         rows = self.db.execute("SELECT id, r2_key FROM sources WHERE status='uploaded' AND r2_key IS NOT NULL "
+                               "AND (track IS NULL OR (track='camera' AND (pair ? 'ok' OR pair ? 'camera_only'))) "   # James: paired first
                                "ORDER BY created_at").fetchall()
         for r in rows:
             sid = str(r["id"])
@@ -368,6 +410,66 @@ class Orchestrator:
                 self.db.execute("INSERT INTO jobs (id, kind, source_id, payload) VALUES (%s,'transcribe',%s,%s)",
                                 (jid, sid, Jsonb(transcribe_job(jid, sid, r["r2_key"]))))
             log.info("source %s uploaded -> transcribe job %s", sid, jid)
+
+    # ------------------------------------------------------------ 0a. James pairing
+    def pair_sources(self) -> None:
+        """Camera + screen of one session -> pair.py. A camera alone for PAIR_WAIT_S goes on camera-only."""
+        for key, (a, fut) in list(self.pair_tasks.items()):
+            if not fut.done():
+                continue
+            del self.pair_tasks[key]
+            try:
+                res = fut.result()
+            except Exception as e:  # noqa: BLE001 - back to waiting, tried again next tick
+                log.warning("pairing %s failed: %s", key, e)
+                self.db.execute("UPDATE sources SET status='uploaded' WHERE id = ANY(%s::uuid[]) AND status='pairing'",
+                                ([a["cam_id"], a["scr_id"]],))
+                continue
+            nudge = a.get("cam_nudge") or {}
+            if nudge.get("lag_set_by") == "app" and nudge.get("lag_s") is not None:
+                # James set the lag by hand in the app: it wins over the tool's estimate
+                res = {**res, "ok": True, "lag_s": float(nudge["lag_s"]), "lag_set_by": "app",
+                       "tool_lag_s": res.get("lag_s"), "tool_ok": res.get("ok")}
+            with self.db.transaction():
+                if res.get("ok"):
+                    self.db.execute("UPDATE sources SET status='uploaded', pair_id=%s, pair=%s, updated_at=now() "
+                                    "WHERE id=%s", (a["scr_id"], Jsonb(res), a["cam_id"]))
+                    self.db.execute("UPDATE sources SET status='paired', pair_id=%s, pair=%s, updated_at=now(), "
+                                    "stage_times = stage_times || jsonb_build_object('paired', now()) WHERE id=%s",
+                                    (a["cam_id"], Jsonb(res), a["scr_id"]))
+                else:
+                    self.db.execute("UPDATE sources SET status='unmatched', pair=%s, error=%s, updated_at=now() "
+                                    "WHERE id = ANY(%s::uuid[])", (Jsonb(res), f"pairing: {res.get('reason')}"[:500],
+                                                                   [a["cam_id"], a["scr_id"]]))
+            if res.get("ok"):
+                log.info("paired %s + %s (%s, lag %.2f s)", a["cam_title"], a["scr_title"], res.get("method"),
+                         float(res.get("lag_s") or 0))
+            else:
+                alert(f"Dan Autopilot: James' \"{a['cam_title']}\" and \"{a['scr_title']}\" could not be paired "
+                      f"({res.get('reason')}). Pair them by hand in the app (Needs pairing).")
+        rows = self.db.execute("SELECT id, title, track, r2_key, brand, created_at, pair, "
+                               "extract(epoch FROM now() - created_at) age FROM sources WHERE status='uploaded' "
+                               "AND track IS NOT NULL AND NOT coalesce(pair ? 'ok' OR pair ? 'camera_only', false) AND r2_key IS NOT NULL "
+                               "ORDER BY created_at").fetchall()
+        screens = [r for r in rows if r["track"] == "screen"]
+        for cam in (r for r in rows if r["track"] == "camera"):
+            cands = [x for x in screens if x["brand"] == cam["brand"] and (
+                abs((x["created_at"] - cam["created_at"]).total_seconds()) <= PAIR_WINDOW_H * 3600
+                or (_stem(x["title"]) and _stem(x["title"]) == _stem(cam["title"])))]
+            if cands:
+                scr = min(cands, key=lambda x: (_stem(x["title"]) != _stem(cam["title"]),
+                                               abs((x["created_at"] - cam["created_at"]).total_seconds())))
+                screens.remove(scr)
+                self.db.execute("UPDATE sources SET status='pairing', updated_at=now() WHERE id = ANY(%s::uuid[])",
+                                ([str(cam["id"]), str(scr["id"])],))
+                a = {"cam_nudge": cam["pair"], "cam_id": str(cam["id"]), "scr_id": str(scr["id"]), "cam_key": cam["r2_key"],
+                     "scr_key": scr["r2_key"], "cam_title": cam["title"], "scr_title": scr["title"]}
+                self.pair_tasks[a["cam_id"]] = (a, self.pair_pool.submit(task_pair, a))
+                log.info("pairing %s with %s", cam["title"], scr["title"])
+            elif cam["age"] >= PAIR_WAIT_S:
+                self.db.execute("UPDATE sources SET pair = coalesce(pair, '{}') || %s WHERE id=%s",
+                                (Jsonb({"camera_only": True}), cam["id"]))
+                log.info("%s: no screen recording after %d s, camera-only", cam["title"], int(cam["age"]))
 
     # ------------------------------------------------------------ 0b. daily sources
     def daily_sources(self) -> None:
@@ -391,7 +493,7 @@ class Orchestrator:
                     "INSERT INTO sources (drive_file_id, title, kind, status, brand, stage_times) VALUES (%s,%s,'daily','planning',%s,"
                     " jsonb_build_object('queued', now(), 'planning', now())) "
                     "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id",
-                    (fid, f"{'DepthMe' if b['brand'] == 'depthme' else 'Dan'} daily {day:%Y-%m-%d}", b["brand"])).fetchone()
+                    (fid, f"{BRAND_DIR.get(b['brand'], b['brand']).split()[0]} daily {day:%Y-%m-%d}", b["brand"])).fetchone()
                 if not row:
                     continue
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
@@ -853,7 +955,7 @@ class Orchestrator:
             if not fresh or time.time() - last < PIECE_ALERT_EVERY_S:
                 continue
             names = ", ".join(f"\"{r['title']}\"" for r in fresh[:4]) + (" ..." if len(fresh) > 4 else "")
-            who = " (DepthMe)" if s["brand"] == "depthme" else ""
+            who = f" ({BRAND_DIR.get(s['brand'], s['brand']).split()[0]})" if s["brand"] != DEFAULT_BRAND else ""
             alert(f"Dan Autopilot: {len(fresh)} more ready for \"{s['title']}\"{who} ({s['ready']}/{s['total']}): "
                   f"{names}. Swipe at {APP_URL}.")
             self.set_state(f"piece_alerted:{s['id']}", json.dumps(sorted(sent | {str(r['id']) for r in fresh})))
@@ -969,7 +1071,11 @@ class Orchestrator:
         if s["kind"] == "daily":
             return True   # a daily source has no raw file or transcript
         need = [s["r2_key"]] if s["r2_key"] else []
-        if s["status"] not in ("uploaded", "transcribing"):
+        partner = self.db.execute("SELECT id FROM sources WHERE id=(SELECT pair_id FROM sources WHERE id=%s) "
+                                  "AND track='screen'", (sid,)).fetchone()
+        if partner and not self.source_ready(partner["id"]):
+            return False   # the screen recording is being restored first
+        if s["status"] not in ("uploaded", "transcribing", "paired"):
             need.append(f"sources/{sid}/transcript.json")
         if all(self.store.exists(k) for k in need):
             self.inputs_ok[sid] = time.time()
@@ -1003,6 +1109,7 @@ class Orchestrator:
             if not st or st["status"] in ("done", "failed"):
                 shutil.rmtree(Path(WORK_DIR, jid), ignore_errors=True)
                 self._clean_later.discard(jid)
+        self.pair_sources()
         self.intake_uploaded()
         self.daily_sources()
         self.sweep_fix_requests()
@@ -1023,7 +1130,8 @@ class Orchestrator:
     def idle(self) -> bool:
         busy = self.db.execute("SELECT count(*) n FROM jobs WHERE status IN ('queued','running')").fetchone()["n"]
         fix = self.db.execute("SELECT count(*) n FROM pieces WHERE status='fix_requested'").fetchone()["n"]
-        open_src = self.db.execute("SELECT count(*) n FROM sources WHERE status IN ('uploaded','planning','rendering')"
+        open_src = self.db.execute("SELECT count(*) n FROM sources WHERE (status IN ('uploaded','planning','rendering') "
+                                   "AND track IS DISTINCT FROM 'screen') OR status='pairing'"
                                    ).fetchone()["n"]
         gpu_waiting = self.db.execute("SELECT count(*) n FROM jobs WHERE status='queued' AND kind = ANY(%s)",
                                       (list(GPU_KINDS),)).fetchone()["n"]
@@ -1032,7 +1140,8 @@ class Orchestrator:
         quiet = self.state("runpod_max_workers") == "0" or self.idle_since is None and self._workers_down()
         if DRIVE_OUT:
             self.drive_sync()
-        return busy == 0 and not self.claude and open_src == 0 and fix == 0 and quiet and not self.drive_tasks
+        return (busy == 0 and not self.claude and open_src == 0 and fix == 0 and quiet and not self.drive_tasks
+                and not self.pair_tasks)
 
     def _workers_down(self) -> bool:
         try:
@@ -1082,6 +1191,7 @@ def main() -> None:
     o.shutdown()
     o.pool.shutdown(wait=False, cancel_futures=True)
     o.drive_pool.shutdown(wait=False, cancel_futures=True)
+    o.pair_pool.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

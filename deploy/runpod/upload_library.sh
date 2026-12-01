@@ -15,7 +15,7 @@ EP="https://s3api-$(printf '%s' "$DC" | tr 'A-Z' 'a-z').runpod.io/"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-if [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+if [ -z "${AWS_ACCESS_KEY_ID:-}" ] && ! aws configure get aws_access_key_id ${AWS_PROFILE:+--profile "$AWS_PROFILE"} >/dev/null 2>&1; then
   read -rp  "RunPod S3 access key (user_...): " AWS_ACCESS_KEY_ID
   read -rsp "RunPod S3 secret (rps_...): " AWS_SECRET_ACCESS_KEY; echo
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY

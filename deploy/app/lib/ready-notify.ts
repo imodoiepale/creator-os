@@ -1,3 +1,4 @@
+import { brandName } from './brands';
 import { q } from './db';
 import { alertReady } from './push';
 import { BRANDS, DEFAULT_BRAND, type Brand } from './brands';

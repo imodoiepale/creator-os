@@ -3,6 +3,7 @@
 // Usage: DATABASE_URL=... LOCAL_STORAGE_DIR=.local/storage node scripts/seed-local.mjs
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,7 +110,7 @@ await client.query(readFileSync(path.join(repo, 'deploy/schema.sql'), 'utf8'));
 // Local stand-ins until they land in deploy/schema.sql (asked of the coordinator / lane C, 2026-11-30):
 // push_subscriptions for web push, and lane C's stage timestamps + ETAs. All re-runnable no-ops once real.
 await client.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, keys jsonb NOT NULL,
-  brand text DEFAULT 'all', user_agent text, created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0)`);
+  brand text DEFAULT 'all' CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'), user_agent text, created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0)`);
 await client.query('TRUNCATE feedback, jobs, pieces, sources, brand_slots, push_subscriptions RESTART IDENTITY CASCADE');
 for (const [n, t, f, r, p] of BRAND_SLOTS)
   await client.query(`INSERT INTO brand_slots (brand, slot, local_time, tz, format, recipe, platforms) VALUES ('depthme',$1,$2,$3,$4,$5,$6)`, [n, t, SLOT_TZ, f, r, p]);
@@ -291,4 +292,16 @@ for (const [r, k] of [['Weak hook', 4], ['Boring middle', 2], ['Captions wrong',
 console.log(`seeded ${posted.length} past posts, 160 conversions, review history`);
 await client.query(`INSERT INTO sources (drive_file_id, title, status, brand, r2_key) VALUES ('app-upload-seed-1','Morning talk on attention (recorded in app)','planning','dan','sources/x/original.mp4'),
   ('app-upload-seed-2','DepthMe: how the evening wind-down works','uploaded','depthme','sources/y/original.mp4')`);
+// James camera/screen pairs: one waiting, one paired with an offset to check (lag nudge), one unmatched.
+{
+  const ins = (t, track, status, pair, ago) => client.query(
+    `INSERT INTO sources (drive_file_id, title, status, brand, r2_key, track, pair, created_at) VALUES ($1,$2,$3,'james',$4,$5,$6, now() - make_interval(mins => $7)) RETURNING id`,
+    [`app-upload-james-${randomUUID()}`, t, status, `sources/j/${randomUUID()}.mp4`, track, pair, ago]).then((r) => r.rows[0].id);
+  await ins('Python decorators explained (camera)', 'camera', 'uploaded', null, 4);
+  const pr = { ok: true, method: 'audio_xcorr', lag_s: 1.84, confidence: 0.41, flags: ['verify_offset'] };
+  const a = await ins('Git rebase in 5 minutes (camera)', 'camera', 'pairing', pr, 9);
+  const b = await ins('Git rebase in 5 minutes (screen)', 'screen', 'pairing', pr, 9);
+  await client.query('UPDATE sources SET pair_id = CASE id WHEN $1::uuid THEN $2::uuid ELSE $1::uuid END WHERE id IN ($1,$2)', [a, b]);
+  await ins('Docker volumes (screen)', 'screen', 'unmatched', { ok: false, reason: 'no camera recorded within 6 h' }, 50);
+}
 await client.end();

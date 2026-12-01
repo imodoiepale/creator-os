@@ -1,0 +1,1290 @@
+[
+ {
+  "file": "4 STRUGGLES THUMBNAIL I.png",
+  "face": {
+   "cx": 0.573,
+   "cy": 0.368,
+   "h_frac": 0.208,
+   "area_pct": 1.8
+  },
+  "lum_thirds": [
+   89.8,
+   91.7,
+   93.5
+  ],
+  "contrast_rms": 57.0,
+  "saturation_mean": 76.9,
+  "white_text_px_pct": 3.08,
+  "gold_px_pct": 6.52,
+  "text_box_left55": [
+   0.069,
+   0.119,
+   0.462,
+   0.592
+  ],
+  "palette": [
+   {
+    "hex": "#4F5252",
+    "share": 0.325
+   },
+   {
+    "hex": "#1C2021",
+    "share": 0.315
+   },
+   {
+    "hex": "#788896",
+    "share": 0.249
+   },
+   {
+    "hex": "#EEA53F",
+    "share": 0.079
+   },
+   {
+    "hex": "#FBFBFB",
+    "share": 0.032
+   }
+  ]
+ },
+ {
+  "file": "DAILY INVOCATIONS THUMBNAIL II.png",
+  "face": {
+   "cx": 0.654,
+   "cy": 0.31,
+   "h_frac": 0.367,
+   "area_pct": 5.2
+  },
+  "lum_thirds": [
+   44.4,
+   83.6,
+   86.2
+  ],
+  "contrast_rms": 61.5,
+  "saturation_mean": 150.5,
+  "white_text_px_pct": 3.51,
+  "gold_px_pct": 5.05,
+  "text_box_left55": [
+   0.067,
+   0.177,
+   0.54,
+   0.649
+  ],
+  "palette": [
+   {
+    "hex": "#0E1314",
+    "share": 0.432
+   },
+   {
+    "hex": "#6F4328",
+    "share": 0.332
+   },
+   {
+    "hex": "#E07212",
+    "share": 0.121
+   },
+   {
+    "hex": "#BF8E74",
+    "share": 0.078
+   },
+   {
+    "hex": "#FBFAF8",
+    "share": 0.037
+   }
+  ]
+ },
+ {
+  "file": "DONT TAKE ANYTHING PERSONALLY THUMBNAIL WAR.png",
+  "face": {
+   "cx": 0.652,
+   "cy": 0.287,
+   "h_frac": 0.373,
+   "area_pct": 5.2
+  },
+  "lum_thirds": [
+   60.5,
+   68.0,
+   67.6
+  ],
+  "contrast_rms": 57.5,
+  "saturation_mean": 94.2,
+  "white_text_px_pct": 5.04,
+  "gold_px_pct": 3.31,
+  "text_box_left55": [
+   0.07,
+   0.182,
+   0.481,
+   0.656
+  ],
+  "palette": [
+   {
+    "hex": "#221A18",
+    "share": 0.539
+   },
+   {
+    "hex": "#5A453F",
+    "share": 0.181
+   },
+   {
+    "hex": "#A83304",
+    "share": 0.169
+   },
+   {
+    "hex": "#CF924D",
+    "share": 0.058
+   },
+   {
+    "hex": "#FCFCFA",
+    "share": 0.053
+   }
+  ]
+ },
+ {
+  "file": "EXPECTATIONS NEW THUMBNAIL.png",
+  "face": {
+   "cx": 0.402,
+   "cy": 0.206,
+   "h_frac": 0.115,
+   "area_pct": 0.5
+  },
+  "lum_thirds": [
+   132.5,
+   131.2,
+   120.6
+  ],
+  "contrast_rms": 57.7,
+  "saturation_mean": 85.2,
+  "white_text_px_pct": 5.34,
+  "gold_px_pct": 1.28,
+  "text_box_left55": [
+   0.046,
+   0.006,
+   0.539,
+   0.606
+  ],
+  "palette": [
+   {
+    "hex": "#76664B",
+    "share": 0.33
+   },
+   {
+    "hex": "#A8968F",
+    "share": 0.283
+   },
+   {
+    "hex": "#3C2F20",
+    "share": 0.2
+   },
+   {
+    "hex": "#E6D8D0",
+    "share": 0.147
+   },
+   {
+    "hex": "#EBC01A",
+    "share": 0.041
+   }
+  ]
+ },
+ {
+  "file": "HOW TO HANDLE EMOTIONS THUMBNAIL.png",
+  "face": {
+   "cx": 0.674,
+   "cy": 0.258,
+   "h_frac": 0.326,
+   "area_pct": 4.5
+  },
+  "lum_thirds": [
+   118.9,
+   126.4,
+   172.4
+  ],
+  "contrast_rms": 71.1,
+  "saturation_mean": 105.1,
+  "white_text_px_pct": 4.2,
+  "gold_px_pct": 6.6,
+  "text_box_left55": [
+   0.064,
+   0.082,
+   0.524,
+   0.964
+  ],
+  "palette": [
+   {
+    "hex": "#CCB499",
+    "share": 0.237
+   },
+   {
+    "hex": "#372318",
+    "share": 0.235
+   },
+   {
+    "hex": "#917057",
+    "share": 0.229
+   },
+   {
+    "hex": "#F8F3ED",
+    "share": 0.159
+   },
+   {
+    "hex": "#ED7608",
+    "share": 0.14
+   }
+  ]
+ },
+ {
+  "file": "LUMPI RIVER THUMBNAIL.png",
+  "face": {
+   "cx": 0.685,
+   "cy": 0.488,
+   "h_frac": 0.098,
+   "area_pct": 0.4
+  },
+  "lum_thirds": [
+   55.5,
+   74.5,
+   37.4
+  ],
+  "contrast_rms": 56.1,
+  "saturation_mean": 93.8,
+  "white_text_px_pct": 4.17,
+  "gold_px_pct": 3.99,
+  "text_box_left55": [
+   0.072,
+   0.167,
+   0.542,
+   0.846
+  ],
+  "palette": [
+   {
+    "hex": "#151415",
+    "share": 0.49
+   },
+   {
+    "hex": "#373431",
+    "share": 0.294
+   },
+   {
+    "hex": "#95471F",
+    "share": 0.129
+   },
+   {
+    "hex": "#F9F9F9",
+    "share": 0.044
+   },
+   {
+    "hex": "#ECA237",
+    "share": 0.042
+   }
+  ]
+ },
+ {
+  "file": "MONK LIFE Q&A THUMBNAIL II.png",
+  "face": {
+   "cx": 0.632,
+   "cy": 0.256,
+   "h_frac": 0.35,
+   "area_pct": 4.9
+  },
+  "lum_thirds": [
+   67.4,
+   100.6,
+   104.0
+  ],
+  "contrast_rms": 58.4,
+  "saturation_mean": 142.2,
+  "white_text_px_pct": 4.76,
+  "gold_px_pct": 3.83,
+  "text_box_left55": [
+   0.071,
+   0.045,
+   0.541,
+   0.668
+  ],
+  "palette": [
+   {
+    "hex": "#563E2A",
+    "share": 0.329
+   },
+   {
+    "hex": "#936344",
+    "share": 0.227
+   },
+   {
+    "hex": "#1C150E",
+    "share": 0.223
+   },
+   {
+    "hex": "#F5820B",
+    "share": 0.172
+   },
+   {
+    "hex": "#FCFCFC",
+    "share": 0.049
+   }
+  ]
+ },
+ {
+  "file": "OFFICIAL YOUR EGO THUMBNAIL.jpg",
+  "face": {
+   "cx": 0.667,
+   "cy": 0.308,
+   "h_frac": 0.142,
+   "area_pct": 0.8
+  },
+  "lum_thirds": [
+   104.0,
+   87.1,
+   90.5
+  ],
+  "contrast_rms": 72.2,
+  "saturation_mean": 99.4,
+  "white_text_px_pct": 6.49,
+  "gold_px_pct": 2.75,
+  "text_box_left55": [
+   0.056,
+   0.044,
+   0.506,
+   0.727
+  ],
+  "palette": [
+   {
+    "hex": "#1E1510",
+    "share": 0.341
+   },
+   {
+    "hex": "#643923",
+    "share": 0.244
+   },
+   {
+    "hex": "#8A6E61",
+    "share": 0.171
+   },
+   {
+    "hex": "#CCB18D",
+    "share": 0.163
+   },
+   {
+    "hex": "#E8F6F4",
+    "share": 0.081
+   }
+  ]
+ },
+ {
+  "file": "POSITIVE AFFIRMATIONS THUMBNAIL.png",
+  "face": {
+   "cx": 0.731,
+   "cy": 0.398,
+   "h_frac": 0.344,
+   "area_pct": 4.6
+  },
+  "lum_thirds": [
+   63.9,
+   74.6,
+   93.7
+  ],
+  "contrast_rms": 66.0,
+  "saturation_mean": 118.9,
+  "white_text_px_pct": 4.54,
+  "gold_px_pct": 7.61,
+  "text_box_left55": [
+   0.067,
+   0.172,
+   0.519,
+   0.756
+  ],
+  "palette": [
+   {
+    "hex": "#080F0F",
+    "share": 0.31
+   },
+   {
+    "hex": "#6E5F57",
+    "share": 0.247
+   },
+   {
+    "hex": "#2C322F",
+    "share": 0.234
+   },
+   {
+    "hex": "#EE8A16",
+    "share": 0.156
+   },
+   {
+    "hex": "#FAFAFA",
+    "share": 0.053
+   }
+  ]
+ },
+ {
+  "file": "REST THUMBNAIL II.png",
+  "face": {
+   "cx": 0.56,
+   "cy": 0.259,
+   "h_frac": 0.296,
+   "area_pct": 3.4
+  },
+  "lum_thirds": [
+   81.1,
+   93.3,
+   79.9
+  ],
+  "contrast_rms": 62.1,
+  "saturation_mean": 114.8,
+  "white_text_px_pct": 7.05,
+  "gold_px_pct": 4.03,
+  "text_box_left55": [
+   0.054,
+   0.254,
+   0.541,
+   0.935
+  ],
+  "palette": [
+   {
+    "hex": "#251B1F",
+    "share": 0.393
+   },
+   {
+    "hex": "#704539",
+    "share": 0.267
+   },
+   {
+    "hex": "#D04D07",
+    "share": 0.159
+   },
+   {
+    "hex": "#B57E53",
+    "share": 0.103
+   },
+   {
+    "hex": "#FCF9F6",
+    "share": 0.077
+   }
+  ]
+ },
+ {
+  "file": "THE 5 HINDRANCES THUMBNAIL.png",
+  "face": {
+   "cx": 0.629,
+   "cy": 0.256,
+   "h_frac": 0.355,
+   "area_pct": 5.1
+  },
+  "lum_thirds": [
+   81.8,
+   112.1,
+   122.7
+  ],
+  "contrast_rms": 51.9,
+  "saturation_mean": 147.7,
+  "white_text_px_pct": 2.59,
+  "gold_px_pct": 4.41,
+  "text_box_left55": [
+   0.068,
+   0.123,
+   0.531,
+   0.933
+  ],
+  "palette": [
+   {
+    "hex": "#765139",
+    "share": 0.31
+   },
+   {
+    "hex": "#412510",
+    "share": 0.263
+   },
+   {
+    "hex": "#EA8219",
+    "share": 0.246
+   },
+   {
+    "hex": "#8E9498",
+    "share": 0.154
+   },
+   {
+    "hex": "#FCFCFC",
+    "share": 0.027
+   }
+  ]
+ },
+ {
+  "file": "THE ULTILMATE MEDITATION GUIDE THUMBNAIL.png",
+  "face": {
+   "cx": 0.666,
+   "cy": 0.189,
+   "h_frac": 0.181,
+   "area_pct": 1.4
+  },
+  "lum_thirds": [
+   56.6,
+   81.4,
+   63.1
+  ],
+  "contrast_rms": 62.7,
+  "saturation_mean": 91.5,
+  "white_text_px_pct": 2.6,
+  "gold_px_pct": 3.7,
+  "text_box_left55": [
+   0.062,
+   0.1,
+   0.539,
+   0.462
+  ],
+  "palette": [
+   {
+    "hex": "#181311",
+    "share": 0.543
+   },
+   {
+    "hex": "#5E4B44",
+    "share": 0.182
+   },
+   {
+    "hex": "#E84912",
+    "share": 0.141
+   },
+   {
+    "hex": "#CA9C6A",
+    "share": 0.091
+   },
+   {
+    "hex": "#F5EAE4",
+    "share": 0.043
+   }
+  ]
+ },
+ {
+  "file": "YOU ARE NOT YOUR IDENTITY THUMBNAIL..png",
+  "face": {
+   "cx": 0.616,
+   "cy": 0.443,
+   "h_frac": 0.093,
+   "area_pct": 0.3
+  },
+  "lum_thirds": [
+   108.1,
+   144.4,
+   163.8
+  ],
+  "contrast_rms": 70.6,
+  "saturation_mean": 109.3,
+  "white_text_px_pct": 3.06,
+  "gold_px_pct": 17.24,
+  "text_box_left55": [
+   0.017,
+   0.119,
+   0.537,
+   0.992
+  ],
+  "palette": [
+   {
+    "hex": "#39291D",
+    "share": 0.242
+   },
+   {
+    "hex": "#D7AC69",
+    "share": 0.22
+   },
+   {
+    "hex": "#7F6448",
+    "share": 0.188
+   },
+   {
+    "hex": "#F5F5F6",
+    "share": 0.177
+   },
+   {
+    "hex": "#C98D22",
+    "share": 0.173
+   }
+  ]
+ },
+ {
+  "file": "why you feel trapped Thumbnail.jpg",
+  "face": {
+   "cx": 0.604,
+   "cy": 0.383,
+   "h_frac": 0.217,
+   "area_pct": 2.0
+  },
+  "lum_thirds": [
+   103.6,
+   121.8,
+   162.1
+  ],
+  "contrast_rms": 53.4,
+  "saturation_mean": 95.8,
+  "white_text_px_pct": 3.55,
+  "gold_px_pct": 9.1,
+  "text_box_left55": [
+   0.057,
+   0.125,
+   0.491,
+   0.984
+  ],
+  "palette": [
+   {
+    "hex": "#B7B19E",
+    "share": 0.331
+   },
+   {
+    "hex": "#4B3C31",
+    "share": 0.272
+   },
+   {
+    "hex": "#92713F",
+    "share": 0.251
+   },
+   {
+    "hex": "#E66711",
+    "share": 0.11
+   },
+   {
+    "hex": "#FDFDFD",
+    "share": 0.036
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/5 MINUTES TO CALM YOUR MIND THUMBNAIL.png",
+  "face": {
+   "cx": 0.767,
+   "cy": 0.237,
+   "h_frac": 0.179,
+   "area_pct": 1.3
+  },
+  "lum_thirds": [
+   52.1,
+   84.4,
+   73.9
+  ],
+  "contrast_rms": 52.5,
+  "saturation_mean": 179.4,
+  "white_text_px_pct": 2.68,
+  "gold_px_pct": 3.54,
+  "text_box_left55": [
+   0.067,
+   0.206,
+   0.539,
+   0.786
+  ],
+  "palette": [
+   {
+    "hex": "#1D0F09",
+    "share": 0.305
+   },
+   {
+    "hex": "#522918",
+    "share": 0.268
+   },
+   {
+    "hex": "#8C451F",
+    "share": 0.204
+   },
+   {
+    "hex": "#C6732B",
+    "share": 0.195
+   },
+   {
+    "hex": "#FDFCFC",
+    "share": 0.028
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/CALM YOUR MIND IN 15 MINUTES THUMBNAIL.png",
+  "face": {
+   "cx": 0.693,
+   "cy": 0.214,
+   "h_frac": 0.186,
+   "area_pct": 1.4
+  },
+  "lum_thirds": [
+   47.1,
+   86.5,
+   94.4
+  ],
+  "contrast_rms": 65.4,
+  "saturation_mean": 180.0,
+  "white_text_px_pct": 3.97,
+  "gold_px_pct": 3.61,
+  "text_box_left55": [
+   0.07,
+   0.148,
+   0.545,
+   0.894
+  ],
+  "palette": [
+   {
+    "hex": "#100A05",
+    "share": 0.344
+   },
+   {
+    "hex": "#AB4E17",
+    "share": 0.273
+   },
+   {
+    "hex": "#552913",
+    "share": 0.189
+   },
+   {
+    "hex": "#E6912D",
+    "share": 0.152
+   },
+   {
+    "hex": "#FDFBFA",
+    "share": 0.042
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/EVERYTHING HAS A CHECKOUT DATE THUMBNAIL.png",
+  "face": {
+   "cx": 0.846,
+   "cy": 0.355,
+   "h_frac": 0.306,
+   "area_pct": 3.7
+  },
+  "lum_thirds": [
+   36.8,
+   67.7,
+   41.2
+  ],
+  "contrast_rms": 54.7,
+  "saturation_mean": 154.0,
+  "white_text_px_pct": 2.89,
+  "gold_px_pct": 4.38,
+  "text_box_left55": [
+   0.069,
+   0.186,
+   0.541,
+   0.827
+  ],
+  "palette": [
+   {
+    "hex": "#090C0C",
+    "share": 0.478
+   },
+   {
+    "hex": "#39261A",
+    "share": 0.246
+   },
+   {
+    "hex": "#813D1C",
+    "share": 0.147
+   },
+   {
+    "hex": "#D47522",
+    "share": 0.097
+   },
+   {
+    "hex": "#FBFBF9",
+    "share": 0.031
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/STOP OVERTHINKING THUMBNAIL.png",
+  "face": {
+   "cx": 0.696,
+   "cy": 0.219,
+   "h_frac": 0.185,
+   "area_pct": 1.4
+  },
+  "lum_thirds": [
+   36.2,
+   52.7,
+   53.7
+  ],
+  "contrast_rms": 57.5,
+  "saturation_mean": 166.1,
+  "white_text_px_pct": 1.72,
+  "gold_px_pct": 4.67,
+  "text_box_left55": [
+   0.069,
+   0.018,
+   0.534,
+   0.656
+  ],
+  "palette": [
+   {
+    "hex": "#0C0B0A",
+    "share": 0.608
+   },
+   {
+    "hex": "#602D1C",
+    "share": 0.18
+   },
+   {
+    "hex": "#CA4308",
+    "share": 0.114
+   },
+   {
+    "hex": "#E0A521",
+    "share": 0.076
+   },
+   {
+    "hex": "#F7F7F2",
+    "share": 0.022
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/STOP THE STORIES IN YOUR HEAD THUMBNAIL.png",
+  "face": {
+   "cx": 0.706,
+   "cy": 0.443,
+   "h_frac": 0.111,
+   "area_pct": 0.5
+  },
+  "lum_thirds": [
+   59.9,
+   97.3,
+   119.5
+  ],
+  "contrast_rms": 70.3,
+  "saturation_mean": 114.5,
+  "white_text_px_pct": 3.72,
+  "gold_px_pct": 3.19,
+  "text_box_left55": [
+   0.069,
+   0.249,
+   0.434,
+   0.72
+  ],
+  "palette": [
+   {
+    "hex": "#1B1318",
+    "share": 0.378
+   },
+   {
+    "hex": "#584C4C",
+    "share": 0.217
+   },
+   {
+    "hex": "#77818C",
+    "share": 0.148
+   },
+   {
+    "hex": "#CE9454",
+    "share": 0.142
+   },
+   {
+    "hex": "#DCDDD1",
+    "share": 0.114
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/STOP WAITING START LIVING THUMBNAIL.png",
+  "face": {
+   "cx": 0.761,
+   "cy": 0.242,
+   "h_frac": 0.248,
+   "area_pct": 2.5
+  },
+  "lum_thirds": [
+   92.4,
+   96.9,
+   57.9
+  ],
+  "contrast_rms": 64.2,
+  "saturation_mean": 114.7,
+  "white_text_px_pct": 4.05,
+  "gold_px_pct": 5.92,
+  "text_box_left55": [
+   0.069,
+   0.131,
+   0.538,
+   0.946
+  ],
+  "palette": [
+   {
+    "hex": "#131516",
+    "share": 0.423
+   },
+   {
+    "hex": "#6685A1",
+    "share": 0.285
+   },
+   {
+    "hex": "#625040",
+    "share": 0.173
+   },
+   {
+    "hex": "#D08F32",
+    "share": 0.075
+   },
+   {
+    "hex": "#FDFCF9",
+    "share": 0.044
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 3 CHANNELS OF YOUR MIND THUMBNAIL.png",
+  "face": {
+   "cx": 0.725,
+   "cy": 0.367,
+   "h_frac": 0.195,
+   "area_pct": 1.6
+  },
+  "lum_thirds": [
+   46.9,
+   81.6,
+   62.3
+  ],
+  "contrast_rms": 67.7,
+  "saturation_mean": 181.2,
+  "white_text_px_pct": 2.79,
+  "gold_px_pct": 8.25,
+  "text_box_left55": [
+   0.073,
+   0.139,
+   0.545,
+   0.738
+  ],
+  "palette": [
+   {
+    "hex": "#08100E",
+    "share": 0.534
+   },
+   {
+    "hex": "#5C3E25",
+    "share": 0.206
+   },
+   {
+    "hex": "#C76A19",
+    "share": 0.136
+   },
+   {
+    "hex": "#EAB841",
+    "share": 0.094
+   },
+   {
+    "hex": "#FCFCF9",
+    "share": 0.03
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 3 LEVELS OF SAMADHI THUMBNAIL V2.png",
+  "face": {
+   "cx": 0.704,
+   "cy": 0.483,
+   "h_frac": 0.094,
+   "area_pct": 0.4
+  },
+  "lum_thirds": [
+   80.6,
+   80.3,
+   85.0
+  ],
+  "contrast_rms": 50.6,
+  "saturation_mean": 109.7,
+  "white_text_px_pct": 2.96,
+  "gold_px_pct": 7.1,
+  "text_box_left55": [
+   0.075,
+   0.044,
+   0.516,
+   0.978
+  ],
+  "palette": [
+   {
+    "hex": "#2A2622",
+    "share": 0.463
+   },
+   {
+    "hex": "#9C601B",
+    "share": 0.256
+   },
+   {
+    "hex": "#545B5E",
+    "share": 0.143
+   },
+   {
+    "hex": "#A69165",
+    "share": 0.107
+   },
+   {
+    "hex": "#FDFDFD",
+    "share": 0.03
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 3 LEVELS OF SAMADHI THUMBNAIL V3.png",
+  "face": {
+   "cx": 0.592,
+   "cy": 0.251,
+   "h_frac": 0.131,
+   "area_pct": 0.7
+  },
+  "lum_thirds": [
+   33.2,
+   69.2,
+   61.4
+  ],
+  "contrast_rms": 55.2,
+  "saturation_mean": 174.8,
+  "white_text_px_pct": 2.95,
+  "gold_px_pct": 4.48,
+  "text_box_left55": [
+   0.073,
+   0.042,
+   0.539,
+   0.811
+  ],
+  "palette": [
+   {
+    "hex": "#0A0B08",
+    "share": 0.407
+   },
+   {
+    "hex": "#442A14",
+    "share": 0.295
+   },
+   {
+    "hex": "#944E1A",
+    "share": 0.211
+   },
+   {
+    "hex": "#DB8E25",
+    "share": 0.057
+   },
+   {
+    "hex": "#FDFDFB",
+    "share": 0.031
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 3 LEVELS OF SAMADHI THUMBNAIL.png",
+  "face": {
+   "cx": 0.704,
+   "cy": 0.484,
+   "h_frac": 0.095,
+   "area_pct": 0.4
+  },
+  "lum_thirds": [
+   75.0,
+   78.1,
+   82.8
+  ],
+  "contrast_rms": 57.0,
+  "saturation_mean": 131.7,
+  "white_text_px_pct": 2.96,
+  "gold_px_pct": 7.2,
+  "text_box_left55": [
+   0.075,
+   0.044,
+   0.527,
+   0.979
+  ],
+  "palette": [
+   {
+    "hex": "#1D1815",
+    "share": 0.411
+   },
+   {
+    "hex": "#A96516",
+    "share": 0.279
+   },
+   {
+    "hex": "#424F52",
+    "share": 0.177
+   },
+   {
+    "hex": "#A39876",
+    "share": 0.102
+   },
+   {
+    "hex": "#FDFDFD",
+    "share": 0.03
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 5 AGGREGATES WHO AM I THUMBNAIL.png",
+  "face": {
+   "cx": 0.641,
+   "cy": 0.266,
+   "h_frac": 0.157,
+   "area_pct": 1.1
+  },
+  "lum_thirds": [
+   43.7,
+   68.6,
+   81.0
+  ],
+  "contrast_rms": 56.4,
+  "saturation_mean": 147.1,
+  "white_text_px_pct": 1.64,
+  "gold_px_pct": 3.67,
+  "text_box_left55": [
+   0.071,
+   0.23,
+   0.531,
+   0.687
+  ],
+  "palette": [
+   {
+    "hex": "#19110C",
+    "share": 0.465
+   },
+   {
+    "hex": "#5C3E20",
+    "share": 0.269
+   },
+   {
+    "hex": "#536E88",
+    "share": 0.123
+   },
+   {
+    "hex": "#CF8E4D",
+    "share": 0.122
+   },
+   {
+    "hex": "#F8F7F1",
+    "share": 0.022
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE 5 AGGREGATES WHO YOU REALLY ARE THUMBNAIL.png",
+  "face": {
+   "cx": 0.641,
+   "cy": 0.266,
+   "h_frac": 0.157,
+   "area_pct": 1.1
+  },
+  "lum_thirds": [
+   45.6,
+   70.0,
+   81.0
+  ],
+  "contrast_rms": 58.0,
+  "saturation_mean": 146.1,
+  "white_text_px_pct": 2.16,
+  "gold_px_pct": 3.62,
+  "text_box_left55": [
+   0.071,
+   0.233,
+   0.529,
+   0.69
+  ],
+  "palette": [
+   {
+    "hex": "#19120D",
+    "share": 0.47
+   },
+   {
+    "hex": "#5D3F20",
+    "share": 0.258
+   },
+   {
+    "hex": "#536D88",
+    "share": 0.124
+   },
+   {
+    "hex": "#D08F4E",
+    "share": 0.121
+   },
+   {
+    "hex": "#F9F8F4",
+    "share": 0.027
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/THE MIND THAT ALWAYS WANTS MORE THUMBNAIL.png",
+  "face": {
+   "cx": 0.776,
+   "cy": 0.3,
+   "h_frac": 0.164,
+   "area_pct": 1.0
+  },
+  "lum_thirds": [
+   15.8,
+   37.1,
+   35.9
+  ],
+  "contrast_rms": 45.0,
+  "saturation_mean": 202.6,
+  "white_text_px_pct": 1.01,
+  "gold_px_pct": 2.46,
+  "text_box_left55": [
+   0.075,
+   0.213,
+   0.527,
+   0.9
+  ],
+  "palette": [
+   {
+    "hex": "#050C10",
+    "share": 0.761
+   },
+   {
+    "hex": "#552114",
+    "share": 0.125
+   },
+   {
+    "hex": "#905021",
+    "share": 0.064
+   },
+   {
+    "hex": "#DEA657",
+    "share": 0.036
+   },
+   {
+    "hex": "#F1E9C9",
+    "share": 0.014
+   }
+  ]
+ },
+ {
+  "file": "NEW THUMBNAILS/WHY YOU CANNOT BE YOURSELF THUMBNAIL.png",
+  "face": {
+   "cx": 0.668,
+   "cy": 0.219,
+   "h_frac": 0.245,
+   "area_pct": 2.6
+  },
+  "lum_thirds": [
+   63.5,
+   107.6,
+   127.5
+  ],
+  "contrast_rms": 72.5,
+  "saturation_mean": 175.7,
+  "white_text_px_pct": 6.5,
+  "gold_px_pct": 5.97,
+  "text_box_left55": [
+   0.072,
+   0.135,
+   0.542,
+   0.799
+  ],
+  "palette": [
+   {
+    "hex": "#210A04",
+    "share": 0.308
+   },
+   {
+    "hex": "#764A27",
+    "share": 0.271
+   },
+   {
+    "hex": "#CF8C27",
+    "share": 0.237
+   },
+   {
+    "hex": "#BF9B7B",
+    "share": 0.109
+   },
+   {
+    "hex": "#F9F8F7",
+    "share": 0.075
+   }
+  ]
+ }
+]

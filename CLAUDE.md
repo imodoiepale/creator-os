@@ -24,3 +24,6 @@ Researching the niche (top creators, what's working, their hooks, transitions an
 When Dan names a brand or app (Uber, DiDi, Alipay...) or any graphic / text placement for TikTok, Reels or Shorts ("safe zone", "keep the top and right empty", "logos"): use the `dan-brand-callouts` skill (`.claude/skills/dan-brand-callouts/SKILL.md`).
 
 More angles, livelier 360 framing, "show what he's looking at", tiny planet / whip / swing shots, choosing and switching 360 angles live, or trying many edit styles/recipes on one video (the Angle Studio): use the `dan-360-angles` skill (`.claude/skills/dan-360-angles/SKILL.md`); it plugs into `dan-masterpiece-edit`'s shots.
+
+Titles, descriptions, captions, hashtags, SEO tags or chapters for any piece (Dan, DepthMe or James; "SEO", "best title", the app's regenerate buttons): use the `dan-seo` skill (`.claude/skills/dan-seo/SKILL.md`); formats from `research/seo/CHATGPT_SEO_CHAT.md`, checks in `scripts/seo.py`.
+YouTube thumbnails ("thumbnail for this", "thumbnail options", every finished long-form): use the `dan-thumbnails` skill (`.claude/skills/dan-thumbnails/SKILL.md`); measured bible in its `references/`, builder in `PROCESSED THUMBNAILS/_studio`. Never spend Higgsfield credits without showing the estimate and getting a yes.
