@@ -1249,7 +1249,8 @@ class Orchestrator:
                     "meta = coalesce(meta,'{}') || %s, updated_at=now() WHERE id=%s",
                     (res["format"], res["duration_s"], f"pieces/{s['piece_id']}/video.mp4",
                      f"pieces/{s['piece_id']}/thumb.jpg",
-                     Jsonb({"ugc": True, "grade": res["grade"], "creator_file": s["title"], "repurposed": []}),
+                     Jsonb({"ugc": True, "grade": res["grade"], "creator_file": s["title"], "repurposed": [],
+                           "creator": s["title"].split(" / ")[0] if " / " in s["title"] else None}),
                      s["piece_id"]))
                 self.db.execute("UPDATE sources SET status='done', kind='ugc', updated_at=now() WHERE id=%s", (sid,))
             log.info("ugc %s -> piece %s ready", s["title"], s["piece_id"])

@@ -30,13 +30,16 @@ async function withUrls(rows: Row[]): Promise<Piece[]> {
   );
 }
 
-export async function readyFeed(format: Format | null, sourceId: string | null, brand: Brand | null = null): Promise<Piece[]> {
+/** One story per creator (UGC: the Drive subfolder) or per source. SQL over pieces p JOIN sources s. */
+export const STORY_KEY = `coalesce(p.meta->>'creator', CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) END, s.id::text)`;
+
+export async function readyFeed(format: Format | null, story: string | null, brand: Brand | null = null): Promise<Piece[]> {
   const rows = await q<Row>(
-    `SELECT ${PIECE_COLS} FROM pieces p JOIN sources s ON s.id = p.source_id
-     WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::uuid IS NULL OR p.source_id = $2::uuid)
+    `SELECT ${PIECE_COLS}, ${STORY_KEY} AS story FROM pieces p JOIN sources s ON s.id = p.source_id
+     WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::text IS NULL OR ${STORY_KEY} = $2)
        AND ($3::text IS NULL OR p.brand = $3)
      ORDER BY p.created_at DESC, p.id LIMIT 300`,
-    [format, sourceId, brand],
+    [format, story, brand],
   );
   return withUrls(rows);
 }
@@ -81,9 +84,10 @@ export async function stats(brand: Brand | null = null): Promise<Stats> {
     [brand],
   );
   const sources = await q<{ id: string; title: string; ready: number }>(
-    `SELECT s.id, s.title, count(p.id)::int AS ready FROM sources s
+    `SELECT ${STORY_KEY} AS id, min(CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) ELSE s.title END) AS title,
+            count(p.id)::int AS ready FROM sources s
      JOIN pieces p ON p.source_id = s.id AND p.status = 'ready' AND ($1::text IS NULL OR p.brand = $1)
-     GROUP BY s.id, s.title ORDER BY max(p.created_at) DESC`,
+     GROUP BY 1 ORDER BY max(p.created_at) DESC`,
     [brand],
   );
   const [daily, caps] = await Promise.all([dailySlates(brand), capUse(brand)]);

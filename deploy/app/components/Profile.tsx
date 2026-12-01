@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { InstallApp } from './InstallApp';
 import type { Piece } from '@/lib/types';
 import { BRANDS } from '@/lib/brands';
 import { api, compact, withBrand } from './api';
@@ -62,6 +63,7 @@ export function Profile() {
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
         <button className="prof-btn" onClick={() => nav.setTab('queue')}>Queue{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
         <button className="prof-btn" onClick={() => nav.push({ kind: 'rules' })}>Rules</button>
+        <InstallApp />
       </div>
 
       <div className="prof-push"><PushToggle /></div>

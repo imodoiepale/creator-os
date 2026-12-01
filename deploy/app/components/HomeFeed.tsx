@@ -7,6 +7,7 @@ import { useReview, type Hooks } from './review';
 import { PostCard } from './PostCard';
 import { AppHeader } from './AppHeader';
 import { DailySlates } from './DailySlate';
+import { StoryViewer } from './StoryViewer';
 
 type F = 'all' | '9x16' | '16x9' | '4x5';
 const SRC_KEY = 'dan.source';
@@ -20,6 +21,7 @@ export function HomeFeed() {
   const [source, setSource] = useState<string | null>(null);
   const [pieces, setPieces] = useState<Piece[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ id: string; title: string } | null>(null);
 
   useEffect(() => {
     try { setSource(localStorage.getItem(SRC_KEY)); } catch {}
@@ -81,13 +83,17 @@ export function HomeFeed() {
           <span className="story-name">Everything</span>
         </button>
         {stats?.sources.map((s) => (
-          <button role="listitem" key={s.id} className={`story ${source === s.id ? 'on' : ''}`} onClick={() => pick(source === s.id ? null : s.id)}>
+          <button role="listitem" key={s.id} className={`story ${source === s.id ? 'on' : ''}`} title={s.title}
+            onClick={() => setViewing({ id: s.id, title: s.title.split(/[-–|]/)[0].trim() })}
+            onContextMenu={(e) => { e.preventDefault(); pick(source === s.id ? null : s.id); }}>
             <span className={`story-ring ${s.ready ? 'fresh' : ''}`}><span className="story-av">{s.title.trim()[0]}</span></span>
             <span className="story-name">{s.title.split(/[-–|]/)[0].trim()}</span>
             <span className="story-n">{s.ready}</span>
           </button>
         ))}
       </div>
+
+      {viewing && <StoryViewer story={viewing.id} title={viewing.title} brand={brand} onClose={() => { setViewing(null); load(); }} />}
 
       <DailySlates daily={stats?.daily} />
 

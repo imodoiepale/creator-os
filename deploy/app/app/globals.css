@@ -856,3 +856,35 @@ body.vp-pseudo .tabbar, body.vp-pseudo .appbar2 { visibility: hidden; }
   .media:not(.m169) { max-height: calc(100dvh - var(--tab-h) - 60px); }
   .media:not(.m169) video, .media:not(.m169) img { object-fit: contain; background: #000; }
 }
+
+/* carousel arrows: always on desktop, on phones a light hint (swipe still works) */
+.car-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%; border: 0;
+  background: rgba(255,255,255,.88); color: #000; font-size: 24px; line-height: 1; display: grid; place-items: center; z-index: 3;
+  box-shadow: 0 2px 10px rgba(0,0,0,.35); cursor: pointer; opacity: .85; }
+.car-nav.prev { left: 10px; } .car-nav.next { right: 10px; }
+.car-nav:hover { opacity: 1; }
+@media (hover: none) { .car-nav { width: 30px; height: 30px; font-size: 20px; opacity: .55; } }
+
+/* story viewer (one creator / source at a time) */
+.story-view { position: fixed; inset: 0; z-index: 80; background: #000; display: flex; flex-direction: column; padding-top: var(--st); }
+.sv-bars { display: flex; gap: 3px; padding: 8px 10px 0; }
+.sv-bar { flex: 1; height: 2.5px; background: rgba(255,255,255,.28); border-radius: 2px; overflow: hidden; }
+.sv-bar i { display: block; height: 100%; background: #fff; }
+.sv-head { display: flex; align-items: center; gap: 10px; padding: 10px 8px 8px 14px; }
+.sv-head b { font-size: 15px; } .sv-head span { color: var(--muted); font-size: 13px; flex: 1; }
+.sv-icon { width: 40px; height: 40px; display: grid; place-items: center; color: #fff; background: none; border: 0; }
+.sv-media { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
+.sv-media video, .sv-media img { max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; border-radius: 10px; }
+.sv-tap { position: absolute; top: 0; bottom: 0; width: 35%; background: none; border: 0; }
+.sv-tap.left { left: 0; } .sv-tap.right { right: 0; }
+.sv-empty { color: var(--muted); }
+.sv-foot { padding: 10px 14px calc(14px + var(--sb)); max-width: 640px; width: 100%; margin: 0 auto; }
+.sv-cap { font-size: 14px; color: #ddd; margin: 0 0 10px; line-height: 1.4; }
+.sv-acts { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+.sv-act { display: flex; align-items: center; justify-content: center; gap: 6px; height: 46px; border-radius: 14px; border: 0;
+  background: var(--fill-2); color: #fff; font-weight: 700; font-size: 14px; }
+.sv-act.approve { background: var(--yellow); color: #000; }
+@media (min-width: 1024px) { .story-view { left: 84px; } }
+
+.prof-btn.install { background: var(--yellow); color: #000; }
+.install-help { grid-column: 1 / -1; margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }

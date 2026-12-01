@@ -220,20 +220,27 @@ function CarouselMedia({ piece, onIndex, onDoubleTap }: { piece: Piece; onIndex:
     embla.on('select', on);
     return () => void embla.off('select', on);
   }, [embla, onIndex]);
+  useEffect(() => { embla?.reInit(); }, [embla, slides.length]);
   const tap = useTaps(() => {}, onDoubleTap);
   const v = encodeURIComponent(piece.slides?.rendered_at || piece.updated_at);
+  const go = (d: number) => (e: React.MouseEvent) => { e.stopPropagation(); if (d < 0) embla?.scrollPrev(); else embla?.scrollNext(); };
   return (
-    <div className={`media ${piece.slides?.aspect === '3x4' ? 'm34' : 'm45'} carousel`} onClick={tap}>
+    <div className={`media ${piece.slides?.aspect === '3x4' ? 'm34' : 'm45'} carousel`} onClick={tap}
+      tabIndex={0} aria-roledescription="carousel" aria-label={`Carousel, slide ${i + 1} of ${slides.length}`}
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft') embla?.scrollPrev(); if (e.key === 'ArrowRight') embla?.scrollNext(); }}>
       <div className="embla" ref={emblaRef}>
         <div className="embla-track">
-          {slides.map((s, k) => (
-            <div className="embla-slide" key={s.n}>
-              {Math.abs(k - i) <= 1 ? <img src={`/api/carousel/${piece.id}/slide/${s.n}?v=${v}`} alt={`Slide ${s.n}`} draggable={false} /> : null}
+          {/* the slide route renumbers slides 1..N (normalizeSlides), so the index is the slide number */}
+          {slides.map((_, k) => (
+            <div className="embla-slide" key={k}>
+              {Math.abs(k - i) <= 1 ? <img src={`/api/carousel/${piece.id}/slide/${k + 1}?v=${v}`} alt={`Slide ${k + 1}`} draggable={false} /> : null}
             </div>
           ))}
         </div>
       </div>
-      {/* the slides carry their own n/N counter, like the posted carousel will */}
+      {i > 0 && <button className="car-nav prev" aria-label="Previous slide" onClick={go(-1)}>‹</button>}
+      {i < slides.length - 1 && <button className="car-nav next" aria-label="Next slide" onClick={go(1)}>›</button>}
+      {slides.length > 1 && <span className="media-badge">{i + 1}/{slides.length}</span>}
     </div>
   );
 }
