@@ -86,7 +86,7 @@ RUN uv python install "$PYTHON_VERSION" \
  && python -c "import faster_whisper, ctranslate2, onnxruntime, cv2, numpy, runpod, boto3; print('py ok', onnxruntime.get_available_providers())"
 
 # Whisper models baked in (no download at cold start); WhisperModel("large-v3") etc. find them in $HF_HOME
-RUN for m in $WHISPER_MODELS; do python -c "import sys; from huggingface_hub import snapshot_download as s; n, r = sys.argv[1].split('@'); print(s('Systran/faster-whisper-' + n, revision=r))" "$m"; done \
+RUN for m in $WHISPER_MODELS; do python -c "import sys; from huggingface_hub import snapshot_download as s; n, r = sys.argv[1].split('@'); p = s('Systran/faster-whisper-' + n, revision=r); import pathlib; ref = pathlib.Path(p).parents[1] / 'refs' / 'main'; ref.parent.mkdir(parents=True, exist_ok=True); ref.write_text(r); print(p)" "$m"; done \
  && HF_HUB_OFFLINE=1 python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8'); print('whisper cache ok')"
 ENV HF_HUB_OFFLINE=1
 
