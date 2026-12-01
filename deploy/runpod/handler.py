@@ -54,6 +54,23 @@ DAN_ASSETS = _default("DAN_ASSETS", "/assets", REPO / "library")
 VOLUME_ASSETS = os.environ.get("DAN_VOLUME_ASSETS", "/runpod-volume/assets")  # big assets on a network volume
 
 
+ASSET_REF = re.compile(r"/assets/([A-Za-z0-9_.-]+)")  # top-level folders only: deeper names may hold spaces
+
+
+def missing_assets(script: Path) -> list:
+    """The /assets/<dir> folders a render script names that are missing or empty on this worker."""
+    try:
+        text = script.read_text(errors="ignore")
+    except OSError:
+        return []
+    gone = []
+    for ref in sorted(set(ASSET_REF.findall(text))):
+        p = Path(DAN_ASSETS) / ref
+        if not p.exists() or (p.is_dir() and not any(p.iterdir())):
+            gone.append("/assets/" + ref)
+    return gone
+
+
 def link_volume_assets():
     """NOT RECOMMENDED (CONTRACTS "Storage and cost rules": no network volume, it bills monthly while idle).
     Everything bundles use is baked into /assets. Kept only so a volume, if someone attaches one anyway,
@@ -63,10 +80,15 @@ def link_volume_assets():
         return []
     linked = []
 
-    def merge(src, to):  # link what is missing; descend where both sides have a real folder
+    def merge(src, to):
+        # Folders become REAL folders and only files are symlinked: `find /assets/fonts ...` (and anything else that
+        # does not follow a symlinked start folder) then sees the files. A symlinked folder made renders exit 1.
         for x in sorted(src.iterdir()):
             t = to / x.name
-            if x.is_dir() and t.is_dir() and not t.is_symlink():
+            if x.is_dir():
+                if t.is_symlink():
+                    t.unlink()
+                t.mkdir(exist_ok=True)
                 merge(x, t)
             elif not t.exists() and not t.is_symlink():
                 t.symlink_to(x); linked.append(str(t))
@@ -562,6 +584,9 @@ def run_job(job, store, local=False, keep_venc=False, keep_dir=False):
                 raise ValueError(f"job kind {kind!r} needs an entry script")
             if not (work / safe_rel(entry)).exists():
                 raise FileNotFoundError(f"entry {entry} not in bundle (bundle found: {has_bundle})")
+            gone = missing_assets(work / safe_rel(entry))
+            if gone:   # fail in seconds with the reason, instead of a silent `exit 1` deep inside the recipe
+                raise FileNotFoundError("ASSETS MISSING on the worker (upload them to the RunPod volume): " + ", ".join(gone[:8]))
             env = bundle_env(os.environ)
             env.update({"HOME": os.environ.get("DAN_RENDER_HOME", os.environ.get("HOME", "/root")),
                         "DAN_ENGINE": DAN_ENGINE, "DAN_TOOLS": DAN_TOOLS, "DAN_ASSETS": DAN_ASSETS, "DAN_JOB_ID": job_id,
@@ -678,6 +703,17 @@ def _run(cmd, cwd, env, timeout, log, stages, **popen_user):
 # ---------------------------------------------------------------- entry points
 def runpod_handler(event):
     job = event.get("input") or {}
+    if job.get("kind") == "probe":   # cheap health check: what this worker can see (no R2, no render)
+        def count(p):
+            try:
+                return sum(1 for _ in Path(p).rglob("*") if _.is_file())
+            except OSError:
+                return -1
+        vol, ast = Path(VOLUME_ASSETS), Path(DAN_ASSETS)
+        return {"ok": True, "volume_mounted": vol.is_dir(),
+                "volume": {x.name: count(x) for x in sorted(vol.iterdir())} if vol.is_dir() else {},
+                "assets": {x.name: count(x) for x in sorted(ast.iterdir())} if ast.is_dir() else {},
+                "fonts_italic": [str(f.name) for f in (ast / "fonts").rglob("*Italic*")][:5] if (ast / "fonts").is_dir() else []}
     if not job.get("job_id"):
         return {"ok": False, "error": "input must be a job.json with job_id"}
     return run_job(job, R2Store())

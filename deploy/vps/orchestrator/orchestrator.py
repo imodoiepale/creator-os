@@ -649,6 +649,8 @@ class Orchestrator:
         return True
 
     def dispatch_gpu(self) -> None:
+        if self.state("gpu_paused"):   # circuit breaker (gpu_error): nothing goes to RunPod until it is cleared
+            return
         limit = None
         if MAX_IN_FLIGHT > 0:
             running = self.db.execute("SELECT count(*) n FROM jobs WHERE status='running' AND kind = ANY(%s)",
@@ -663,6 +665,21 @@ class Orchestrator:
         if not rows:
             self.budget_blocked = False
             return
+        # canary: until a render has succeeded in the last 24 h, one render at a time, so a broken worker
+        # (image, volume, recipe) fails once instead of burning a whole batch in parallel
+        if not self.db.execute("SELECT 1 FROM jobs WHERE kind='render' AND status='done' "
+                               "AND finished_at > now() - interval '24 hours' LIMIT 1").fetchone():
+            busy = self.db.execute("SELECT count(*) n FROM jobs WHERE kind='render' AND status='running'").fetchone()["n"]
+            keep, renders = [], busy
+            for r in rows:
+                if r["kind"] == "render":
+                    if renders >= 1:
+                        continue
+                    renders += 1
+                keep.append(r)
+            rows = keep
+            if not rows:
+                return
         spent = self.spent_today()
         if spent >= DAILY_BUDGET:
             self.budget_blocked = True
@@ -795,6 +812,19 @@ class Orchestrator:
         """Infrastructure failure: re-sent to the GPU as is. Claude is never involved here; it only
         re-edits after a real QA failure or Dan's fix note."""
         res = {"error": err, "log_tail": (out or {}).get("log_tail"), "cost_usd": cost}
+        tail = f"{err} {(out or {}).get('log_tail') or ''}"
+        recent = [r["status"] for r in self.db.execute(
+            "SELECT status FROM jobs WHERE kind='render' AND status IN ('done','failed') AND id<>%s "
+            "ORDER BY finished_at DESC NULLS LAST LIMIT 2", (j["id"],)).fetchall()]
+        why = ("the worker is missing assets" if "ASSETS MISSING" in tail
+               else "3 renders in a row failed" if j["kind"] == "render" and len(recent) == 2 and set(recent) == {"failed"}
+               else None)
+        if why and not self.state("gpu_paused"):
+            self.set_state("gpu_paused", f"{why}: {err[:300]}")
+            alert(f"Dan Autopilot: GPU work PAUSED ({why}). Last error: {err[:300]} - fix it, then resume with: "
+                  "docker compose exec postgres psql -U dan dan -c \"DELETE FROM autopilot_state WHERE key='gpu_paused'\"")
+        if "ASSETS MISSING" in tail:
+            j = {**j, "attempts": GPU_RETRIES + 1}   # deterministic: retrying the same worker cannot help
         if j["attempts"] <= GPU_RETRIES:
             self.db.execute("UPDATE jobs SET status='queued', runpod_id=NULL, started_at=NULL, eta_at=NULL, result=%s, updated_at=now() "
                             "WHERE id=%s", (Jsonb(res), j["id"]))
