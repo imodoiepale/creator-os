@@ -1,0 +1,188 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Creator OS system architecture",
+  "quality_profile": "showcase",
+  "viewBox": [
+   1160,
+   560
+  ]
+ },
+ "components": [
+  {
+   "id": "drive",
+   "type": "external",
+   "label": "Google Drive",
+   "sublabel": "Brand inbox",
+   "pos": [
+    40,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "orch",
+   "type": "backend",
+   "label": "Orchestrator",
+   "sublabel": "Jobs, queue, QA",
+   "pos": [
+    240,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "opus",
+   "type": "cloud",
+   "label": "Claude Opus",
+   "sublabel": "Plan + copy",
+   "pos": [
+    440,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "runpod",
+   "type": "cloud",
+   "label": "RunPod GPU",
+   "sublabel": "Transcribe, render, UGC",
+   "pos": [
+    640,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "r2",
+   "type": "database",
+   "label": "R2 storage",
+   "sublabel": "Media + LoRAs",
+   "pos": [
+    840,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "db",
+   "type": "database",
+   "label": "Postgres",
+   "sublabel": "Pieces, usage, audit",
+   "pos": [
+    240,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "app",
+   "type": "frontend",
+   "label": "Command Center",
+   "sublabel": "Approve, insights",
+   "pos": [
+    440,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "postiz",
+   "type": "messagebus",
+   "label": "Postiz",
+   "sublabel": "Scheduling",
+   "pos": [
+    640,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "socials",
+   "type": "external",
+   "label": "TikTok IG YT",
+   "sublabel": "+ WhatsApp Status",
+   "pos": [
+    840,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "drive-orch",
+   "from": "drive",
+   "to": "orch",
+   "label": "new files"
+  },
+  {
+   "id": "orch-opus",
+   "from": "orch",
+   "to": "opus",
+   "label": "plan"
+  },
+  {
+   "id": "opus-runpod",
+   "from": "opus",
+   "to": "runpod"
+  },
+  {
+   "id": "runpod-r2",
+   "from": "runpod",
+   "to": "r2",
+   "label": "outputs"
+  },
+  {
+   "id": "orch-db",
+   "from": "orch",
+   "to": "db"
+  },
+  {
+   "id": "db-app",
+   "from": "db",
+   "to": "app",
+   "label": "live SSE"
+  },
+  {
+   "id": "app-postiz",
+   "from": "app",
+   "to": "postiz",
+   "label": "approved"
+  },
+  {
+   "id": "postiz-socials",
+   "from": "postiz",
+   "to": "socials",
+   "label": "post"
+  }
+ ]
+}

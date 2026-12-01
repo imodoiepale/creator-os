@@ -1,0 +1,125 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Deploy and onboarding",
+  "quality_profile": "showcase",
+  "viewBox": [
+   1160,
+   560
+  ]
+ },
+ "components": [
+  {
+   "id": "vps",
+   "type": "external",
+   "label": "Fresh VPS",
+   "sublabel": "Ubuntu",
+   "pos": [
+    40,
+    200
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "inst",
+   "type": "backend",
+   "label": "install.sh",
+   "sublabel": "Docker + secrets",
+   "pos": [
+    240,
+    200
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "cli",
+   "type": "backend",
+   "label": "creatoros connect",
+   "sublabel": "Keys in terminal",
+   "pos": [
+    440,
+    200
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "doc",
+   "type": "security",
+   "label": "doctor",
+   "sublabel": "Live validation",
+   "pos": [
+    640,
+    200
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "wiz",
+   "type": "frontend",
+   "label": "/setup wizard",
+   "sublabel": "Green checklist",
+   "pos": [
+    840,
+    200
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "live",
+   "type": "cloud",
+   "label": "First batch",
+   "sublabel": "Within a day",
+   "pos": [
+    840,
+    400
+   ],
+   "size": [
+    150,
+    68
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "vps-inst",
+   "from": "vps",
+   "to": "inst"
+  },
+  {
+   "id": "inst-cli",
+   "from": "inst",
+   "to": "cli"
+  },
+  {
+   "id": "cli-doc",
+   "from": "cli",
+   "to": "doc"
+  },
+  {
+   "id": "doc-wiz",
+   "from": "doc",
+   "to": "wiz"
+  },
+  {
+   "id": "wiz-live",
+   "from": "wiz",
+   "to": "live"
+  }
+ ]
+}

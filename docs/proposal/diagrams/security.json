@@ -1,0 +1,145 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Security layers",
+  "quality_profile": "showcase",
+  "viewBox": [
+   1160,
+   560
+  ]
+ },
+ "components": [
+  {
+   "id": "net",
+   "type": "external",
+   "label": "Internet",
+   "sublabel": "Bots, scanners",
+   "pos": [
+    40,
+    240
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "edge",
+   "type": "security",
+   "label": "CrowdSec + AppSec",
+   "sublabel": "Edge bans, vpatch",
+   "pos": [
+    240,
+    240
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "ai",
+   "type": "security",
+   "label": "Injection guard",
+   "sublabel": "LLM Guard",
+   "pos": [
+    440,
+    240
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "appl",
+   "type": "backend",
+   "label": "App controls",
+   "sublabel": "Sessions, audit, limits",
+   "pos": [
+    640,
+    240
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "host",
+   "type": "security",
+   "label": "Host integrity",
+   "sublabel": "File watch, sshd",
+   "pos": [
+    840,
+    240
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "heal",
+   "type": "backend",
+   "label": "Self-heal",
+   "sublabel": "Autoheal + WhatsApp",
+   "pos": [
+    640,
+    420
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "ci",
+   "type": "security",
+   "label": "CI gate",
+   "sublabel": "gitleaks, semgrep",
+   "pos": [
+    440,
+    60
+   ],
+   "size": [
+    150,
+    68
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "net-edge",
+   "from": "net",
+   "to": "edge"
+  },
+  {
+   "id": "edge-ai",
+   "from": "edge",
+   "to": "ai"
+  },
+  {
+   "id": "ai-appl",
+   "from": "ai",
+   "to": "appl"
+  },
+  {
+   "id": "appl-host",
+   "from": "appl",
+   "to": "host"
+  },
+  {
+   "id": "appl-heal",
+   "from": "appl",
+   "to": "heal"
+  },
+  {
+   "id": "ci-appl",
+   "from": "ci",
+   "to": "appl",
+   "label": "every PR"
+  }
+ ]
+}

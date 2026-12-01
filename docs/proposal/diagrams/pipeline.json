@@ -1,0 +1,182 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Content pipeline",
+  "quality_profile": "showcase",
+  "viewBox": [
+   1160,
+   560
+  ]
+ },
+ "components": [
+  {
+   "id": "in",
+   "type": "external",
+   "label": "Drive inbox",
+   "sublabel": "Raw video",
+   "pos": [
+    40,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "tr",
+   "type": "cloud",
+   "label": "Transcribe",
+   "sublabel": "RunPod ~4 min",
+   "pos": [
+    240,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "pl",
+   "type": "backend",
+   "label": "Plan",
+   "sublabel": "Claude Opus",
+   "pos": [
+    440,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "rd",
+   "type": "cloud",
+   "label": "Render",
+   "sublabel": "RunPod ~$0.17",
+   "pos": [
+    640,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "qa",
+   "type": "security",
+   "label": "QA gate",
+   "sublabel": "Auto checks",
+   "pos": [
+    840,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "cw",
+   "type": "backend",
+   "label": "Copy writers",
+   "sublabel": "Captions, hooks",
+   "pos": [
+    840,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "ap",
+   "type": "frontend",
+   "label": "Swipe approve",
+   "sublabel": "Human in loop",
+   "pos": [
+    640,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "pz",
+   "type": "messagebus",
+   "label": "Postiz",
+   "sublabel": "Scheduled",
+   "pos": [
+    440,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "out",
+   "type": "external",
+   "label": "Platforms",
+   "sublabel": "Published",
+   "pos": [
+    240,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "in-tr",
+   "from": "in",
+   "to": "tr"
+  },
+  {
+   "id": "tr-pl",
+   "from": "tr",
+   "to": "pl"
+  },
+  {
+   "id": "pl-rd",
+   "from": "pl",
+   "to": "rd"
+  },
+  {
+   "id": "rd-qa",
+   "from": "rd",
+   "to": "qa"
+  },
+  {
+   "id": "qa-cw",
+   "from": "qa",
+   "to": "cw"
+  },
+  {
+   "id": "cw-ap",
+   "from": "cw",
+   "to": "ap"
+  },
+  {
+   "id": "ap-pz",
+   "from": "ap",
+   "to": "pz"
+  },
+  {
+   "id": "pz-out",
+   "from": "pz",
+   "to": "out"
+  }
+ ]
+}
