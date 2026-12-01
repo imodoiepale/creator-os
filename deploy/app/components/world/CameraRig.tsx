@@ -22,7 +22,9 @@ export function CameraRig({ goal, tv, still }: { goal: CamGoal; tv: boolean; sti
   useEffect(() => {
     const c = controls.current;
     const pitch = goal.preset === 'top' ? 80 * DEG : goal.preset === 'focus' ? 32 * DEG : 38 * DEG;
-    const dist = goal.preset === 'focus' ? 26 : goal.preset === 'top' ? 95 : 88;
+    // phones (portrait) need more distance to fit the ring of landmarks across the narrow width
+    const narrow = typeof window !== 'undefined' && window.innerWidth < 700 ? 1.45 : 1;
+    const dist = (goal.preset === 'focus' ? 26 : goal.preset === 'top' ? 95 : 88) * narrow;
     const cur = camera.position.clone().sub(c ? c.target : new THREE.Vector3());
     const az = goal.preset === 'top' ? 0 : Math.atan2(cur.x, cur.z) || 0.5;
     const target = new THREE.Vector3(goal.x, 0, goal.z);
@@ -54,7 +56,7 @@ export function CameraRig({ goal, tv, still }: { goal: CamGoal; tv: boolean; sti
       dampingFactor={0.08}
       autoRotateSpeed={0.35}
       minDistance={12}
-      maxDistance={160}
+      maxDistance={220}
       maxPolarAngle={84 * DEG}
       onStart={() => { glide.current = null; lastInput.current = performance.now(); }}
       onChange={() => { lastInput.current = performance.now(); }}

@@ -50,7 +50,7 @@ export function CommandCenter({ active }: { active: boolean }) {
   const [reduced, setReduced] = useState(false);
   const [gl, setGl] = useState(true);
   const [tv, setTv] = useState(false);
-  const [preset, setPreset] = useState<Preset>('focus');
+  const [preset, setPreset] = useState<Preset>('focus'); // Follow: overview until something is picked, then fly to it
   const busy = useRef(false);
   const again = useRef(false);
 
@@ -210,7 +210,7 @@ function Meter({ c, onPick }: { c: Command; onPick: (d: string) => void }) {
   const tokensLive = useWorld((s) => s.tokensLive);
   const usdLive = useWorld((s) => s.usdLive);
   const m = c.meter;
-  const name = (p: string) => LANDMARKS.find((l) => l.id === p)?.name || p;
+  const name = (p: string) => LANDMARKS.find((l) => l.id === p)?.name || ({ anthropic: 'Anthropic API (drafts)', elevenlabs: 'ElevenLabs voice' } as Record<string, string>)[p] || p;
   return (
     <aside className="cc-meter" data-hud-panel aria-label="Usage meter">
       <div className="cc-meter-head">
