@@ -1,0 +1,290 @@
+#!/bin/bash
+# creatoros - set up and run a Creator OS server from YOUR terminal on it (never paste keys into a chat).
+#   creatoros init                    random internal secrets, domain, first login, COMPOSE_FILE (re-runnable)
+#   creatoros connect <provider>      type a key hidden, it is checked live, then saved to deploy/.env (600)
+#        providers: claude anthropic openrouter runpod r2 drive fish elevenlabs postiz whatsapp telegram storyblocks
+#   creatoros doctor [--json]         what is set, what runs, what is missing (the app's /setup shows the same)
+#   creatoros update                  pull main, rebuild, restart, apply schema + grants
+#   creatoros backup                  pg_dump of both databases to $BACKUP_DIR (age-encrypted if AGE_RECIPIENT)
+#   creatoros restore <backup dir>    put a backup back (asks first)
+#   creatoros add-brand <id> "<name>" "@handle"   one more brand in deploy/brands.json
+# Nothing here prints a secret value. Keys travel to curl on stdin (curl -K -), never on the command line.
+set -euo pipefail
+VPS="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+DEPLOY="$(cd "$VPS/.." && pwd)"
+ROOT="$(cd "$DEPLOY/.." && pwd)"
+ENV="$DEPLOY/.env"
+BACKUP_DIR="${BACKUP_DIR:-/opt/creator-os-backups}"
+G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'
+ok()   { echo "  ${G}✔${N} $*"; }
+bad()  { echo "  ${R}✖${N} $*"; }
+warn() { echo "  ${Y}!${N} $*"; }
+die()  { echo "${R}$*${N}" >&2; exit 1; }
+dc()   { docker compose --project-directory "$VPS" "$@"; }
+
+# ------------------------------------------------------------------ .env helpers
+get() { [ -f "$ENV" ] && grep -E "^$1=" "$ENV" | tail -1 | cut -d= -f2- | sed -E "s/^'(.*)'$/\1/; s/^\"(.*)\"$/\1/" || true; }
+set_key() { # set_key KEY VALUE  (replaces the line or appends it; value never echoed)
+  python3 - "$ENV" "$1" "$2" <<'PY'
+import sys, pathlib
+p, k, v = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].strip()
+lines = p.read_text().splitlines(True) if p.exists() else []
+out, done = [], False
+for l in lines:
+    if l.split("=", 1)[0] == k and not l.lstrip().startswith("#"):
+        if not done: out.append(f"{k}={v}\n"); done = True
+    else:
+        out.append(l)
+if not done: out.append(f"{k}={v}\n")
+p.write_text("".join(out))
+PY
+  chmod 600 "$ENV"
+}
+ask_secret() { local v; printf '%s (hidden): ' "$1" >&2; IFS= read -rs v; echo >&2; printf '%s' "$v"; }
+ask() { local v; printf '%s%s: ' "$1" "${2:+ [$2]}" >&2; IFS= read -r v; printf '%s' "${v:-${2:-}}"; }
+clean() { [[ "$1" != *[\"\\[:space:]]* ]] || die "that value has spaces or quotes; paste only the key"; }
+rand() { openssl rand -hex 24; }
+
+# curl with secrets on stdin: http_check URL [header ...] -> HTTP status code
+http_check() {
+  local url="$1"; shift
+  { printf 'url = "%s"\n' "$url"; for h in "$@"; do printf 'header = "%s"\n' "$h"; done; } |
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -K - 2>/dev/null || echo 000
+}
+verdict() { # verdict CODE what
+  case "$1" in 2??) ok "$2 accepted";; 401|403) bad "$2 refused ($1): wrong or revoked key"; return 1;;
+    000) warn "$2 not reachable from this server (network?); saved anyway";; *) warn "$2 answered $1; saved anyway";; esac
+}
+
+# ------------------------------------------------------------------ init
+INTERNAL=(POSTGRES_PASSWORD APP_DB_PASSWORD WATCHER_DB_PASSWORD PLANNER_DB_PASSWORD EVOLUTION_DB_PASSWORD
+  HERMES_DB_PASSWORD HERMES_API_KEY HERMES_WEBHOOK_SECRET EVOLUTION_API_KEY WA_BRIDGE_TOKEN POSTIZ_JWT_SECRET
+  POSTIZ_DB_PASSWORD CONVERSION_WEBHOOK_SECRET CROWDSEC_BOUNCER_KEY LLM_GUARD_TOKEN)
+cmd_init() {
+  [ -f "$ENV" ] || { cp "$DEPLOY/.env.example" "$ENV"; ok "created deploy/.env from .env.example"; }
+  chmod 600 "$ENV"
+  local n=0
+  for k in "${INTERNAL[@]}"; do [ -n "$(get "$k")" ] || { set_key "$k" "$(rand)"; n=$((n+1)); }; done
+  ok "$n internal secret(s) generated (random, never shown)"
+  # DATABASE_URL in .env.example expands ${POSTGRES_PASSWORD}; compose overrides it per service anyway
+  [ -n "$(get DOMAIN)" ] || set_key DOMAIN "$(ask 'Your domain (app.<domain> and post.<domain> must point here)')"
+  [ -n "$(get COMPOSE_FILE)" ] || set_key COMPOSE_FILE docker-compose.yml:docker-compose.security.yml
+  local ph; ph="$(get POSTIZ_HOST)"
+  [ -n "$(get POSTIZ_API_URL)" ] || set_key POSTIZ_API_URL "https://${ph:-post.$(get DOMAIN)}/api"
+  ln -sf ../.env "$VPS/.env"
+  mkdir -p "$VPS/secrets"; chmod 700 "$VPS/secrets"
+  if [ -z "$(get APP_USERS)" ] && [ -z "$(get APP_PASSWORD_HASH)" ]; then
+    local u; u="$(ask 'First app login (username)' owner)"
+    echo "  (the app image is built first if needed; this can take a few minutes)"
+    dc build -q app >/dev/null
+    bash "$VPS/set-user.sh" "$u"
+  fi
+  ok "init done. Next: creatoros connect <provider> for each one you use, then creatoros doctor"
+}
+
+# ------------------------------------------------------------------ connect
+cmd_connect() {
+  local p="${1:-}"; [ -f "$ENV" ] || die "run creatoros init first"
+  case "$p" in
+  claude)
+    echo "On your own computer run:  claude setup-token   (needs a Claude Pro/Max login), copy the token it prints."
+    local v; v="$(ask_secret CLAUDE_CODE_OAUTH_TOKEN)"; clean "$v"
+    [[ "$v" == sk-ant-oat* ]] || die "that is not a Claude Code token (it starts with sk-ant-oat)"
+    set_key CLAUDE_CODE_OAUTH_TOKEN "$v"; ok "saved (format checked; the first plan job is the live check)" ;;
+  anthropic)
+    echo "console.anthropic.com/settings/keys -> Create key. Set a monthly spend limit there too."
+    local v; v="$(ask_secret ANTHROPIC_API_KEY)"; clean "$v"
+    verdict "$(http_check https://api.anthropic.com/v1/models "x-api-key: $v" "anthropic-version: 2023-06-01")" "Anthropic" &&
+      set_key ANTHROPIC_API_KEY "$v" ;;
+  openrouter)
+    echo "openrouter.ai/settings/keys -> Create key (set a credit limit on it)."
+    local v; v="$(ask_secret OPENROUTER_API_KEY)"; clean "$v"
+    verdict "$(http_check https://openrouter.ai/api/v1/key "Authorization: Bearer $v")" "OpenRouter" && set_key OPENROUTER_API_KEY "$v" ;;
+  runpod)
+    echo "runpod.io/console/user/settings -> API Keys (read/write). Endpoint id: runpod.io/console/serverless."
+    local v e; v="$(ask_secret RUNPOD_API_KEY)"; clean "$v"; e="$(ask RUNPOD_ENDPOINT_ID "$(get RUNPOD_ENDPOINT_ID)")"; clean "$e"
+    verdict "$(http_check "https://api.runpod.ai/v2/$e/health" "Authorization: Bearer $v")" "RunPod endpoint $e" &&
+      { set_key RUNPOD_API_KEY "$v"; set_key RUNPOD_ENDPOINT_ID "$e"; } ;;
+  r2)
+    echo "Cloudflare -> R2 -> Manage API tokens -> Create (Object Read & Write, this bucket only)."
+    local a k s b; a="$(ask R2_ACCOUNT_ID "$(get R2_ACCOUNT_ID)")"; k="$(ask_secret R2_ACCESS_KEY_ID)"
+    s="$(ask_secret R2_SECRET_ACCESS_KEY)"; b="$(ask R2_BUCKET "$(get R2_BUCKET)")"
+    for x in "$a" "$k" "$s" "$b"; do clean "$x"; done
+    local code; code="$(printf 'url = "https://%s.r2.cloudflarestorage.com/%s?list-type=2&max-keys=1"\nuser = "%s:%s"\naws-sigv4 = "aws:amz:auto:s3"\n' "$a" "$b" "$k" "$s" |
+      curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -K - 2>/dev/null || echo 000)"
+    verdict "$code" "R2 bucket $b" && { set_key R2_ACCOUNT_ID "$a"; set_key R2_ACCESS_KEY_ID "$k"; set_key R2_SECRET_ACCESS_KEY "$s"; set_key R2_BUCKET "$b"; } ;;
+  drive)
+    echo "1. On your computer: python3 deploy/watcher/drive_login.py --client <client_secret.json> --out drive.json --write"
+    echo "2. Copy it here:      scp drive.json <server>:$VPS/secrets/drive.json   (then chmod 600 it)"
+    echo "3. Folder ids = the part after /folders/ in each Drive folder URL."
+    local f="$VPS/secrets/drive.json"
+    if [ -f "$f" ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("refresh_token") or d.get("client_email") else 1)' "$f"; then
+      chown 1000:1000 "$f" 2>/dev/null || true; chmod 600 "$f"; ok "secrets/drive.json looks like a Google login"
+    else bad "secrets/drive.json missing or not a Google login yet"; fi
+    for k in DRIVE_INBOX_FOLDER_ID DRIVE_OUTPUT_FOLDER_ID; do
+      local v; v="$(ask "$k" "$(get "$k")")"; [ -z "$v" ] || { clean "$v"; set_key "$k" "$v"; }
+    done ;;
+  fish)
+    echo "fish.audio/app/api-keys -> Create. Voice id: the model page of your voice."
+    local v; v="$(ask_secret FISH_API_KEY)"; clean "$v"
+    verdict "$(http_check https://api.fish.audio/wallet/self/api-credit "Authorization: Bearer $v")" "Fish Audio" && {
+      set_key FISH_API_KEY "$v"; local id; id="$(ask FISH_VOICE_ID "$(get FISH_VOICE_ID)")"; [ -z "$id" ] || set_key FISH_VOICE_ID "$id"; } ;;
+  elevenlabs)
+    echo "elevenlabs.io/app/settings/api-keys -> Create (fallback voice only)."
+    local v; v="$(ask_secret ELEVENLABS_API_KEY)"; clean "$v"
+    verdict "$(http_check https://api.elevenlabs.io/v1/user "xi-api-key: $v")" "ElevenLabs" && set_key ELEVENLABS_API_KEY "$v" ;;
+  postiz)
+    echo "Open https://post.$(get DOMAIN) -> sign up once (see SECURITY.md 7.3) -> Settings -> Public API -> copy key."
+    local u v; u="$(ask POSTIZ_API_URL "$(get POSTIZ_API_URL)")"; v="$(ask_secret POSTIZ_API_KEY)"; clean "$v"
+    verdict "$(http_check "${u%/}/public/v1/integrations" "Authorization: $v")" "Postiz" && { set_key POSTIZ_API_URL "$u"; set_key POSTIZ_API_KEY "$v"; } ;;
+  telegram)
+    echo "t.me/BotFather -> /newbot -> copy the token. Your chat id: t.me/userinfobot."
+    local v; v="$(ask_secret TELEGRAM_BOT_TOKEN)"; clean "$v"
+    verdict "$(http_check "https://api.telegram.org/bot$v/getMe")" "Telegram bot" && {
+      set_key TELEGRAM_BOT_TOKEN "$v"; local c; c="$(ask TELEGRAM_CHAT_ID "$(get TELEGRAM_CHAT_ID)")"; [ -z "$c" ] || set_key TELEGRAM_CHAT_ID "$c"; } ;;
+  whatsapp)
+    local s; s="$(ask 'Your WhatsApp number(s) allowed to talk to Hermes (country code, no +, comma separated)' "$(get WA_ALLOWED_SENDERS)")"
+    [[ "$s" =~ ^[0-9,]*$ ]] || die "digits and commas only"
+    set_key WA_ALLOWED_SENDERS "$s"
+    dc up -d evolution wa-bridge >/dev/null && dc exec -T wa-bridge python bridge.py setup | grep -v -i key || true
+    ok "now open https://app.$(get DOMAIN)/setup -> WhatsApp and scan the QR with WhatsApp -> Linked devices" ;;
+  storyblocks)
+    echo "storyblocks.com -> API -> your keys and ids."
+    for k in STORYBLOCKS_PUBLIC_KEY STORYBLOCKS_PRIVATE_KEY; do local v; v="$(ask_secret "$k")"; clean "$v"; [ -z "$v" ] || set_key "$k" "$v"; done
+    for k in STORYBLOCKS_USER_ID STORYBLOCKS_PROJECT_ID; do local v; v="$(ask "$k" "$(get "$k")")"; [ -z "$v" ] || set_key "$k" "$v"; done
+    ok "saved (format only; the first image search is the live check)" ;;
+  *) die "usage: creatoros connect <claude|anthropic|openrouter|runpod|r2|drive|fish|elevenlabs|postiz|whatsapp|telegram|storyblocks>" ;;
+  esac
+  echo "  apply it: docker compose -f ... up -d   (or: creatoros update --no-pull)"
+}
+
+# ------------------------------------------------------------------ doctor
+declare -A NEED=(
+  [core]="DOMAIN POSTGRES_PASSWORD APP_DB_PASSWORD HERMES_API_KEY WA_BRIDGE_TOKEN"
+  [login]="APP_USERS"
+  [claude]="CLAUDE_CODE_OAUTH_TOKEN"
+  [runpod]="RUNPOD_API_KEY RUNPOD_ENDPOINT_ID"
+  [r2]="R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET"
+  [drive]="DRIVE_INBOX_FOLDER_ID DRIVE_OUTPUT_FOLDER_ID"
+  [postiz]="POSTIZ_API_URL POSTIZ_API_KEY"
+  [fish]="FISH_API_KEY"
+  [whatsapp]="EVOLUTION_API_KEY WA_ALLOWED_SENDERS"
+  [telegram]="TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID"
+  [security]="CROWDSEC_BOUNCER_KEY"
+)
+cmd_doctor() {
+  [ -f "$ENV" ] || die "no deploy/.env: run creatoros init"
+  local json=0; [ "${1:-}" = --json ] && json=1
+  local out=() fails=0
+  for k in $(printf '%s\n' "${!NEED[@]}" | sort); do
+    local miss=()
+    for v in ${NEED[$k]}; do
+      if [ "$v" = APP_USERS ]; then [ -n "$(get APP_USERS)$(get APP_PASSWORD_HASH)" ] || miss+=("$v")
+      else [ -n "$(get "$v")" ] || miss+=("$v"); fi
+    done
+    out+=("$k|${miss[*]:-}")
+    [ ${#miss[@]} -eq 0 ] || fails=$((fails+1))
+  done
+  local ps; ps="$(dc ps --format '{{.Service}}|{{.State}}|{{.Health}}' 2>/dev/null || true)"
+  local disk; disk=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
+  local newest; newest=$(find "$BACKUP_DIR" -maxdepth 2 -name '*.sql*' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1)
+  local bage=-1; [ -z "$newest" ] || bage=$(( ($(date +%s) - newest) / 3600 ))
+  if [ $json = 1 ]; then
+    python3 - "$disk" "$bage" "$ps" "${out[@]}" <<'PY'
+import json, sys
+disk, bage, ps, rows = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4:]
+print(json.dumps({"integrations": [{"id": r.split("|")[0], "missing": [m for m in r.split("|")[1].split() if m]} for r in rows],
+  "services": [dict(zip(("service", "state", "health"), l.split("|"))) for l in ps.splitlines() if l],
+  "disk_pct": int(disk or 0), "backup_age_h": None if bage < 0 else bage}, indent=1))
+PY
+    return
+  fi
+  echo "Settings (deploy/.env)"
+  for r in "${out[@]}"; do local k="${r%%|*}" m="${r#*|}"; [ -z "$m" ] && ok "$k" || bad "$k: missing $m  ->  creatoros connect $k"; done
+  echo "Services"
+  if [ -z "$ps" ]; then bad "nothing running: docker compose up -d"; else
+    while IFS='|' read -r s st h; do
+      if [ "$st" = running ] && [ "$h" != unhealthy ]; then ok "$s ${h:+($h)}"; else bad "$s $st ${h}"; fails=$((fails+1)); fi
+    done <<< "$ps"
+  fi
+  echo "Server"
+  [ "${disk:-0}" -lt 85 ] && ok "disk ${disk}% used" || { bad "disk ${disk}% used: bash $VPS/maintenance.sh"; fails=$((fails+1)); }
+  if [ "$bage" -lt 0 ]; then warn "no backup yet: creatoros backup"; elif [ "$bage" -le 26 ]; then ok "last backup ${bage} h ago"; else bad "last backup ${bage} h ago"; fi
+  [ -f /etc/cron.d/creatoros-watch ] && ok "security watch cron installed" || warn "security watch cron missing (install.sh adds it)"
+  [ "$(stat -c %a "$ENV")" = 600 ] && ok ".env is private (600)" || { bad ".env permissions $(stat -c %a "$ENV"): chmod 600 $ENV"; fails=$((fails+1)); }
+  echo; [ $fails = 0 ] && echo "${G}All green.${N}" || echo "${Y}$fails thing(s) to fix above.${N} The app's /setup page shows the same with step-by-step guides."
+}
+
+# ------------------------------------------------------------------ update / backup / restore
+apply_schema() {
+  dc exec -T postgres psql -q -U dan -d dan -v ON_ERROR_STOP=1 < "$DEPLOY/schema.sql" >/dev/null
+  dc exec -T postgres bash /docker-entrypoint-initdb.d/04-least-privilege.sh >/dev/null
+  ok "schema + grants applied"
+}
+cmd_update() {
+  if [ "${1:-}" != --no-pull ]; then git -C "$ROOT" pull --ff-only origin main; fi
+  dc build --pull -q && dc up -d --remove-orphans
+  dc exec -T postgres pg_isready -U dan -d dan -t 60 >/dev/null && apply_schema
+  # the owner changed compose/code on purpose: new integrity baseline, so the watch does not cry wolf
+  [ -x "$VPS/security-watch.sh" ] && bash "$VPS/security-watch.sh" --accept
+  cmd_doctor
+}
+cmd_backup() {
+  local d="$BACKUP_DIR/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$d"; chmod 700 "$BACKUP_DIR" "$d"
+  local enc=(cat) ext=""
+  local rcpt; rcpt="$(get AGE_RECIPIENT)"
+  if [ -n "$rcpt" ] && command -v age >/dev/null; then enc=(age -r "$rcpt"); ext=.age; fi
+  dc exec -T postgres pg_dump -U dan -d dan --clean --if-exists | gzip | "${enc[@]}" > "$d/dan.sql.gz$ext"
+  dc exec -T postiz-postgres pg_dump -U postiz-user -d postiz-db-local --clean --if-exists | gzip | "${enc[@]}" > "$d/postiz.sql.gz$ext"
+  chmod 600 "$d"/*
+  ok "backup in $d ($(du -sh "$d" | cut -f1))${ext:+, encrypted for AGE_RECIPIENT}"
+  [ -n "$ext" ] || warn "not encrypted: set AGE_RECIPIENT=<age public key> in deploy/.env (apt install age)"
+  find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+  echo "  copy deploy/.env and deploy/vps/secrets/ to your password manager yourself; they are not in the backup"
+}
+cmd_restore() {
+  local d="${1:-}"; [ -d "$d" ] || die "usage: creatoros restore $BACKUP_DIR/<stamp>"
+  echo "${Y}This replaces the current databases with $d.${N}"
+  [ "$(ask 'Type restore to continue')" = restore ] || die "cancelled"
+  dc stop app orchestrator watcher postiz wa-bridge >/dev/null
+  for pair in "dan.sql.gz:postgres:dan:dan" "postiz.sql.gz:postiz-postgres:postiz-user:postiz-db-local"; do
+    IFS=: read -r f svc user db <<< "$pair"
+    local src; src="$(ls "$d/$f"* 2>/dev/null | head -1)"; [ -n "$src" ] || { warn "no $f in $d, skipped"; continue; }
+    if [[ "$src" == *.age ]]; then age -d -i "${AGE_IDENTITY:-$HOME/.age/key.txt}" "$src"; else cat "$src"; fi |
+      gunzip | dc exec -T "$svc" psql -q -U "$user" -d "$db" -v ON_ERROR_STOP=1 >/dev/null
+    ok "restored $f"
+  done
+  dc up -d >/dev/null; ok "services started again"
+}
+
+# ------------------------------------------------------------------ add-brand
+cmd_add_brand() {
+  local id="${1:-}" name="${2:-}" handle="${3:-}"
+  [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] && [ -n "$name" ] || die 'usage: creatoros add-brand <id a-z0-9-> "<Name>" "@handle"'
+  python3 - "$DEPLOY/brands.json" "$id" "$name" "$handle" <<'PY'
+import json, sys
+p, bid, name, handle = sys.argv[1:5]
+b = json.load(open(p))
+if any(x["id"] == bid for x in b): sys.exit(f"brand {bid} already exists")
+b.append({"id": bid, "name": name, "handle": handle or "@" + bid, "initial": name[:1].upper(),
+          "tagline": "", "platforms": ["instagram", "tiktok", "youtube"], "postizCustomer": name,
+          "voice": f"{name}: write in the brand's own voice. No hype, no invented numbers."})
+open(p, "w").write(json.dumps(b, indent=2, ensure_ascii=False) + "\n")
+PY
+  node -e 'process.exit(0)' 2>/dev/null && (cd "$DEPLOY/app" && node scripts/check-brands.mjs) || true
+  local inbox; inbox="$(ask "Drive inbox folder id for $name (Enter to skip)")"
+  [ -z "$inbox" ] || set_key "DRIVE_INBOX_FOLDER_ID_$(echo "$id" | tr 'a-z-' 'A-Z_')" "$inbox"
+  ok "brand $id added. Edit its voice/tagline in deploy/brands.json, add a Postiz customer named \"$name\","
+  echo "  then: docker compose up -d --build app watcher orchestrator"
+}
+
+case "${1:-}" in
+  init) shift; cmd_init "$@" ;;
+  connect) shift; cmd_connect "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  update) shift; cmd_update "$@" ;;
+  backup) shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  add-brand) shift; cmd_add_brand "$@" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

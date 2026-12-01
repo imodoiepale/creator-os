@@ -38,6 +38,19 @@ streams each raw file through the VPS disk once, so leave free space for the big
 
 ---
 
+## 0. The short way (new server): install.sh + creatoros
+
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/imodoiepale/creator-os/main/deploy/install.sh
+less install.sh && sudo bash install.sh        # Docker, clone to /opt/creator-os, secrets, firewall, crons, start
+creatoros connect runpod                        # one per provider: keys typed hidden, checked live, saved (600)
+creatoros doctor                                # what is set / running / missing
+```
+Then open `https://app.<domain>/setup`: the same checklist with a step-by-step guide per platform (Postiz
+channels, Drive, RunPod, R2, Claude token) and the WhatsApp QR in the app (no SSH tunnel). Later:
+`creatoros update`, `creatoros backup` (nightly by cron), `creatoros restore <dir>`, `creatoros add-brand`.
+Security layers and how to read them: `deploy/SECURITY-DASHBOARD.md`. Sections 1-6 below are the manual way.
+
 ## 1. Fresh Ubuntu VPS → Docker
 
 In hPanel create the VPS with **Ubuntu 24.04** (plain OS, not a template), add your SSH key, then:

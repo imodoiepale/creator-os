@@ -16,7 +16,8 @@
     "check:brands": "node scripts/check-brands.mjs",
     "check:postiz-keys": "node scripts/check-postiz-keys.mjs",
     "check:security": "node scripts/check-security.mjs",
-    "check:reports": "node scripts/check-reports.mjs"
+    "check:reports": "node scripts/check-reports.mjs",
+    "check:setup": "node scripts/check-setup.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",
