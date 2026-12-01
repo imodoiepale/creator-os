@@ -29,6 +29,7 @@ import json
 import os
 import shutil
 import re
+from urllib.parse import unquote
 import subprocess
 import sys
 import tarfile
@@ -84,7 +85,8 @@ def link_volume_assets():
         # Folders become REAL folders and only files are symlinked: `find /assets/fonts ...` (and anything else that
         # does not follow a symlinked start folder) then sees the files. A symlinked folder made renders exit 1.
         for x in sorted(src.iterdir()):
-            t = to / x.name
+            # RunPod's S3 upload can store names URL-encoded ("DAN%20SFX"); recipes use the real names ("DAN SFX")
+            t = to / unquote(x.name)
             if x.is_dir():
                 if t.is_symlink():
                     t.unlink()
