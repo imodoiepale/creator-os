@@ -286,6 +286,10 @@ def task_lesson(p: dict) -> dict:
     if _git("rev-parse", "--is-inside-work-tree").returncode:
         return {"ok": False, "error": f"{claude_runner.ENGINE} is not a git checkout: clone the engine repo there "
                                       "(deploy key with push access) so approved lessons can be committed"}
+    # start from the latest engine (other lessons / merges may have landed since the last one)
+    r = _git("pull", "--rebase", "--autostash")
+    if r.returncode:
+        return {"ok": False, "error": f"git pull failed: {_git_err(r)}"}
     day = time.strftime("%Y-%m-%d")
     ldir = LESSON_DIRS.get(p["brand"], "library/lessons")
     res = claude_runner.run({"id": f"lesson-{p['id']}", "kind": "lesson", "source_id": None, "piece_id": None,
@@ -305,6 +309,10 @@ def task_lesson(p: dict) -> dict:
     r = _git("commit", "-m", f"lesson: {name} (#{p['id']}, {p['brand']}, {day})")
     if r.returncode:
         return {"ok": False, "lesson_file": f, "error": f"git commit failed: {_git_err(r)}"}
+    r = _git("pull", "--rebase")          # anything pushed while Claude was writing
+    if r.returncode:
+        _git("rebase", "--abort")
+        return {"ok": False, "lesson_file": f, "error": f"git rebase failed: {_git_err(r)}"}
     sha = _git("rev-parse", "HEAD").stdout.strip()
     r = _git("push")
     if r.returncode:
