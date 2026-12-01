@@ -99,7 +99,7 @@ function TabBar() {
     { t: 'home', label: 'Home', icon: (on) => <IconHome filled={on} />, badge: stats?.ready },
     { t: 'reels', label: 'Shorts', icon: (on) => <IconReels filled={on} />, badge: stats?.ready_9x16 || undefined },
     { t: 'youtube', label: 'YouTube', icon: (on) => <IconPlay filled={on} />, badge: stats?.ready_16x9 || undefined },
-    { t: 'queue', label: 'Queue', icon: (on) => <IconQueue filled={on} />, badge: (stats?.failed || 0) + (stats?.qa_failed || 0) || undefined, alert: true },
+    { t: 'queue', label: 'Factory', icon: (on) => <IconQueue filled={on} />, badge: (stats?.failed || 0) + (stats?.qa_failed || 0) || undefined, alert: true },
     { t: 'calendar', label: 'Calendar', icon: (on) => <IconCalendar filled={on} /> },
     { t: 'profile', label: 'Profile', icon: (on) => <span className={`tab-av ${on ? 'on' : ''}`}><BrandAvatar brand={brand} size={26} /></span> },
   ];
