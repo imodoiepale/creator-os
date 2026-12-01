@@ -18,6 +18,7 @@ export interface Integration {
   disabled: boolean;
   profile?: string;
   customer?: { id: string; name: string } | null; // Postiz client group: "Dan" / "DepthMe"
+  _ws?: string; // set by us: the brand whose own Postiz workspace (POSTIZ_API_KEY_<BRAND>) this channel came from
 }
 export interface MediaFile { id: string; name?: string; path: string; status?: 'ready' | 'processing' }
 export interface Media { id: string; path: string; thumbnailTimestamp?: number }
@@ -83,8 +84,24 @@ export class PostizError extends Error {
   }
 }
 
+// Workspaces: one shared Postiz account (POSTIZ_API_KEY) plus optional per-brand accounts
+// (POSTIZ_API_KEY_<BRAND>, e.g. POSTIZ_API_KEY_JAMES) so a brand can log in to its own Postiz.
+const envKey = (b: string) => process.env[`POSTIZ_API_KEY_${b.toUpperCase().replace(/-/g, '_')}`] || '';
+/** The Postiz API key a brand publishes with: its own workspace, else the shared one. */
+export const keyFor = (brand?: string | null) => (brand && envKey(brand)) || process.env.POSTIZ_API_KEY || '';
+/** [ws brand | null (shared), key] for every distinct configured workspace. */
+function workspaces(): [string | null, string][] {
+  const out: [string | null, string][] = [];
+  if (process.env.POSTIZ_API_KEY) out.push([null, process.env.POSTIZ_API_KEY]);
+  for (const b of BRAND_IDS) {
+    const k = envKey(b);
+    if (k && !out.some(([, x]) => x === k)) out.push([b, k]);
+  }
+  return out;
+}
+
 export function postizConfigured(): boolean {
-  return !!(process.env.POSTIZ_API_URL && process.env.POSTIZ_API_KEY);
+  return !!process.env.POSTIZ_API_URL && workspaces().length > 0;
 }
 
 function base(): string {
@@ -93,8 +110,8 @@ function base(): string {
   return u.replace(/\/+$/, '');
 }
 
-async function call<T>(method: string, p: string, body?: unknown, timeoutMs = 60_000): Promise<T> {
-  const headers: Record<string, string> = { Authorization: process.env.POSTIZ_API_KEY || '' };
+async function call<T>(method: string, p: string, body?: unknown, timeoutMs = 60_000, key = process.env.POSTIZ_API_KEY || ''): Promise<T> {
+  const headers: Record<string, string> = { Authorization: key };
   let payload: BodyInit | undefined;
   if (body instanceof FormData) payload = body;
   else if (body !== undefined) {
@@ -120,26 +137,36 @@ async function call<T>(method: string, p: string, body?: unknown, timeoutMs = 60
   return (text ? JSON.parse(text) : null) as T;
 }
 
-export const postiz = {
-  integrations: () => call<Integration[]>('GET', '/integrations'),
-  findSlot: (integrationId: string) => call<{ date: string }>('GET', `/find-slot/${encodeURIComponent(integrationId)}`),
+function api(key?: string) {
+  const k = key ?? (process.env.POSTIZ_API_KEY || '');
+  return {
+  integrations: () => call<Integration[]>('GET', '/integrations', undefined, 60_000, k),
+  findSlot: (integrationId: string) => call<{ date: string }>('GET', `/find-slot/${encodeURIComponent(integrationId)}`, undefined, 60_000, k),
   /** POST /upload, multipart field "file". The file is streamed from disk, never held in memory. */
   async upload(file: string, contentType: string): Promise<MediaFile> {
     const blob = await openAsBlob(file, { type: contentType });
     const fd = new FormData();
     fd.append('file', blob, path.basename(file));
-    return call<MediaFile>('POST', '/upload', fd, 30 * 60_000);
+    return call<MediaFile>('POST', '/upload', fd, 30 * 60_000, k);
   },
   /** POST /upload-from-url: Postiz fetches a public HTTPS URL itself (we pass a fresh presigned R2 URL). */
-  uploadFromUrl: (url: string) => call<MediaFile>('POST', '/upload-from-url', { url }, 30 * 60_000),
+  uploadFromUrl: (url: string) => call<MediaFile>('POST', '/upload-from-url', { url }, 30 * 60_000, k),
   analytics: (integrationId: string, days: number) =>
-    call<AnalyticsSeries[]>('GET', `/analytics/${encodeURIComponent(integrationId)}?date=${days}`),
+    call<AnalyticsSeries[]>('GET', `/analytics/${encodeURIComponent(integrationId)}?date=${days}`, undefined, 60_000, k),
   postAnalytics: (postId: string, days: number) =>
-    call<AnalyticsSeries[]>('GET', `/analytics/post/${encodeURIComponent(postId)}?date=${days}`),
-  createPost: (body: CreatePostRequest) => call<CreatePostResponse>('POST', '/posts', body, 120_000),
+    call<AnalyticsSeries[]>('GET', `/analytics/post/${encodeURIComponent(postId)}?date=${days}`, undefined, 60_000, k),
+  createPost: (body: CreatePostRequest) => call<CreatePostResponse>('POST', '/posts', body, 120_000, k),
   listPosts: (startDate: string, endDate: string) =>
-    call<{ posts: PostizPost[] }>('GET', `/posts?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`),
-};
+    call<{ posts: PostizPost[] }>('GET', `/posts?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`, undefined, 60_000, k),
+  };
+}
+/** The shared workspace (POSTIZ_API_KEY). */
+export const postiz = api();
+/** The workspace a brand publishes to (its own POSTIZ_API_KEY_<BRAND>, else the shared one). */
+export const postizFor = (brand?: string | null) => api(keyFor(brand));
+export type PostizApi = ReturnType<typeof api>;
+/** One client per configured workspace (for reads that must see every brand's posts). */
+export const workspaceApis = () => workspaces().map(([, k]) => api(k));
 
 const PLATFORM_MATCH: Record<Platform, string[]> = {
   youtube: ['youtube'],
@@ -149,6 +176,7 @@ const PLATFORM_MATCH: Record<Platform, string[]> = {
 
 /** Which brand a Postiz channel belongs to: its Postiz customer name matched to brands.json postizCustomer, else the default brand. */
 export function brandOf(i: Integration): Brand {
+  if (i._ws) return i._ws; // a brand's own Postiz workspace: every channel in it is that brand's
   const c = (i.customer?.name || '').toLowerCase();
   // exact postizCustomer first, then any word of it ("James" or "Epale" -> James Epale)
   return BRAND_IDS.find((b) => BRANDS[b].postizCustomer.toLowerCase() === c)
@@ -201,7 +229,10 @@ export function pickIntegrations(list: Integration[]): Partial<Record<Platform, 
 const g = globalThis as unknown as { __danInteg?: { at: number; list: Integration[] } };
 export async function cachedIntegrations(maxAgeMs = 10 * 60_000): Promise<Integration[]> {
   if (g.__danInteg && Date.now() - g.__danInteg.at < maxAgeMs) return g.__danInteg.list;
-  const list = await postiz.integrations();
+  const list: Integration[] = [];
+  for (const [ws, key] of workspaces()) {
+    for (const i of await api(key).integrations()) list.push(ws ? { ...i, _ws: ws } : i);
+  }
   g.__danInteg = { at: Date.now(), list };
   return list;
 }

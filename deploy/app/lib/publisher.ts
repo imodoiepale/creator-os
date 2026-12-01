@@ -3,8 +3,7 @@ import { q } from './db';
 import { isSlideKey } from './security';
 import { fetchToFile, mediaUrl, storageMode } from './storage';
 import {
-  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError,
-  type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy,
+  cachedIntegrations, channelsByBrand, parseChannelKey, postiz, postizConfigured, PostizError, type CreatePostRequest, type Media, type Platform, type PostItem, type TikTokPrivacy, postizFor, keyFor, workspaceApis, type PostizApi,
 } from './postiz';
 import type { PostRef, Slides } from './types';
 import type { Brand } from './brands';
@@ -165,16 +164,16 @@ export function buildPosts(
 
 // POSTIZ_UPLOAD_MODE: multipart (default) streams the file to POST /upload; url hands Postiz a 1 h presigned
 // R2 URL via POST /upload-from-url. With multipart, a 413 (body too large) falls back to url automatically.
-async function uploadKey(key: string, type: string): Promise<Media> {
+async function uploadKey(key: string, type: string, pz: PostizApi = postiz): Promise<Media> {
   const viaUrl = async () => {
     const u = await mediaUrl(key);
     if (!u || !/^https:/.test(u)) throw new PostizError('upload-from-url needs R2 storage (public HTTPS URL)', 0);
-    const m = await postiz.uploadFromUrl(u);
+    const m = await pz.uploadFromUrl(u);
     return { id: m.id, path: m.path };
   };
   if (process.env.POSTIZ_UPLOAD_MODE === 'url') return viaUrl();
   try {
-    return await uploadMultipart(key, type);
+    return await uploadMultipart(key, type, pz);
   } catch (e) {
     if ((e as PostizError).status === 413 && storageMode() === 'r2') {
       log(`multipart upload too large for Postiz, retrying ${key} via upload-from-url`);
@@ -184,10 +183,10 @@ async function uploadKey(key: string, type: string): Promise<Media> {
   }
 }
 
-async function uploadMultipart(key: string, type: string): Promise<Media> {
+async function uploadMultipart(key: string, type: string, pz: PostizApi = postiz): Promise<Media> {
   const f = await fetchToFile(key);
   try {
-    const m = await postiz.upload(f.file, type);
+    const m = await pz.upload(f.file, type);
     return { id: m.id, path: m.path };
   } finally {
     await f.cleanup();
@@ -252,7 +251,12 @@ async function publishOne(): Promise<boolean> {
       log(`job ${job.id}: skipping ${missing.join(', ')} (not connected in Postiz)`);
       await saveResult(job.id, { skipped: missing });
     }
-    const targets = found.filter((x) => x.integ) as Target[];
+    // one Postiz workspace per post: the piece brand's own (POSTIZ_API_KEY_<BRAND>) or the shared one
+    const pz = postizFor(piece.brand);
+    const all = found.filter((x) => x.integ) as Target[];
+    const targets = all.filter((t) => keyFor(t.brand) === keyFor(piece.brand));
+    if (targets.length < all.length) log(`piece ${piece.id}: skipped ${all.length - targets.length} channel(s) in another Postiz workspace`);
+    if (!targets.length) throw new Error("no selected channel is in this brand's Postiz workspace");
 
     // 1. Upload (once; reused on retries).
     const media = { ...(job.result?.media || {}) };
@@ -264,18 +268,18 @@ async function publishOne(): Promise<boolean> {
         for (const sl of slides!.slides.slice(0, 10)) {
           // only this piece's own rendered slides can go public (png_key comes from slide JSON)
           if (!isSlideKey(sl.png_key, piece.id)) throw new Error(`slide ${sl.n}: unexpected png_key`);
-          up.push(await uploadKey(sl.png_key, 'image/png'));
+          up.push(await uploadKey(sl.png_key, 'image/png', pz));
         }
         media.slides = up;
         await saveResult(job.id, { media });
       }
     } else if (!media.video) {
-      media.video = await uploadKey(piece.video_key!, 'video/mp4');
+      media.video = await uploadKey(piece.video_key!, 'video/mp4', pz);
       await saveResult(job.id, { media });
     }
     const wantThumb = piece.platforms.includes('youtube') && piece.format === '16x9' && piece.thumb_key && process.env.POSTIZ_YOUTUBE_THUMBNAIL !== 'false';
     if (wantThumb && !media.thumb) {
-      media.thumb = await uploadKey(piece.thumb_key!, 'image/jpeg');
+      media.thumb = await uploadKey(piece.thumb_key!, 'image/jpeg', pz);
       await saveResult(job.id, { media });
     }
 
@@ -290,7 +294,7 @@ async function publishOne(): Promise<boolean> {
       for (const tg of targets) {
         const p = tg.platform;
         try {
-          const s = await postiz.findSlot(tg.integ.id);
+          const s = await pz.findSlot(tg.integ.id);
           const d = new Date(s.date);
           if (!Number.isNaN(d.getTime()) && d > date) date = d;
         } catch (e) {
@@ -317,7 +321,7 @@ async function publishOne(): Promise<boolean> {
     );
     let created;
     try {
-      created = await postiz.createPost(body);
+      created = await pz.createPost(body);
     } catch (e) {
       const pe = e as PostizError & { createdMaybe?: boolean };
       if (pe.status === 0) pe.createdMaybe = true; // network error or timeout after sending: outcome unknown
@@ -353,7 +357,7 @@ export async function syncStatuses(): Promise<void> {
   const times = rows.map((r) => new Date(r.scheduled_at || Date.now()).getTime());
   const start = new Date(Math.min(...times) - 2 * 86400_000).toISOString();
   const end = new Date(Math.max(...times) + 2 * 86400_000).toISOString();
-  const { posts } = await postiz.listPosts(start, end);
+  const posts = (await Promise.all(workspaceApis().map((w) => w.listPosts(start, end)))).flatMap((r) => r.posts);
   const byId = new Map(posts.map((p) => [p.id, p]));
   for (const r of rows) {
     const ids = { ...r.postiz_post_ids };

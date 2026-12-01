@@ -1,5 +1,5 @@
 import { q } from './db';
-import { cachedIntegrations, channelsByBrand, postiz, postizConfigured, type Platform } from './postiz';
+import { cachedIntegrations, channelsByBrand, postiz, postizFor, postizConfigured, type Platform } from './postiz';
 import type { Brand } from './brands';
 import { refPlatform, type PostRef } from './types';
 
@@ -22,11 +22,11 @@ export const metricName = (label: string) => METRIC[label.trim().toLowerCase()] 
 
 export async function collectAccountMetrics(days = 30): Promise<number> {
   const map = channelsByBrand(await cachedIntegrations());
-  const channels = Object.values(map).flatMap((m) => Object.entries(m) as [Platform, { id: string }][]);
+  const channels = Object.values(map).flatMap((m) => Object.entries(m) as [Platform, { id: string; _ws?: string }][]);
   let n = 0;
   for (const [platform, integ] of channels) {
     try {
-      const series = await postiz.analytics(integ.id, days);
+      const series = await postizFor(integ._ws).analytics(integ.id, days);
       for (const s of series) {
         const metric = metricName(s.label);
         for (const d of s.data || []) {
@@ -64,7 +64,7 @@ export async function collectPostMetrics(maxCalls = 60): Promise<number> {
       if (ref.state && ref.state !== 'PUBLISHED') continue;
       calls++;
       try {
-        const series = await postiz.postAnalytics(ref.postId, 30);
+        const series = await postizFor(ref.brand).postAnalytics(ref.postId, 30);
         for (const s of series) {
           const last = [...(s.data || [])].reverse().find((d) => !Number.isNaN(Number(d.total)));
           if (!last) continue;
