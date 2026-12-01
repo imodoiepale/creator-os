@@ -68,6 +68,7 @@ def parse(text: str) -> dict:
 def opus(text: str) -> dict:
     """claude -p, no tools, one turn, on the Claude Code login (same account as planning)."""
     import claude_runner
+    from common import claude_usage
     from agent_env import agent_env
     t0 = time.time()
     env = agent_env(os.environ, api_mode=os.environ.get("CLAUDE_AUTH", "subscription") == "api")
@@ -85,7 +86,7 @@ def opus(text: str) -> dict:
     if LIMIT_RE.search(out):
         return {"ok": False, "limited": True, "error": out[:200], "ms": ms}
     try:
-        return {"ok": True, "model": "claude-opus-5-5", **parse(out), "ms": ms}
+        return {"ok": True, "model": "claude-opus-5-5", **parse(out), "ms": ms, "usage": claude_usage(res)}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{e}: {out[:200]}", "ms": ms}
 
@@ -99,8 +100,11 @@ def free(text: str) -> dict:
                                               "Content-Type": "application/json", "X-Title": "Creator OS"})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
-                out = json.loads(r.read())["choices"][0]["message"]["content"]
-            return {"ok": True, "model": model, **parse(out), "ms": int((time.time() - t0) * 1000)}
+                body = json.loads(r.read())
+            out, u = body["choices"][0]["message"]["content"], body.get("usage") or {}
+            return {"ok": True, "model": model, **parse(out), "ms": int((time.time() - t0) * 1000),
+                    "usage": {"tokens_in": u.get("prompt_tokens") or 0, "tokens_out": u.get("completion_tokens") or 0,
+                              "usd": u.get("cost") or 0}}
         except Exception as e:  # noqa: BLE001 - try the next free model
             err = f"{model}: {e}"[:200]
     return {"ok": False, "error": err, "ms": int((time.time() - t0) * 1000)}

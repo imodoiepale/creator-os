@@ -224,3 +224,14 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
   camera-only (`pair` = {"camera_only": true}).
 - Planning: brand `james` routes to `james-shorts` (format 9x16, platforms `{instagram,tiktok}`); render bundles take
   camera, screen and the kit (`kit/james-kit-<v>.tar.gz` in R2) as inputs. James' pieces speak as James, never as Dan.
+
+## Live events and the usage meter (Factory -> Live command center)
+- **Events:** `schema.sql` triggers NOTIFY channel `creator_events` on every `status` change of `sources`, `pieces`, `jobs`
+  and on every `usage_events` insert (payload: `{"t":"source|piece|job|usage", ...}`, see `app/lib/events.ts`). No code at
+  the UPDATE sites; anything that changes a status (orchestrator, app, hand-run SQL) shows up live. The app LISTENs on one
+  connection per process and streams `GET /api/events` (SSE). Its role needs nothing beyond CONNECT.
+- **Usage:** one `usage_events` row per paid call. Orchestrator: `common.record_usage()` after Claude jobs (`claude -p` JSON
+  `usage` + `total_cost_usd`), each copy writer (Opus / OpenRouter `usage`), every finished GPU attempt (RunPod
+  `executionTime + delayTime` x `GPU_PRICE_PER_S`, est) and the TTS characters a render job voiced (`FISH_USD_PER_CHAR`,
+  `ELEVENLABS_USD_PER_CHAR`, est). App: `lib/usage.ts recordUsage()` in the Anthropic drafter and Hermes chat/regen.
+  Budgets are daily USD per provider in `usage_budgets`; the meter and alerts colour at 80 % and 100 %.

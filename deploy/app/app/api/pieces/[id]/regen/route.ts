@@ -29,7 +29,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     async start(c) {
       let all = '';
       try {
-        for await (const chunk of hermesStream(messages)) {
+        for await (const chunk of hermesStream(messages, undefined, { kind: 'regen', piece_id: id })) {
           all += chunk;
           c.enqueue(enc.encode(chunk));
         }

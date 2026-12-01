@@ -105,6 +105,9 @@ def job_env(job: dict, work_dir: Path) -> dict:
     return e
 
 
+from common import claude_usage  # noqa: E402
+
+
 def run(job: dict) -> dict:
     """Blocking. Returns {"ok", "result", "cost_usd", "seconds", "log_tail"}; never raises."""
     t0 = time.time()
@@ -145,7 +148,7 @@ def run(job: dict) -> dict:
         final = _last_json_line(res.get("result") or "")
         return {"ok": p.returncode == 0 and not res.get("is_error") and bool(final.get("ok", True)),
                 "result": final, "text": (res.get("result") or "")[-1500:],
-                "cost_usd": res.get("total_cost_usd"), "turns": res.get("num_turns"),
+                "cost_usd": res.get("total_cost_usd"), "turns": res.get("num_turns"), "usage": claude_usage(res),
                 "session_id": res.get("session_id"), "seconds": round(time.time() - t0)}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{type(e).__name__}: {e}", "seconds": round(time.time() - t0)}

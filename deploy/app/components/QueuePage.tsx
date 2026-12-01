@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { AppHeader } from './AppHeader';
 import { QueueView } from './QueueView';
 import { JobsView } from './JobsView';
-import { Factory } from './Factory';
+import { CommandCenter } from './CommandCenter';
 import { Reports } from './Reports';
 import { useReview } from './review';
 import { useNav } from './nav';
@@ -23,6 +23,8 @@ export function QueuePage() {
   const nav = useNav();
   const [sub, setSub] = useState<Sub>('live');
   useEffect(() => {
+    // a deep link to an entity (?d=station:render) always opens Live
+    if (new URLSearchParams(location.search).get('d')) { setSub('live'); return; }
     try { const s = localStorage.getItem('dan.queue.sub'); if (isSub(s)) setSub(s); } catch {}
   }, []);
   const pick = (s: Sub) => { setSub(s); try { localStorage.setItem('dan.queue.sub', s); } catch {} };
@@ -35,7 +37,7 @@ export function QueuePage() {
           <button key={s.id} role="tab" aria-selected={sub === s.id} className={sub === s.id ? 'on' : ''} onClick={() => pick(s.id)}>{s.label}</button>
         ))}
       </div>
-      {sub === 'live' && (on ? <Factory key={brand} onGenerating={() => pick('generating')} /> : null)}
+      {sub === 'live' && <CommandCenter key={brand} active={on} />}
       {sub === 'generating' && (on ? <JobsView key={brand} /> : null)}
       {sub === 'publishing' && <QueueView key={brand} onChanged={refreshStats} />}
       {sub === 'reports' && (on ? <Reports key={brand} /> : null)}
