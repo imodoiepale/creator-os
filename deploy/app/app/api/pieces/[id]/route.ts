@@ -1,6 +1,6 @@
 import { ActionError, approve, reject, requestFix, retryPublish, undo } from '@/lib/pieces';
 import type { ApproveBody, UndoToken } from '@/lib/types';
-import { FIELDS, saveText, type Field } from '@/lib/regen';
+import { FIELDS, pickCopy, recopy, saveText, type Field } from '@/lib/regen';
 
 export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -32,6 +32,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (typeof v !== 'string' && !Array.isArray(v)) return Response.json({ error: 'value missing' }, { status: 400 });
         return Response.json({ ok: true, ...(await saveText(id, f, Array.isArray(v) ? v.map(String) : v)) });
       }
+      case 'pick': { // use a writer's option: {field:'title'|'caption', writer:'opus'|'free', i}
+        const f = body.field === 'title' ? 'title' : body.field === 'caption' ? 'caption' : null;
+        const w = body.writer === 'opus' || body.writer === 'free' ? body.writer : null;
+        if (!f || !w) return Response.json({ error: 'field and writer needed' }, { status: 400 });
+        return Response.json({ ok: true, ...(await pickCopy(id, f, w, Number(body.i))) });
+      }
+      case 'recopy':
+        await recopy(id);
+        return Response.json({ ok: true });
       case 'retry':
         await retryPublish(id);
         return Response.json({ ok: true });

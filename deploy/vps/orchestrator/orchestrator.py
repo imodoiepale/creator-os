@@ -418,6 +418,8 @@ class Orchestrator:
         self.pair_tasks: dict[str, tuple[dict, Future]] = {}
         self.ugc_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ugc")
         self.ugc_tasks: dict[str, tuple[dict, Future]] = {}
+        self.copy_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="copy")
+        self.copy_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
         self.est_cache: dict[str, float] = {}
         self.last_eta = 0.0
@@ -869,6 +871,7 @@ class Orchestrator:
         if free <= 0:
             return
         rows = self.db.execute("SELECT * FROM jobs WHERE status='queued' AND kind = ANY(%s) "
+                               "AND coalesce((payload->>'not_before')::timestamptz, now()) <= now() "
                                "ORDER BY (kind='refix') DESC, created_at LIMIT %s",
                                (list(CLAUDE_KINDS), free)).fetchall()
         if rows and os.environ.get("MOCK_CLAUDE") != "1":
@@ -933,6 +936,13 @@ class Orchestrator:
                 log.info("claude %s job %s done: %d render job(s), $%s", j["kind"], jid, made, res.get("cost_usd"))
                 continue
             err = res.get("error") or f"finished but made {made} render job(s)"
+            if re.search(r"hit your .{0,40}limit|usage limit", str(res.get("text") or "") + err, re.I):
+                # Claude account usage limit: not the plan's fault. Wait 30 min and try again, no attempt used.
+                self.db.execute("UPDATE jobs SET status='queued', attempts=greatest(attempts-1,0), result=%s, "
+                                "payload = payload || jsonb_build_object('not_before', now() + interval '30 minutes'), "
+                                "updated_at=now() WHERE id=%s", (Jsonb(res), jid))
+                log.warning("claude %s job %s hit the usage limit, waiting 30 min", j["kind"], jid)
+                continue
             retries = PLAN_RETRIES if j["kind"] == "plan" else 1
             if j["attempts"] <= retries:
                 self.db.execute("UPDATE jobs SET status='queued', result=%s, updated_at=now() WHERE id=%s",
@@ -1273,6 +1283,64 @@ class Orchestrator:
             self.ugc_tasks[sid] = (s, self.ugc_pool.submit(task_ugc, s))
             log.info("ugc %s (%s) -> refresh", r["title"], r["brand"])
 
+    # ------------------------------------------------------------ 5b. copy: two writers, 3 options each
+    def copy_pieces(self) -> None:
+        """Every ready piece gets meta.copy = {opus, free} (3 titles + 3 captions each). Opus waits out a
+        Claude usage limit (meta.copy.opus.retry_at) while the free set is already usable."""
+        import copywriter
+        for pid, (p, fut) in list(self.copy_tasks.items()):
+            if not fut.done():
+                continue
+            del self.copy_tasks[pid]
+            try:
+                got = fut.result()
+            except Exception as e:  # noqa: BLE001
+                got = {k: {"ok": False, "error": str(e)[:200]} for k in p["want"]}
+            cur = self.db.execute("SELECT title, caption, coalesce(meta,'{}') meta FROM pieces WHERE id=%s", (pid,)).fetchone()
+            if not cur:
+                continue
+            copy = {**(cur["meta"].get("copy") or {}), **got}
+            for w in ("opus", "free"):   # a writer that failed (usage limit, model down) tries again in 30 min
+                if w in copy and not copy[w].get("ok"):
+                    copy[w]["retry_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1800))
+            best = next((copy[w] for w in ("opus", "free") if copy.get(w, {}).get("ok")), None)
+            fill = best and not cur["meta"].get("copy_applied") and not (cur["caption"] or "").strip()
+            self.db.execute(
+                "UPDATE pieces SET meta = coalesce(meta,'{}') || %s, "
+                "title = CASE WHEN %s THEN %s ELSE title END, caption = CASE WHEN %s THEN %s ELSE caption END, "
+                "hashtags = CASE WHEN %s THEN %s ELSE hashtags END, updated_at=now() WHERE id=%s",
+                (Jsonb({"copy": copy, **({"copy_applied": True} if fill else {})}),
+                 bool(fill), best["titles"][0] if fill else None, bool(fill), best["captions"][0] if fill else None,
+                 bool(fill), [t.lstrip("#") for t in best["hashtags"]] if fill else None, pid))
+            log.info("copy %s: opus %s, free %s", pid, copy.get("opus", {}).get("ok"), copy.get("free", {}).get("ok"))
+        if len(self.copy_tasks) >= 2:
+            return
+        brands = _load_brands()
+        rows = self.db.execute(
+            "SELECT p.id, p.brand, p.format, p.duration_s::float8 duration_s, p.source_id, coalesce(p.meta,'{}') meta "
+            "FROM pieces p WHERE p.status='ready' AND ("
+            " p.meta->'copy' IS NULL"
+            " OR (p.meta->'copy'->'opus'->>'ok' = 'false' AND (p.meta->'copy'->'opus'->>'retry_at')::timestamptz < now())"
+            " OR (p.meta->'copy'->'free'->>'ok' = 'false' AND (p.meta->'copy'->'free'->>'retry_at')::timestamptz < now()))"
+            " ORDER BY p.created_at LIMIT 4").fetchall()
+        for r in rows:
+            pid = str(r["id"])
+            if pid in self.copy_tasks or len(self.copy_tasks) >= 2:
+                continue
+            old = r["meta"].get("copy") or {}
+            want = [w for w in ("opus", "free") if not old.get(w, {}).get("ok")]
+            transcript = ""
+            try:
+                t = Path(tempfile.gettempdir(), f"tr-{r['source_id']}.json")
+                if self.store.exists(f"sources/{r['source_id']}/transcript.json"):
+                    self.store.get_file(f"sources/{r['source_id']}/transcript.json", str(t))
+                    transcript = json.loads(t.read_text()).get("text", "")
+            except Exception:  # noqa: BLE001 - copy still works from the brief alone
+                pass
+            text = copywriter.prompt(dict(r), brands.get(r["brand"]) or {}, transcript)
+            fn = lambda w=tuple(want), text=text: {k: (copywriter.opus if k == "opus" else copywriter.free)(text) for k in w}
+            self.copy_tasks[pid] = ({"want": want}, self.copy_pool.submit(fn))
+
     # ------------------------------------------------------------ loop
     def tick(self) -> None:
         for jid in list(getattr(self, "_clean_later", set())):
@@ -1291,6 +1359,7 @@ class Orchestrator:
         self.collect_claude()
         self.start_claude()
         self.finish_sources()
+        self.copy_pieces()
         self.update_etas()
         self.piece_alerts()
         self.disk_check()

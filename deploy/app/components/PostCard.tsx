@@ -14,6 +14,7 @@ import { BRANDS } from '@/lib/brands';
 import { ThumbSheet } from './ThumbSheet';
 import { RegenSheet, textOf, type PieceText, type TextField } from './Regenerate';
 import { IconSparkle } from './Icons';
+import { CopyPicker } from './CopyPicker';
 
 // One post in the Home feed, built on Instagram's post anatomy: header row, full-bleed media,
 // action row (♥ approve · 💬 fix note · ➤ post now · ✕ reject), status line, caption, time.
@@ -99,7 +100,9 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
         </p>
         {piece.format === '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
         {piece.format === '16x9' && <button className="post-thumb-btn" onClick={() => setThumbs(true)}>Thumbnail variations</button>}
+        {piece.format !== '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
         <Caption hook={piece.hook || piece.title || ''} text={piece.caption} />
+        <CopyPicker piece={base} onUse={(f, v, tags) => setText((t) => ({ ...t, [f]: v, ...(tags ? { hashtags: tags } : {}) }))} />
         {piece.hashtags.length > 0 && <p className="tags" onClick={() => setRegen('hashtags')}>{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
         <p className="post-time">{timeAgo(piece.created_at)}</p>
       </div>

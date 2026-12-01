@@ -888,3 +888,20 @@ body.vp-pseudo .tabbar, body.vp-pseudo .appbar2 { visibility: hidden; }
 
 .prof-btn.install { background: var(--yellow); color: #000; }
 .install-help { grid-column: 1 / -1; margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+/* copy picker: two writers side by side */
+.copy-wait, .copy-note { font-size: 13px; color: var(--muted); margin: 6px 0; }
+.copy-open { display: block; width: 100%; margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--fill); color: var(--text); font-size: 13px; font-weight: 600; text-align: left; }
+.copy-pick { margin: 8px 0; padding: 10px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); }
+.copy-cols { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 560px) { .copy-cols { grid-template-columns: 1fr 1fr; } }
+.copy-col h4 { margin: 0 0 6px; font-size: 13px; color: var(--yellow); display: flex; justify-content: space-between; }
+.copy-col h4 small { color: var(--muted); font-weight: 500; }
+.copy-lbl { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.copy-opt { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: #0c0c0c; color: var(--text); font-size: 13px; line-height: 1.4; white-space: pre-wrap; cursor: pointer; }
+.copy-opt.t { font-weight: 700; }
+.copy-opt.on { border-color: var(--yellow); box-shadow: 0 0 0 1px var(--yellow) inset; }
+.copy-tags { font-size: 12px; color: #6ea8ff; margin: 4px 0 0; }
+.copy-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }

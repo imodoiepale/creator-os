@@ -120,3 +120,21 @@ export async function saveText(id: string, field: Field, value: string | string[
   );
   return { before, after: Array.isArray(v) ? v.map((t) => '#' + t).join(' ') : v };
 }
+
+/** Use one of the writers' options (meta.copy.<writer>.titles|captions[i]) and count the pick for Reports. */
+export async function pickCopy(id: string, field: 'title' | 'caption', writer: 'opus' | 'free', i: number) {
+  const r = await load(id);
+  const copy = (r.meta?.copy || {}) as Record<string, { titles?: string[]; captions?: string[]; hashtags?: string[] }>;
+  const opts = copy[writer]?.[field === 'title' ? 'titles' : 'captions'] || [];
+  if (!Number.isInteger(i) || !opts[i]) throw new ActionError('that option does not exist', 400);
+  const out = await saveText(id, field, opts[i]);
+  if (field === 'caption' && copy[writer]?.hashtags?.length) await saveText(id, 'hashtags', copy[writer]!.hashtags!.map((h) => h.replace(/^#/, '')));
+  await q(`UPDATE pieces SET meta = jsonb_set(coalesce(meta,'{}'), '{copy,picked,${field}}', $2::jsonb, true) WHERE id = $1`,
+    [id, JSON.stringify({ writer, i, at: new Date().toISOString() })]);
+  return out;
+}
+
+/** "Again": both writers write a fresh set on the next orchestrator tick. */
+export async function recopy(id: string) {
+  await q(`UPDATE pieces SET meta = coalesce(meta,'{}') - 'copy' WHERE id = $1 AND status = 'ready'`, [id]);
+}

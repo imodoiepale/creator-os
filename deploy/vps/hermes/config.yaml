@@ -10,12 +10,12 @@
 # then Groq (setup.sh appends it when GROQ_API_KEY is set). Keys: OPENROUTER_API_KEY / GROQ_API_KEY.
 model:
   provider: "openrouter"
-  default: "stealth/ox-alpha"
+  default: "nvidia/nemotron-3-ultra-550b-a55b:free"
   base_url: "https://openrouter.ai/api/v1"
 
 fallback_providers:
   - provider: "openrouter"
-    model: "meta-llama/llama-3.3-70b-instruct:free"
+    model: "google/gemma-4-31b-it:free"
 
 # Only Dan's Telegram user (TELEGRAM_ALLOWED_USERS) can talk to it; cron output goes to his DM
 # (TELEGRAM_HOME_CHANNEL). Both come from the compose environment.
