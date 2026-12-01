@@ -873,8 +873,8 @@ body.vp-pseudo .tabbar, body.vp-pseudo .appbar2 { visibility: hidden; }
 .sv-head { display: flex; align-items: center; gap: 10px; padding: 10px 8px 8px 14px; }
 .sv-head b { font-size: 15px; } .sv-head span { color: var(--muted); font-size: 13px; flex: 1; }
 .sv-icon { width: 40px; height: 40px; display: grid; place-items: center; color: #fff; background: none; border: 0; }
-.sv-media { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
-.sv-media video, .sv-media img { max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; border-radius: 10px; }
+.sv-media { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; display: grid; place-items: center; }
+.sv-media video, .sv-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .sv-tap { position: absolute; top: 0; bottom: 0; width: 35%; background: none; border: 0; }
 .sv-tap.left { left: 0; } .sv-tap.right { right: 0; }
 .sv-empty { color: var(--muted); }
