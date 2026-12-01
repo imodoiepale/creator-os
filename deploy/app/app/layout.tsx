@@ -5,10 +5,10 @@ import './globals.css';
 import { SwRegister } from './sw-register';
 
 export const metadata: Metadata = {
-  title: 'Dan Autopilot',
+  title: 'Creator OS',
   description: 'Review every finished piece and send the good ones to Postiz.',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'Autopilot', statusBarStyle: 'black-translucent' },
+  appleWebApp: { capable: true, title: 'Creator OS', statusBarStyle: 'black-translucent' },
   icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
   robots: { index: false, follow: false },
 };
@@ -16,7 +16,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
   themeColor: '#000000',
 };

@@ -258,9 +258,9 @@ A 7-day theme rotation (inner critic, overthinking at night, inner child, self-t
 - **Recency.** Accounts' last 40 posts span weeks to months; newer posts have had less time.
 - **Posting time** uses UTC timestamps; the audience's local time is unknown.
 
-## Contract changes needed
+## Contract changes (proposed 20 Nov, since landed)
 
-I did not edit `deploy/`. The 10-a-day plan needs these changes; they are proposals for the coordinator session that owns `deploy/CONTRACTS.md` and `deploy/schema.sql`.
+This study did not edit `deploy/`. The seven changes below were proposed here and have since been made by the session that owns `deploy/CONTRACTS.md` and `deploy/schema.sql` (checked 30 Nov: `brand_slots` seeded with the 10 slots below, `platform_caps` 4 / 5 / 6, `pieces.slot` and `pieces.meta`, the `daily` source and `tts` job kind, carousel `theme`/`mood`/`aspect`, the four `dm-*` recipes). Kept here as the reasoning behind them.
 
 1. **A daily DepthMe source (no Drive video).** `pieces.source_id` is `NOT NULL`, and the planner (dan-autopilot MODE=plan) only runs on an uploaded, transcribed source. DepthMe's daily slate is written from scratch. Proposal: the orchestrator inserts one `sources` row a day per brand that has a quota (`brand='depthme'`, `drive_file_id='depthme-daily-<YYYY-MM-DD>'`, a new kind `daily`, no R2 original, status straight to `planning`) and starts a plan job with `MODE=plan DAN_SKILL=depthme-daily-10`. Alternative: make `pieces.source_id` nullable.
 2. **A per-brand daily quota and posting slots.** Today scheduling is "approvals queued into time slots" (Postiz 30/h), brand-blind. Proposal: a small table or config, e.g. `brand_slots(brand, slot, local_time, tz, format, recipe, platforms[], active)`, seeded with the 10 slots in `depthme-daily-10`, and `pieces.slot int` so an approved piece is scheduled into its own slot (`scheduled_at` = that day's slot time; if the slot passed, the next free day). The planner writes 10 pieces per daily source; the app shows "x/10 approved for tomorrow".

@@ -3,3 +3,4 @@ boto3==1.44.7
 requests==2.34.2
 google-api-python-client==2.202.0
 google-auth==2.62.2
+numpy==2.2.6   # james-intake pair.py (CPU pairing)

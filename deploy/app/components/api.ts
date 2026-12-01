@@ -1,4 +1,5 @@
 'use client';
+import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import type { ApproveBody, Piece, Stats, UndoToken } from '@/lib/types';
 import type { BrandFilter } from '@/lib/brands';
 
@@ -31,13 +32,16 @@ export const api = {
 };
 
 export function defaultPlatforms(p: Piece): ApproveBody['platforms'] {
+  // the planner's choice first (DepthMe slots name their platforms); carousels never go to YouTube
+  const own = (p.platforms || []).filter((x) => ['youtube', 'instagram', 'tiktok'].includes(x) && !(p.format === '4x5' && x === 'youtube'));
+  if (own.length) return own as ApproveBody['platforms'];
   if (p.format === '4x5') return ['instagram', 'tiktok'];
   if (p.format === '16x9') return ['youtube'];
-  return (p.brand === 'depthme' ? ['instagram', 'tiktok'] : ['youtube', 'instagram', 'tiktok']) as ApproveBody['platforms'];
+  return [...(BRANDS[p.brand] || BRANDS[DEFAULT_BRAND]).platforms] as ApproveBody['platforms'];
 }
 
 /** Default channels: the piece's own brand on its default platforms ("<brand>:<platform>"). */
-export const defaultChannels = (p: Piece) => defaultPlatforms(p).map((pl) => `${p.brand || 'dan'}:${pl}`);
+export const defaultChannels = (p: Piece) => defaultPlatforms(p).map((pl) => `${p.brand || DEFAULT_BRAND}:${pl}`);
 export const withBrand = (url: string, brand: BrandFilter) => (brand === 'all' ? url : `${url}${url.includes('?') ? '&' : '?'}brand=${brand}`);
 
 export function timeAgo(iso: string): string {

@@ -22,6 +22,8 @@ Quick shell on the VPS: `docker compose exec postgres psql -U dan dan`.
 | `post_metrics` | one reading of one metric of one posted piece per platform (time series) | swipe app (Postiz analytics, every 6 h) |
 | `account_metrics` | one metric per platform per day (followers, impressions, reach, profile_views) | swipe app |
 | `conversions` | one click / install / trial / paid event, `utm.content` = piece id | `/go/<piece>` links + signed webhook |
+| `brand_slots` | one daily posting slot of a brand (DepthMe has 10): `local_time`, `tz`, `format`, `recipe`, `platforms`, `active` | seeded from the `depthme-daily-10` skill; read by the planner and the app |
+| `platform_caps` | max posts per brand account per day (`brand`, `platform`, `per_day`; DepthMe TikTok 4, Instagram 5, YouTube 6) | schema seed; read by the app's publisher |
 
 ## Piece status flow (who moves it)
 
@@ -59,6 +61,40 @@ publisher waits 10 s (`payload.not_before`) before touching a new approval.
   ```
 - `postiz_post_ids` keys are `"<brand>:<platform>"` (older rows: `"<platform>"`); read `value.platform`.
 
+## DepthMe 10-a-day (slots, caps, daily sources)
+
+- The orchestrator inserts one `sources` row a day per brand with active `brand_slots`: `kind='daily'`,
+  `drive_file_id='<brand>-daily-YYYY-MM-DD'` (the day the slate is FOR), no R2 original, status `planning`.
+  The planner (`depthme-daily-10`) writes one piece per active slot with `pieces.slot` and `pieces.meta`
+  (`{"slot","device","hook_pattern","trigger","guide"}`) and `platforms` from the slot.
+- Approve of a piece with a `slot` (when = slot): `scheduled_at` = that slot's `local_time` in its `tz` on the
+  daily source's day (no daily source: today); if that time has passed, the slot is already taken that day
+  (another approved / scheduled / posted piece of the brand with the same slot), or a chosen account is full,
+  the next day. The app sets it at approve; the publisher re-checks and sends it to Postiz as that date.
+- `platform_caps`: the publisher never books more than `per_day` posts on one account (`"<brand>:<platform>"`)
+  per calendar day in the brand's slot time zone. A full day moves the post to the next day (the brand's first
+  slot time); it is recorded in the publish job as `rolled: {from, to, reason}` (approve: `payload.rolled`,
+  publisher: `result.rolled`) and shown on the Queue card. Counted: `scheduled`/`posted` pieces whose
+  `postiz_post_ids` has the key, plus `approved` pieces whose queued publish job names the channel, by `scheduled_at`.
+  ```sql
+  -- slots of a brand and how tomorrow looks (the app shows "x/10 approved for tomorrow")
+  SELECT bs.slot, bs.local_time, bs.tz, bs.format, bs.recipe, bs.platforms,
+         (SELECT p.status FROM pieces p WHERE p.brand = bs.brand AND p.slot = bs.slot
+            AND p.status IN ('approved','scheduled','posted')
+            AND (p.scheduled_at AT TIME ZONE bs.tz)::date = (now() AT TIME ZONE bs.tz)::date + 1 LIMIT 1) AS tomorrow
+  FROM brand_slots bs WHERE bs.brand = 'depthme' AND bs.active ORDER BY bs.slot;
+
+  -- posts booked per account per day (compare with platform_caps)
+  SELECT k.key AS account, (p.scheduled_at AT TIME ZONE 'America/New_York')::date AS day, count(*) AS posts
+  FROM pieces p, jsonb_object_keys(p.postiz_post_ids) k(key)
+  WHERE p.status IN ('scheduled','posted') AND p.scheduled_at > now() - interval '2 days'
+  GROUP BY 1, 2 ORDER BY 2, 1;
+
+  -- what the planner chose, per slot / device, for post_metrics
+  SELECT p.slot, p.meta->>'device' AS device, p.meta->>'trigger' AS trigger, count(*) FROM pieces p
+  WHERE p.brand = 'depthme' AND p.meta IS NOT NULL GROUP BY 1, 2, 3 ORDER BY 1;
+  ```
+
 ## Column conventions
 
 - `pieces.hashtags text[]`: words **without** `#` (`{meditation,monklife}`); the app strips any `#`.
@@ -67,8 +103,9 @@ publisher waits 10 s (`payload.not_before`) before touching a new approval.
 - `pieces.video_key` / `thumb_key`: R2 keys `pieces/<piece_id>/video.mp4`, `pieces/<piece_id>/thumb.jpg`.
   The app streams them via 1 h presigned URLs. A piece without `video_key` cannot be published.
 - `pieces.platforms text[]`: subset of `youtube`, `instagram`, `tiktok`, set on approve.
-- `pieces.scheduled_at`: `now()` for "post now", NULL for "next free slot" until the publisher
-  resolves the slot, then the real publish time.
+- `pieces.scheduled_at`: `now()` for "post now" (or the next day if a daily cap is full), the slot time for a
+  DepthMe slot piece, NULL for "next free slot" until the publisher resolves it; then the real publish time.
+- `pieces.slot int` / `pieces.meta jsonb`: the brand slot a piece fills and what the planner chose (above).
 - `pieces.postiz_post_ids jsonb`: per platform
   `{"youtube": {"postId": "...", "integration": "...", "state": "QUEUE|PUBLISHED|ERROR|DRAFT", "releaseURL": "...", "error": null, "publishDate": "..."}}`.
 - `jobs` with `kind='publish'`: `payload` = `{"when": "now|slot", "youtube": {"type": "public|unlisted|private"},
@@ -79,8 +116,9 @@ publisher waits 10 s (`payload.not_before`) before touching a new approval.
 - `feedback.note`: reject = reason chip and/or free text (`"Weak hook: the question is too vague"`),
   fix = Dan's note verbatim, approve = `platforms=youtube,tiktok; when=slot; edited text`.
 
-- `pieces.slides jsonb` (4x5 only): `{storyline, series, slides: [{n, text, sub, layout, image_query,
-  storyblocks_id, preview_url, image_key, png_key}], rendered_at}`; shape in the `dan-carousel` skill.
+- `pieces.slides jsonb` (4x5 only): `{storyline, series, theme, aspect, slides: [{n, text, sub, layout, image_query,
+  storyblocks_id, preview_url, image_key, png_key, art}], rendered_at}`; `theme` `dan|depthme` (default from
+  `brand`), `aspect` `4x5|3x4` (1080x1440 TikTok); shape in the `dan-carousel` skill.
 - `pieces.qa.render_error` / `render_retry_at`: carousel render failures (retried every 10 min).
 
 ## Queries

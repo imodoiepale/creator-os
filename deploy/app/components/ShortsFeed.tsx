@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_IDS } from '@/lib/brands';
 import { useEffect, useRef, useState } from 'react';
 import type { Piece } from '@/lib/types';
 import { fmtDur } from './api';
@@ -180,7 +181,7 @@ function ShortVideo({ piece, active, near, preload, muted, onTap }: { piece: Pie
 
 function ReelsTop({ n }: { n: number }) {
   const { brand, setBrand } = useReview();
-  const next = brand === 'all' ? 'dan' : brand === 'dan' ? 'depthme' : 'all';
+  const next = brand === 'all' ? BRAND_IDS[0] : BRAND_IDS[BRAND_IDS.indexOf(brand) + 1] || 'all';
   return (
     <div className="reels-top">
       <b>Shorts</b>

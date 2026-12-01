@@ -124,6 +124,13 @@ so uploads still work, just through the VPS. iPhone `.mov` / HEVC is kept as is;
   `ready` or `qa_failed`. QA renders each slide with and without its text and measures the text box
   (safe area) and the contrast against the photo (4.5:1, auto-darkens first). Each Storyblocks image is
   licensed once and shared (`storyblocks/images/<id>.jpg`). Recipe and slide JSON: skill `dan-carousel`.
+  Two themes (`slides.theme` `dan|depthme`, default from the brand; DepthMe = midnight/gold/violet, Outfit +
+  JetBrains Mono, its own guide art when a slide has no photo), the `mood` layout and `slides.aspect: "3x4"`
+  (1080x1440 for TikTok).
+- DepthMe 10-a-day: `brand_slots` (10 daily slots) and `platform_caps` (TikTok 4, Instagram 5, YouTube 6 per
+  account per day). A slot piece is scheduled at its slot time (next free day if passed or taken); a full
+  account rolls the post to the next day and the Queue card says so. Home and Queue show
+  "x/10 approved for tomorrow". Code: `lib/slots.ts`; details in skills `postiz-publish` and `content-db`.
 - Hermes: the Home header's chat icon opens `/assistant` (server-side proxy to Hermes, key never in
   the browser). WhatsApp alerts go through lane C's `wa-bridge`.
 - Publishing a carousel: each slide PNG -> `POST /upload`, one `POST /posts` with all slides for
@@ -164,11 +171,13 @@ PUBLISHER_INTERVAL_S=5
 POSTIZ_SYNC_S=10
 ```
 ```bash
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/postgres npm run local:seed   # 8 real pieces from out/
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/postgres npm run local:seed   # real pieces from out/ + DepthMe slots
 NEXT_DIST_DIR=.next-local npm run build   # own folder, so a `next dev` here can't wipe it
 node --env-file=.env.local .next-local/standalone/server.js   # after copying public/ and .next-local/static into .next-local/standalone/ (see Dockerfile)
 curl -X POST -H 'Authorization: test-key' http://127.0.0.1:5055/api/public/v1/__publish-all   # pretend posts went live
-# the seed also adds 3 carousels (Storyblocks previews), 25 past posts and 160 conversions for Insights;
+# the seed also adds carousels (Storyblocks previews + 3 DepthMe mood carousels), DepthMe's 10 brand_slots with a
+# daily source for tomorrow (2 slots already scheduled, 3 TikTok posts today to try the cap), 25 past posts and
+# 160 conversions for Insights;
 # the mock serves /analytics so the Insights tab fills in after the first sync (ANALYTICS_SYNC_MIN=1 locally)
 ```
 Every request the mock received is in `.local/mock-postiz.log`.

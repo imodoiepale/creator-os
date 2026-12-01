@@ -1,0 +1,4 @@
+# The orchestrator (dan) may start Claude as "agent" and nothing else. SETENV lets it pass the allowlisted env
+# (agent_env.py); agent itself has no sudo rights at all.
+Defaults:dan !requiretty, env_reset, secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+dan ALL=(agent) NOPASSWD:SETENV: /usr/local/bin/claude-agent

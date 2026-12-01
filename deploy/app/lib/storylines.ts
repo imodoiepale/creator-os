@@ -6,7 +6,7 @@ import type { SlideLayout } from './types';
 
 export interface Storyline {
   id: string;
-  brand?: 'dan' | 'depthme' | 'both';
+  brand?: string; // a brand id, or 'both' = every brand
   name: string;
   pitch: string;          // one line shown in the studio
   slides: { layout: SlideLayout; job: string; maxWords: number }[];
@@ -241,6 +241,23 @@ export const STORYLINES: Storyline[] = [
     ],
     hookFormulas: ['Your mind won\'t *switch off* at night?', 'You don\'t need more *willpower*. You need this.', '10 minutes a day changed how I *see* everything.'],
     cta: 'Start free in DepthMe: link in bio.',
+  },
+  {
+    id: 'depthme-mood',
+    brand: 'depthme',
+    name: 'DepthMe: prompts on mood art',
+    pitch: 'The dm-carousel-mood device: one plain centred sentence per slide over DepthMe art, no boxes. Journal prompts, signs or one idea per slide (save / share magnet).',
+    slides: [
+      { layout: 'mood', job: 'Cover: the title in the reader\'s words ("Journal prompts for the nights your mind won\'t switch off")', maxWords: 12 },
+      { layout: 'mood', job: 'Prompt 1: an open question, never yes/no', maxWords: 20 },
+      { layout: 'mood', job: 'Prompt 2: an open question', maxWords: 20 },
+      { layout: 'mood', job: 'Prompt 3: an open question', maxWords: 20 },
+      { layout: 'mood', job: 'Prompt 4: an open question', maxWords: 20 },
+      { layout: 'mood', job: 'Prompt 5: an open question', maxWords: 20 },
+      { layout: 'mood', job: 'Ask: save this for tonight + the DepthMe guide that does it', maxWords: 18 },
+    ],
+    hookFormulas: ['Journal prompts for the nights your mind won\'t *switch off*', 'Signs you\'re *healing*, even when it doesn\'t feel like it', 'Questions to ask yourself before you *sleep*'],
+    cta: 'Save this for tonight. Night Reflections in DepthMe reads it back to you.',
   },
   {
     id: 'book-chapter',

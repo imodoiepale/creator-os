@@ -7,6 +7,8 @@ export async function GET() {
     await q('SELECT 1');
     return Response.json({ ok: true });
   } catch (e) {
-    return Response.json({ ok: false, error: (e as Error).message }, { status: 503 });
+    // public route: log the reason, never show it (it can name hosts, users and roles)
+    console.error('[health]', (e as Error).message);
+    return Response.json({ ok: false }, { status: 503 });
   }
 }

@@ -11,5 +11,8 @@
   "enabledPlugins": {
     "ai-editor@nextwork": true,
     "creator-teardown@nextwork": true
-  }
+  },
+  "enabledMcpjsonServers": [
+    "storyblocks"
+  ]
 }

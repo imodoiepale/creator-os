@@ -1,4 +1,5 @@
 'use client';
+import { BRANDS, DEFAULT_BRAND } from '@/lib/brands';
 import { useEffect, useMemo, useState } from 'react';
 import { api, withBrand } from './api';
 import { useReview } from './review';
@@ -8,7 +9,7 @@ import { PlatformIcon } from './PlatformIcon';
 import { IconChevron } from './Icons';
 
 type Item = {
-  id: string; brand: 'dan' | 'depthme'; title: string | null; hook: string | null; format: string; status: string; platforms: string[];
+  id: string; brand: string; title: string | null; hook: string | null; format: string; status: string; platforms: string[];
   scheduled_at: string | null; thumb_url: string | null; postiz_post_ids: Record<string, { state?: string; releaseURL?: string }> | null;
 };
 const PL: Record<string, string> = { youtube: 'YT', instagram: 'IG', tiktok: 'TT' };
@@ -124,7 +125,7 @@ function Agenda({ items, empty, showDay }: { items: Item[]; empty: string; showD
               <b>{(it.title || it.hook || 'Untitled').replace(/\*/g, '')}</b>
               <span className="ag-meta">
                 {FMT[it.format]} · {(it.postiz_post_ids && Object.keys(it.postiz_post_ids).length ? Object.entries(it.postiz_post_ids).map(([k, r]) => [k, (r as { platform?: string }).platform || k.split(':').pop()!, r.state] as const) : it.platforms.map((p) => [p, p, undefined] as const)).map(([k, p, st]) => (
-                  <i key={k} className={`plat-tag ${st || ''} ${k.startsWith('depthme:') ? 'dm' : ''}`} title={`${k.startsWith('depthme:') ? 'DepthMe ' : ''}${PL[p] || p}${st ? ` · ${st}` : ''}`}><PlatformIcon p={p} size={15} />{st === 'PUBLISHED' ? '✓' : st === 'ERROR' ? '!' : ''}</i>
+                  <i key={k} className={`plat-tag ${st || ''} ${k.split(':')[0] !== DEFAULT_BRAND ? 'dm' : ''}`} title={`${k.split(':')[0] !== DEFAULT_BRAND ? `${BRANDS[k.split(':')[0]]?.name || k.split(':')[0]} ` : ''}${PL[p] || p}${st ? ` · ${st}` : ''}`}><PlatformIcon p={p} size={15} />{st === 'PUBLISHED' ? '✓' : st === 'ERROR' ? '!' : ''}</i>
                 ))}
               </span>
             </div>

@@ -1,8 +1,9 @@
 'use client';
+import { BRANDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { ApproveBody, Piece, Stats, UndoToken } from '@/lib/types';
-import { api, defaultChannels, defaultPlatforms } from './api';
+import { api, defaultChannels, defaultPlatforms, fmtWhen } from './api';
 import type { BrandFilter } from '@/lib/brands';
 export { defaultPlatforms };
 import { ApproveSheet, FixSheet, RejectSheet } from './Sheets';
@@ -12,7 +13,7 @@ import { ApproveSheet, FixSheet, RejectSheet } from './Sheets';
 
 export type Kind = 'approve' | 'reject' | 'fix';
 export interface Hooks { removed: () => void; restored: (p: Piece) => void }
-type Toast = { msg: string; token?: UndoToken; piece?: Piece; hooks?: Hooks; until: number; error?: boolean } | null;
+type Toast = { msg: string; token?: UndoToken; piece?: Piece; hooks?: Hooks; until: number; error?: boolean; onUndo?: () => Promise<void> } | null;
 
 interface Ctx {
   brand: BrandFilter;
@@ -22,6 +23,8 @@ interface Ctx {
   open: (kind: Kind, piece: Piece, hooks: Hooks, preset?: Partial<ApproveBody>) => void;
   quickApprove: (piece: Piece, hooks: Hooks) => Promise<void>;
   notify: (msg: string, error?: boolean) => void;
+  /** a toast with UNDO for any change (5 s), e.g. a regenerated caption */
+  undoable: (msg: string, onUndo: () => Promise<void>) => void;
 }
 const ReviewCtx = createContext<Ctx | null>(null);
 export const useReview = () => useContext(ReviewCtx)!;
@@ -30,7 +33,7 @@ const UNDO_MS = 5000;
 const PL: Record<string, string> = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok' };
 const chLabel = (keys: string[]) => {
   const brands = new Set(keys.map((k) => k.split(':')[0]));
-  return keys.map((k) => { const [b, p] = k.split(':'); return `${brands.size > 1 ? (b === 'depthme' ? 'DepthMe ' : 'Dan ') : ''}${PL[p] || p}`; }).join(', ') || 'nothing';
+  return keys.map((k) => { const [b, p] = k.split(':'); return `${brands.size > 1 ? `${BRANDS[b]?.name.split(' ')[0] || b} ` : ''}${PL[p] || p}`; }).join(', ') || 'nothing';
 };
 
 
@@ -40,7 +43,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const b = localStorage.getItem('dan.brand');
-      if (b === 'dan' || b === 'depthme' || b === 'all') setBrandState(b);
+      if (b && (isBrand(b) || b === 'all')) setBrandState(b);
     } catch {}
   }, []);
   const setBrand = useCallback((b: BrandFilter) => {
@@ -67,6 +70,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     if (t) timer.current = setTimeout(() => setToast(null), Math.max(0, t.until - Date.now()));
   }, []);
   const notify = useCallback((msg: string, error = false) => show({ msg, error, until: Date.now() + 3500 }), [show]);
+  const undoable = useCallback((msg: string, onUndo: () => Promise<void>) => show({ msg, onUndo, until: Date.now() + UNDO_MS }), [show]);
 
   const commit = useCallback(
     async (piece: Piece, hooks: Hooks, msg: string, call: () => Promise<{ undo?: UndoToken }>) => {
@@ -74,6 +78,11 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       hooks.removed();
       try {
         const r = await call();
+        // slot pieces and daily caps: say when it really goes out
+        const at = r.undo?.scheduled_at;
+        if (at && new Date(at).getTime() > Date.now() + 120_000) {
+          msg = `${msg.replace(/ · (next slot|now)$/, '')} · ${fmtWhen(at)}${r.undo?.rolled ? ` (${r.undo.rolled.reason})` : ''}`;
+        }
         show({ msg, token: r.undo, piece, hooks, until: Date.now() + UNDO_MS });
         refreshStats();
       } catch (e) {
@@ -91,13 +100,18 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         caption: piece.caption || '', hashtags: piece.hashtags, youtube_visibility: 'public', tiktok_privacy: 'PUBLIC_TO_EVERYONE',
       };
       if (b.platforms.includes('youtube') && b.title.trim().length < 2) return setSheet({ kind: 'approve', piece, hooks });
-      await commit(piece, hooks, `Approved → ${b.platforms.map((p) => PL[p]).join(', ')}${piece.brand === 'depthme' ? ' (DepthMe)' : ''} · next slot`, () => api.approve(piece.id, b));
+      await commit(piece, hooks, `Approved → ${b.platforms.map((p) => PL[p]).join(', ')}${piece.brand !== DEFAULT_BRAND ? ` (${BRANDS[piece.brand]?.name || piece.brand})` : ''} · next slot`, () => api.approve(piece.id, b));
     },
     [commit],
   );
 
   const undo = async () => {
     const t = toast;
+    if (t?.onUndo) {
+      show(null);
+      try { await t.onUndo(); } catch (e) { show({ msg: `Undo failed: ${(e as Error).message}`, error: true, until: Date.now() + 4000 }); }
+      return;
+    }
     if (!t?.token || !t.piece || !t.hooks) return;
     show(null);
     try {
@@ -112,7 +126,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const open: Ctx['open'] = (kind, piece, hooks, preset) => setSheet({ kind, piece, hooks, preset });
 
   return (
-    <ReviewCtx.Provider value={{ brand, setBrand, stats, refreshStats, open, quickApprove, notify }}>
+    <ReviewCtx.Provider value={{ brand, setBrand, stats, refreshStats, open, quickApprove, notify, undoable }}>
       {children}
       <AnimatePresence>
         {sheet?.kind === 'approve' && (
@@ -143,8 +157,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
           >
             <span className="toast-msg">{toast.msg}</span>
-            {toast.token && <button className="undo" onClick={undo}>UNDO</button>}
-            {toast.token && <span className="toast-timer" style={{ animationDuration: `${Math.max(0, toast.until - Date.now())}ms` }} />}
+            {(toast.token || toast.onUndo) && <button className="undo" onClick={undo}>UNDO</button>}
+            {(toast.token || toast.onUndo) && <span className="toast-timer" style={{ animationDuration: `${Math.max(0, toast.until - Date.now())}ms` }} />}
           </m.div>
         )}
       </AnimatePresence>

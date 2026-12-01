@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
 import { BRANDS, type Brand } from './brands';
 import { notify } from './notify';
@@ -6,22 +7,31 @@ import { downloadImage, storyblocksConfigured } from './storyblocks';
 import { renderSlidePng, type RenderOpts } from './carousel-render';
 import { judge, measure, type SlideQa } from './carousel-qa';
 import { PNG } from 'pngjs';
+import { safeImageUrl } from './security';
 import jpeg from 'jpeg-js';
-import type { Slide, Slides } from './types';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { SLIDE_LAYOUTS, type Slide, type Slides, type ThemeId } from './types';
 
 // Carousel pipeline (format 4x5). The app renders slides itself (no GPU bundle):
 //   planned 4x5 piece with slides  -> license Storyblocks images -> render PNGs -> R2 -> status 'ready'
 // R2 keys per CONTRACTS: pieces/<id>/slide-<n>.png ; licensed backgrounds: pieces/<id>/img-<n>.jpg
 
 const previewCache = new Map<string, string>();
-async function remoteDataUri(url: string): Promise<string | null> {
+async function remoteDataUri(raw: string): Promise<string | null> {
+  // slide JSON is written by Claude and by the Studio: only the Storyblocks preview CDN may be fetched,
+  // never an internal service or a metadata address (deploy/SECURITY.md F9)
+  const url = safeImageUrl(raw);
+  if (!url) return null;
   const hit = previewCache.get(url);
   if (hit) return hit;
   for (let i = 0; i < 3; i++) {
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      const r = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const uri = `data:${r.headers.get('content-type') || 'image/jpeg'};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
+      const type = r.headers.get('content-type') || 'image/jpeg';
+      if (!/^image\/(jpeg|png|webp)$/i.test(type.split(';')[0].trim()) || Number(r.headers.get('content-length') || 0) > 15e6) return null;
+      const uri = `data:${type.split(';')[0].trim()};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
       if (previewCache.size > 60) previewCache.delete(previewCache.keys().next().value!);
       previewCache.set(url, uri);
       return uri;
@@ -35,7 +45,7 @@ async function remoteDataUri(url: string): Promise<string | null> {
 
 export const sbCacheKey = (id: string | number) => `storyblocks/images/${String(id).replace(/[^0-9a-zA-Z_-]/g, '')}.jpg`;
 
-const HANDLE = (brand?: Brand) => (brand === 'depthme' ? BRANDS.depthme.handle : process.env.CAROUSEL_HANDLE || BRANDS.dan.handle);
+const HANDLE = (brand?: Brand) => (brand && brand !== DEFAULT_BRAND && BRANDS[brand] ? BRANDS[brand].handle : process.env.CAROUSEL_HANDLE || BRANDS[DEFAULT_BRAND].handle);
 
 export function pointNumbers(slides: Slide[]): Map<number, number> {
   const m = new Map<number, number>();
@@ -44,19 +54,65 @@ export function pointNumbers(slides: Slide[]): Map<number, number> {
   return m;
 }
 
+const IMAGE_KEY = /^(storyblocks\/images\/[0-9A-Za-z_-]{1,40}\.jpg|pieces\/[0-9a-f-]{36}\/img-\d{1,2}\.jpg)$/;
+const SLIDE_KEY = /^pieces\/[0-9a-f-]{36}\/slide-\d{1,2}\.png$/;
+
 export function normalizeSlides(input: Slides): Slides {
   const slides = (input.slides || []).slice(0, 10).map((s, i) => ({
     ...s,
     n: i + 1,
     text: String(s.text || '').slice(0, 400),
     sub: s.sub ? String(s.sub).slice(0, 900) : undefined,
-    layout: (['cover', 'point', 'quote', 'list', 'story', 'split', 'cta'] as const).includes(s.layout) ? s.layout : 'story',
+    layout: SLIDE_LAYOUTS.includes(s.layout) ? s.layout : 'story',
+    art: s.art && DM_ART.includes(s.art) ? s.art : undefined,
+    // keys and URLs here are untrusted (model output / Studio edits): keep only the shapes we write ourselves
+    preview_url: safeImageUrl(s.preview_url) ?? undefined,
+    image_key: typeof s.image_key === 'string' && IMAGE_KEY.test(s.image_key) ? s.image_key : undefined,
+    png_key: typeof s.png_key === 'string' && SLIDE_KEY.test(s.png_key) ? s.png_key : undefined,
+    storyblocks_id: s.storyblocks_id != null && /^\d{1,12}$/.test(String(s.storyblocks_id)) ? s.storyblocks_id : undefined,
   }));
-  return { ...input, slides };
+  const out: Slides = { ...input, slides };
+  if (input.theme !== 'dan' && input.theme !== 'depthme') delete out.theme;
+  if (input.aspect !== '3x4' && input.aspect !== '4x5') delete out.aspect;
+  return out;
+}
+
+/** pieces.slides.theme, else the piece's brand. */
+export const themeFor = (slides: Slides | null | undefined, brand?: Brand | null): ThemeId =>
+  slides?.theme === 'dan' || slides?.theme === 'depthme' ? slides.theme : (((brand && BRANDS[brand]) as { theme?: ThemeId } | undefined)?.theme || (brand === 'depthme' ? 'depthme' : 'dan'));
+
+// DepthMe's own guide art (licensed with the app, copied from the depthme-daily-10 templates). DepthMe slides
+// without a Storyblocks image use it, cycling like dm-carousel-mood's default "arts" list.
+export const DM_ART = ['night_reflection', 'shadow_work', 'inner_journal', 'vision_quest', 'splash-first-page-sunset-moon', 'morning_intention'];
+const artCache = new Map<string, string>();
+let grainP: Promise<string | null> | null = null;
+/** Film-grain tile for mood slides (same file as the dm-carousel-mood template). */
+export function grainUri(): Promise<string | null> {
+  grainP ||= readFile(path.join(process.cwd(), 'assets', 'depthme', 'grain.png'))
+    .then((b) => `data:image/png;base64,${b.toString('base64')}`)
+    .catch(() => null);
+  return grainP;
+}
+async function artUri(name: string): Promise<string | null> {
+  if (artCache.has(name)) return artCache.get(name)!;
+  try {
+    const b = await readFile(path.join(process.cwd(), 'assets', 'depthme', 'art', `${name}.jpg`));
+    const uri = `data:image/jpeg;base64,${b.toString('base64')}`;
+    artCache.set(name, uri);
+    return uri;
+  } catch {
+    return null;
+  }
 }
 
 /** Background for a slide. final=true licenses the Storyblocks image (once) and embeds it. */
-async function background(pieceId: string, s: Slide, final: boolean): Promise<{ src: string | null; image_key?: string | null }> {
+async function background(pieceId: string, s: Slide, final: boolean, theme: ThemeId = 'dan'): Promise<{ src: string | null; image_key?: string | null }> {
+  const bg = await photo(pieceId, s, final);
+  if (bg.src || theme !== 'depthme' || s.layout === 'cta') return bg;
+  return { src: await artUri(s.art || DM_ART[(s.n - 1) % DM_ART.length]) };
+}
+
+async function photo(pieceId: string, s: Slide, final: boolean): Promise<{ src: string | null; image_key?: string | null }> {
   if (s.image_key) {
     try {
       const b = await getObject(s.image_key);
@@ -87,8 +143,9 @@ async function background(pieceId: string, s: Slide, final: boolean): Promise<{ 
 export async function renderOne(pieceId: string, slides: Slides, n: number, final = false, brand?: Brand): Promise<Buffer> {
   const s = slides.slides.find((x) => x.n === n);
   if (!s) throw new Error('no such slide');
-  const bg = await background(pieceId, s, final);
-  const o: RenderOpts = { total: slides.slides.length, series: slides.series, handle: HANDLE(brand), image: bg.src, pointNo: pointNumbers(slides.slides).get(n), dim: s.dim || 0 };
+  const theme = themeFor(slides, brand);
+  const bg = await background(pieceId, s, final, theme);
+  const o: RenderOpts = { total: slides.slides.length, series: slides.series, handle: HANDLE(brand), theme, aspect: slides.aspect, image: bg.src, pointNo: pointNumbers(slides.slides).get(n), dim: s.dim || 0, grain: s.layout === 'mood' ? await grainUri() : null };
   return renderSlidePng(s, o);
 }
 
@@ -98,15 +155,16 @@ export async function renderCarousel(pieceId: string): Promise<{ slides: Slides;
   if (!row?.slides?.slides?.length) throw new Error('carousel has no slides');
   const slides = normalizeSlides(row.slides);
   const pn = pointNumbers(slides.slides);
+  const theme = themeFor(slides, row.brand);
   const results: SlideQa[] = [];
   let cover: Buffer | null = null;
   for (const s of slides.slides) {
-    const bg = await background(pieceId, s, true);
+    const bg = await background(pieceId, s, true, theme);
     if (bg.image_key && bg.image_key !== s.image_key) {
       s.image_key = bg.image_key; // licensed: save right away so a later failure never re-licenses it
       await q(`UPDATE pieces SET slides=$2 WHERE id=$1`, [pieceId, JSON.stringify(slides)]);
     }
-    const base: RenderOpts = { total: slides.slides.length, series: slides.series, handle: HANDLE(row.brand), image: bg.src, pointNo: pn.get(s.n) };
+    const base: RenderOpts = { total: slides.slides.length, series: slides.series, handle: HANDLE(row.brand), theme, aspect: slides.aspect, image: bg.src, pointNo: pn.get(s.n), grain: s.layout === 'mood' ? await grainUri() : null };
     let png: Buffer | null = null;
     let qa: SlideQa | null = null;
     // Too bright behind the text? Darken the photo (0.25, then 0.45) and measure again.
@@ -115,7 +173,7 @@ export async function renderCarousel(pieceId: string): Promise<{ slides: Slides;
       const full = await renderSlidePng(s, o);
       const hidden = await renderSlidePng(s, { ...o, hideMain: true });
       png = full;
-      qa = judge(s, measure(full, hidden, s.layout), dim);
+      qa = judge(s, measure(full, hidden, s.layout, theme), dim, slides.aspect);
       if (!qa.issues.some((i) => i.startsWith('text hard to read'))) break; // darkening only fixes contrast
     }
     if (qa!.dim) s.dim = qa!.dim;

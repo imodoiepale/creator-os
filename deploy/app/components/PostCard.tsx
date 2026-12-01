@@ -1,4 +1,5 @@
 'use client';
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNav } from './nav';
 import { AnimatePresence, m } from 'motion/react';
@@ -10,13 +11,23 @@ import { IconComment, IconHeart, IconReels, IconSend, IconSound, IconX } from '.
 import { BrandAvatar } from './BrandAvatar';
 import { VideoPlayer, safePlay, useExclusive, useFeedAutoplay, useSound } from './VideoPlayer';
 import { BRANDS } from '@/lib/brands';
+import { ThumbSheet } from './ThumbSheet';
+import { RegenSheet, textOf, type PieceText, type TextField } from './Regenerate';
+import { IconSparkle } from './Icons';
+import { CopyPicker } from './CopyPicker';
 
 // One post in the Home feed, built on Instagram's post anatomy: header row, full-bleed media,
 // action row (♥ approve · 💬 fix note · ➤ post now · ✕ reject), status line, caption, time.
 // Double-tap the media = quick approve with defaults (platforms per format, next free slot) + Undo.
 
-export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
+export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks }) {
   const review = useReview();
+  // text edits (Regenerate with Hermes) apply here at once; the piece object the feed holds stays as loaded
+  const [text, setText] = useState<PieceText>(() => textOf(base));
+  const [regen, setRegen] = useState<TextField | null>(null);
+  const [thumbs, setThumbs] = useState(false);
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const piece: Piece = { ...base, thumb_url: thumbUrl || base.thumb_url, title: text.title, caption: text.caption, hashtags: text.hashtags, meta: { ...(base.meta || {}), description: text.description, tags: text.tags } };
   const [burst, setBurst] = useState(0);
   const [slide, setSlide] = useState(0);
   const count = piece.format === '4x5' ? piece.slides?.slides.length || 0 : 0;
@@ -32,10 +43,20 @@ export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
       <header className="post-head">
         <BrandAvatar brand={piece.brand} size={34} ring />
         <div className="post-who">
-          <b>{BRANDS[piece.brand]?.handle.replace('@', '') || 'danmejia3d'}</b>
+          <b>{BRANDS[piece.brand]?.handle.replace('@', '') || BRANDS[DEFAULT_BRAND].handle.replace('@', '')}</b>
           <span>{label} · {piece.source_title}</span>
         </div>
+        <button className="post-more" aria-label="Regenerate text with Hermes" title="Regenerate title, caption or hashtags" onClick={() => setRegen('caption')}>
+          <IconSparkle size={20} />
+        </button>
       </header>
+      <AnimatePresence>
+        {regen && (
+          <RegenSheet key="regen" piece={piece} text={text} initial={regen} onClose={() => setRegen(null)}
+            onSaved={(f, v) => setText((t) => ({ ...t, [f]: f === 'hashtags' ? (v as string[]) : (v as string) }))} />
+        )}
+        {thumbs && <ThumbSheet key="thumbs" piece={piece} onClose={() => setThumbs(false)} onUsed={(u) => u && setThumbUrl(u)} />}
+      </AnimatePresence>
 
       <div className="post-media-wrap">
         {piece.format === '4x5' ? (
@@ -75,10 +96,14 @@ export function PostCard({ piece, hooks }: { piece: Piece; hooks: Hooks }) {
       <div className="post-text">
         <p className="post-status">
           Ready for review{piece.duration_s ? ` · ${fmtDur(piece.duration_s)}` : ''}{count ? ` · ${count} slides` : ''}
+          {piece.slot != null && <span className="slot-chip" title={piece.meta?.device ? `${piece.meta.device} · ${piece.meta.trigger || ''}` : undefined}>Slot {piece.slot}{piece.meta?.guide ? ` · ${String(piece.meta.guide).replace(/-/g, ' ')}` : ''}</span>}
         </p>
         {piece.format === '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
+        {piece.format === '16x9' && <button className="post-thumb-btn" onClick={() => setThumbs(true)}>Thumbnail variations</button>}
+        {piece.format !== '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
         <Caption hook={piece.hook || piece.title || ''} text={piece.caption} />
-        {piece.hashtags.length > 0 && <p className="tags">{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
+        <CopyPicker piece={base} onUse={(f, v, tags) => setText((t) => ({ ...t, [f]: v, ...(tags ? { hashtags: tags } : {}) }))} />
+        {piece.hashtags.length > 0 && <p className="tags" onClick={() => setRegen('hashtags')}>{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
         <p className="post-time">{timeAgo(piece.created_at)}</p>
       </div>
     </article>
@@ -198,20 +223,27 @@ function CarouselMedia({ piece, onIndex, onDoubleTap }: { piece: Piece; onIndex:
     embla.on('select', on);
     return () => void embla.off('select', on);
   }, [embla, onIndex]);
+  useEffect(() => { embla?.reInit(); }, [embla, slides.length]);
   const tap = useTaps(() => {}, onDoubleTap);
   const v = encodeURIComponent(piece.slides?.rendered_at || piece.updated_at);
+  const go = (d: number) => (e: React.MouseEvent) => { e.stopPropagation(); if (d < 0) embla?.scrollPrev(); else embla?.scrollNext(); };
   return (
-    <div className="media m45 carousel" onClick={tap}>
+    <div className={`media ${piece.slides?.aspect === '3x4' ? 'm34' : 'm45'} carousel`} onClick={tap}
+      tabIndex={0} aria-roledescription="carousel" aria-label={`Carousel, slide ${i + 1} of ${slides.length}`}
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft') embla?.scrollPrev(); if (e.key === 'ArrowRight') embla?.scrollNext(); }}>
       <div className="embla" ref={emblaRef}>
         <div className="embla-track">
-          {slides.map((s, k) => (
-            <div className="embla-slide" key={s.n}>
-              {Math.abs(k - i) <= 1 ? <img src={`/api/carousel/${piece.id}/slide/${s.n}?v=${v}`} alt={`Slide ${s.n}`} draggable={false} /> : null}
+          {/* the slide route renumbers slides 1..N (normalizeSlides), so the index is the slide number */}
+          {slides.map((_, k) => (
+            <div className="embla-slide" key={k}>
+              {Math.abs(k - i) <= 1 ? <img src={`/api/carousel/${piece.id}/slide/${k + 1}?v=${v}`} alt={`Slide ${k + 1}`} draggable={false} /> : null}
             </div>
           ))}
         </div>
       </div>
-      {/* the slides carry their own n/N counter, like the posted carousel will */}
+      {i > 0 && <button className="car-nav prev" aria-label="Previous slide" onClick={go(-1)}>‹</button>}
+      {i < slides.length - 1 && <button className="car-nav next" aria-label="Next slide" onClick={go(1)}>›</button>}
+      {slides.length > 1 && <span className="media-badge">{i + 1}/{slides.length}</span>}
     </div>
   );
 }

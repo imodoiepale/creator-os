@@ -2,12 +2,15 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Dan Autopilot',
-    short_name: 'Autopilot',
-    description: 'Swipe-review finished pieces and post the good ones.',
+    id: '/home',
+    name: 'Creator OS',
+    short_name: 'Creator OS',
+    description: 'Swipe-review finished pieces for every brand and post the good ones.',
+    scope: '/',
     start_url: '/home',
     display: 'standalone',
-    orientation: 'portrait',
+    orientation: 'any',
+    categories: ['productivity', 'social'],
     background_color: '#000000',
     theme_color: '#000000',
     icons: [

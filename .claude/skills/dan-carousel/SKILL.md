@@ -1,6 +1,6 @@
 ---
 name: dan-carousel
-description: Dan Mejia's Instagram / TikTok carousel recipe (format 4x5, 1080x1350 slides) - 13 storyline templates (monastery lesson, teaching, myth vs truth, signs/checklist, perception shift, quote + unpack, story in 7, analogy, practice/DepthMe, instead-of/try, stance on a trigger, ask a monk, travel lesson) with slide-by-slide jobs and word limits, the slide JSON the swipe app renders (cover/point/story/quote/list/split/cta layouts, *yellow* key words, Storyblocks backgrounds), caption and hashtag rules (max 5), and Server mode for the autopilot planner. Use it whenever the planner adds carousels to a slate, when someone asks for "a carousel", "slides", "a swipe post", "Instagram carousel", "TikTok photo post", "turn this passage into slides", "storyline", or wants to fix a carousel after a swipe-up note, even if the skill is not named. The research behind every rule is deploy/app/research/CAROUSEL_STORYTELLING.md.
+description: Dan Mejia's Instagram / TikTok carousel recipe (format 4x5, 1080x1350 slides) - 13 storyline templates (monastery lesson, teaching, myth vs truth, signs/checklist, perception shift, quote + unpack, story in 7, analogy, practice/DepthMe, instead-of/try, stance on a trigger, ask a monk, travel lesson) with slide-by-slide jobs and word limits, the slide JSON the swipe app renders (cover/point/story/quote/list/split/cta/mood layouts, *yellow* key words, Storyblocks backgrounds, the Dan and DepthMe themes, 4:5 or 3:4 TikTok size), caption and hashtag rules (max 5), and Server mode for the autopilot planner. Use it whenever the planner adds carousels to a slate, when someone asks for "a carousel", "slides", "a swipe post", "Instagram carousel", "TikTok photo post", "turn this passage into slides", "storyline", or wants to fix a carousel after a swipe-up note, even if the skill is not named. The research behind every rule is deploy/app/research/CAROUSEL_STORYTELLING.md.
 ---
 
 # dan-carousel
@@ -33,6 +33,25 @@ templates live in code at `deploy/app/lib/storylines.ts` (same ids as below).
 9. **Caption**: first line = the hook with a search keyword; 3-6 short lines that add to the
    slides; one CTA. **3-5 hashtags** (Instagram allows 5; the publisher keeps the first 5 there).
 10. TikTok photo mode gets the same slides; TikTok title = `hook` (max 90), a sound is auto-added.
+    A TikTok-only carousel may set `"aspect": "3x4"` (1080x1440, TikTok's common photo size).
+
+## Themes (pieces.slides.theme)
+
+`theme` = `"dan"` (the house look above) or `"depthme"`; omitted = from `pieces.brand`. DepthMe's theme
+follows `.claude/skills/depthme-daily-10/templates/dm-carousel-mood`: midnight `#050814`, gold `#F2CC66`
+key words (`*word*` turns gold), violet `#8B6BFF` glow, Outfit headlines and body (static 500/600/700 cut
+from the template's variable font), JetBrains Mono counter / series / handle ("03/07  @depthme.app"),
+SWIPE → in lavender text (no yellow pill), midnight CTA slide with a gold follow pill. A DepthMe slide with no
+Storyblocks image gets DepthMe's own guide art (`deploy/app/assets/depthme/art/`, cycling, or pin one with
+`"art": "night_reflection" | "shadow_work" | "inner_journal" | "vision_quest" | "splash-first-page-sunset-moon" | "morning_intention"`).
+
+**`mood` layout** (DepthMe's carousel device; works in both themes): the image full-bleed (brightness ~0.74,
+soft edge veil), ONE plain sentence centred at x 120-960 (cover 68 px bold, middle slides 50 px, the last
+"ask" slide 54 px semi-bold), white with a soft shadow, no box, no rule; counter + handle centred at the
+bottom, "SWIPE →" on the cover. Write mood carousels as one sentence per slide: cover (≤ 12 words), 4-7
+prompts / signs / ideas (≤ 20 words, open questions for prompts), last slide = the ask + the guide.
+Storyline id `depthme-mood` (in the Studio); DepthMe slots 2, 5 and 8 of `depthme-daily-10` use it
+(slot 5 is TikTok: `"aspect": "3x4"`).
 
 ## Templates (id -> shape)
 
@@ -70,10 +89,19 @@ breathing or sitting instruction -> `practice`; a reaction to people -> `stance`
    {"n": 3, "layout": "quote", "text": "Your mind is gonna *train you*.", "sub": "Dan Mejia"},
    {"n": 8, "layout": "cta", "text": "Save this", "sub": "Follow for more from the monastery."}]}
 ```
+DepthMe mood carousel (slot 5, TikTok):
+```json
+{"storyline": "depthme-mood", "theme": "depthme", "aspect": "3x4",
+ "slides": [
+   {"n": 1, "layout": "mood", "text": "Why your inner voice sounds like *someone else*", "art": "night_reflection"},
+   {"n": 2, "layout": "mood", "text": "Most of your self-talk was learned before you could question it."},
+   {"n": 6, "layout": "mood", "text": "Hear your own voice say the new line. That is the whole idea of *DepthMe*."}]}
+```
 Layouts: `cover` (big headline at the bottom over the photo), `point` (numbered 01, 02...),
 `story` (sentence over a darker photo), `quote` (big yellow quote mark; `sub` = attribution),
 `list` (`sub` = one item per line, ticked), `split` ("INSTEAD OF" `text` / "TRY" `sub`),
-`cta` (solid yellow, follow pill). `image_query` = 2-5 words for a Storyblocks photo (no
+`cta` (solid yellow, follow pill; DepthMe: midnight with a gold pill), `mood` (one centred sentence on a
+full-bleed image, see Themes). `image_query` = 2-5 words for a Storyblocks photo (no
 text in it, no famous faces, no smiling-model cliché, one consistent grade per carousel).
 Optional `storyblocks_id` pins an exact image. `png_key` is set by the renderer.
 
@@ -81,7 +109,8 @@ Optional `storyblocks_id` pins an exact image. `png_key` is set by the renderer.
 
 1. Add 2-4 carousels when the source has list- or lesson-shaped passages (dan-autopilot step 3).
 2. Write each into the slate with `"format": "4x5", "recipe": "dan-carousel"`, `title`, `hook`,
-   `caption`, `hashtags` (3-5), `platforms: ["instagram","tiktok"]`, and `slides` as above (no
+   `caption`, `hashtags` (3-5), `platforms: ["instagram","tiktok"]` (DepthMe slots: the slot's platforms,
+   plus `slot` and `meta`), and `slides` as above (no
    `png_key`, no `duration_s`). Pick `storyblocks_id` only if you searched Storyblocks yourself;
    otherwise give a good `image_query` and leave the id out (the app's Studio "Auto-pick images"
    or Dan picks one).
@@ -93,7 +122,7 @@ Optional `storyblocks_id` pins an exact image. `png_key` is set by the renderer.
    **QA** (`pieces.qa`, `{pass, renderer:"app", issues[], slides:[{n, ok, issues, box, contrast, dim}]}`):
    each slide is rendered twice (with / without the main text) and the pixel difference gives
    the exact text box and the photo behind it. Fails on: empty slide (or list/split without its
-   second part), text box outside x 56-1024 / y 120-1230, contrast under 4.5:1 (the app first
+   second part), text box outside x 56-1024 / y 120-(H-120) (H 1350, or 1440 for 3x4), contrast under 4.5:1 (the app first
    darkens the photo by 0.25 then 0.45 and re-measures), cover over 16 words, any slide over 45
    words. `qa_failed` carousels show in the app (Create tab, Profile → Queue "Needs attention")
    and send a WhatsApp alert; fix and "Send to review" re-renders them.
@@ -104,5 +133,6 @@ Optional `storyblocks_id` pins an exact image. `png_key` is set by the renderer.
 
 - **Create** tab = Carousel Studio: pick a storyline, type a topic or paste a passage,
   "Write with Claude" (needs `ANTHROPIC_API_KEY`) or a blank template; edit slides with live
-  previews, swap images from Storyblocks search, "Send to review".
+  previews, swap images from Storyblocks search, "Send to review". The editor has a Look switch
+  (Dan / DepthMe theme), a Size switch (4:5 / 3:4 TikTok) and the Mood layout.
 - Home feed shows carousels as swipeable posts; double-tap = approve to Instagram + TikTok.

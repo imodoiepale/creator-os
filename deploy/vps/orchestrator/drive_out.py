@@ -49,6 +49,9 @@ class DriveOut:
                                       includeItemsFromAllDrives=True).execute().get("files", [])
         return files[0]["id"] if files else None
 
+    def find(self, parent: str, name: str) -> str | None:
+        return self._find(parent, clean(name), False)
+
     def folder(self, parent: str, name: str) -> str:
         name = clean(name)
         fid = self._find(parent, name, True)
@@ -95,6 +98,10 @@ class MockDriveOut:
 
     def _id(self, p: Path) -> str:
         return "mockdrive:" + str(p.relative_to(self.root))
+
+    def find(self, parent: str, name: str) -> str | None:
+        p = self._path(parent) / clean(name)
+        return self._id(p) if p.is_file() else None
 
     def folder(self, parent: str, name: str) -> str:
         p = self._path(parent) / clean(name)

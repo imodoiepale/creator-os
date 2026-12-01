@@ -2,7 +2,6 @@ import { brandParam } from '@/lib/brands';
 import { readyFeed } from '@/lib/pieces';
 
 export const dynamic = 'force-dynamic';
-const UUID = /^[0-9a-f-]{36}$/i;
 
 // GET /api/pieces?format=9x16|16x9|4x5 (omit = all)&source=<uuid>  -> ready pieces with streamable URLs
 export async function GET(req: Request) {
@@ -10,5 +9,5 @@ export async function GET(req: Request) {
   const f = u.searchParams.get('format');
   const format = f === '16x9' || f === '9x16' || f === '4x5' ? f : null;
   const src = u.searchParams.get('source');
-  return Response.json({ pieces: await readyFeed(format, src && UUID.test(src) ? src : null, brandParam(u.searchParams.get('brand'))) });
+  return Response.json({ pieces: await readyFeed(format, src && src.length <= 200 ? src : null, brandParam(u.searchParams.get('brand'))) });
 }

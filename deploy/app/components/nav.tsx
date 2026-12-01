@@ -11,17 +11,19 @@ export type Screen =
   | { kind: 'studio' }
   | { kind: 'editor'; id: string }
   | { kind: 'record'; from?: 'library' }
-  | { kind: 'assistant' };
+  | { kind: 'assistant' }
+  | { kind: 'rules' };
 
 interface Nav {
   tab: Tab;
-  setTab: (t: Tab, opts?: { reelStart?: string; homeFilter?: string }) => void;
+  setTab: (t: Tab, opts?: { reelStart?: string; homeFilter?: string; insights?: boolean }) => void;
   stack: Screen[];
   push: (s: Screen) => void;
   pop: () => void;
   replace: (s: Screen) => void;
   reelStart: string | null;
   homeFilter: string | null;
+  insightsAt: number; // bumped by setTab('profile', { insights: true }): Profile opens its Insights sub-tab
   accounts: boolean;
   setAccounts: (open: boolean) => void;
 }
@@ -49,6 +51,7 @@ function decode(search: string): { tab: Tab; stack: Screen[] } {
       : s === 'editor' && id ? [{ kind: 'studio' }, { kind: 'editor', id }]
         : s === 'record' ? [{ kind: 'record' }]
           : s === 'assistant' ? [{ kind: 'assistant' }]
+            : s === 'rules' ? [{ kind: 'rules' }]
             : [];
   return { tab, stack };
 }
@@ -60,6 +63,7 @@ export function NavProvider({ initial, children }: { initial: string; children: 
   const [reelStart, setReelStart] = useState<string | null>(new URLSearchParams(initial).get('start'));
   const [homeFilter, setHomeFilter] = useState<string | null>(new URLSearchParams(initial).get('f'));
   const [accounts, setAccounts] = useState(false);
+  const [insightsAt, setInsightsAt] = useState(0);
 
   useEffect(() => {
     const onPop = () => {
@@ -71,7 +75,8 @@ export function NavProvider({ initial, children }: { initial: string; children: 
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const setTab = useCallback((t: Tab, opts?: { reelStart?: string; homeFilter?: string }) => {
+  const setTab = useCallback((t: Tab, opts?: { reelStart?: string; homeFilter?: string; insights?: boolean }) => {
+    if (opts?.insights) setInsightsAt(Date.now());
     if (opts?.reelStart) setReelStart(opts.reelStart);
     if (opts?.homeFilter) setHomeFilter(opts.homeFilter);
     setTabState(t);
@@ -101,7 +106,7 @@ export function NavProvider({ initial, children }: { initial: string; children: 
   }, [tab]);
 
   return (
-    <NavCtx.Provider value={{ tab, setTab, stack, push, pop, replace, reelStart, homeFilter, accounts, setAccounts }}>
+    <NavCtx.Provider value={{ tab, setTab, stack, push, pop, replace, reelStart, homeFilter, insightsAt, accounts, setAccounts }}>
       {children}
     </NavCtx.Provider>
   );

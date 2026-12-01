@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
 import { mediaUrl } from './storage';
 import { searchImages, storyblocksConfigured } from './storyblocks';
@@ -16,11 +17,11 @@ export interface StudioPiece {
   thumb_url: string | null;
 }
 
-export async function studioSourceId(brand: Brand = 'dan'): Promise<string> {
+export async function studioSourceId(brand: Brand = DEFAULT_BRAND): Promise<string> {
   const [s] = await q<{ id: string }>(
     `INSERT INTO sources (drive_file_id, title, kind, status, brand) VALUES ($1, $2, 'studio', 'done', $3)
      ON CONFLICT (drive_file_id) DO UPDATE SET updated_at = sources.updated_at RETURNING id`,
-    [brand === 'dan' ? 'app-carousel-studio' : `app-carousel-studio-${brand}`, brand === 'dan' ? 'Carousel Studio' : `${BRANDS[brand].name} Studio`, brand],
+    [brand === DEFAULT_BRAND ? 'app-carousel-studio' : `app-carousel-studio-${brand}`, brand === DEFAULT_BRAND ? 'Carousel Studio' : `${BRANDS[brand].name} Studio`, brand],
   );
   return s.id;
 }
@@ -55,7 +56,7 @@ export function skeleton(storylineId: string, topic: string): Slides {
   };
 }
 
-export async function createDraft(storyline: string, topic: string, slides?: Slides, meta?: { title?: string; hook?: string; caption?: string; hashtags?: string[] }, brand: Brand = 'dan'): Promise<string> {
+export async function createDraft(storyline: string, topic: string, slides?: Slides, meta?: { title?: string; hook?: string; caption?: string; hashtags?: string[] }, brand: Brand = DEFAULT_BRAND): Promise<string> {
   const src = await studioSourceId(brand);
   const s = normalizeSlides(slides || skeleton(storyline, topic));
   const [row] = await q<{ id: string }>(

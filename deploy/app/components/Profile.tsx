@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { InstallApp } from './InstallApp';
 import type { Piece } from '@/lib/types';
 import { BRANDS } from '@/lib/brands';
 import { api, compact, withBrand } from './api';
@@ -7,6 +8,7 @@ import { useReview } from './review';
 import { useNav } from './nav';
 import { Insights } from './Insights';
 import { BrandAvatar } from './BrandAvatar';
+import { PushToggle } from './PushToggle';
 import { IconCarousel, IconChart, IconChevron, IconGrid, IconReels } from './Icons';
 
 type Sub = 'grid' | 'insights';
@@ -19,6 +21,7 @@ export function Profile() {
   const [sub, setSub] = useState<Sub>('grid');
   const [grid, setGrid] = useState<Piece[] | null>(null);
   const [followers, setFollowers] = useState<number | null>(null);
+  useEffect(() => { if (nav.insightsAt) setSub('insights'); }, [nav.insightsAt]); // Factory -> Reports link
 
   useEffect(() => {
     setGrid(null);
@@ -59,8 +62,12 @@ export function Profile() {
       </div>
       <div className="prof-btns">
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
-        <button className="prof-btn" onClick={() => nav.setTab('queue')}>Queue{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
+        <button className="prof-btn" onClick={() => nav.setTab('queue')}>Factory{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
+        <button className="prof-btn" onClick={() => nav.push({ kind: 'rules' })}>Rules</button>
+        <InstallApp />
       </div>
+
+      <div className="prof-push"><PushToggle /></div>
 
       <div className="prof-tabs two" role="tablist">
         <button role="tab" aria-selected={sub === 'grid'} className={sub === 'grid' ? 'on' : ''} onClick={() => setSub('grid')} aria-label="Grid"><IconGrid size={24} /></button>

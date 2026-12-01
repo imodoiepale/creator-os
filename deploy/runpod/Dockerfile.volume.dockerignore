@@ -1,0 +1,26 @@
+# Build context allowlist for deploy/runpod/Dockerfile (BuildKit reads <Dockerfile>.dockerignore).
+# The repo holds ~30 GB of footage; only these paths are sent to the builder.
+*
+!tools/
+!vendor/ai-video-editor/
+!library/fonts/
+!library/sfx_dan/
+!library/sound/
+!library/graphics/
+!library/dan-text/
+!library/styles/
+!library/vfx/
+!library/thumbnails/
+!library/models/
+!library/storyblocks/
+!library/STYLE_BIBLE.md
+!library/TEXT_BLUEPRINT.md
+!library/WORKFLOW_360_VLOG.md
+!library/GUIDED_MEDITATION_SPEC.md
+!deploy/runpod/handler.py
+!deploy/runpod/requirements-gpu.txt
+!deploy/runpod/build-assets/
+!.claude/skills/depthme-daily-10/templates/_assets/
+**/__pycache__
+**/.DS_Store
+**/*.pyc

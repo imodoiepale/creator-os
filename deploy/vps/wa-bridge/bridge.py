@@ -12,11 +12,20 @@ Commands (run inside the container):
   python bridge.py setup    create the Evolution instance, point its webhook here, print how to pair
   python bridge.py groups   list the WhatsApp groups the paired number is in (to pick group JIDs)
   python bridge.py send "<text>" [jid]   test message
+  python bridge.py create-group "<name>" <number> [number ...]   make a group (paired number is admin),
+                    prints its JID for WA_ALERT_JIDS / WA_ALLOWED_CHATS
 
 Env: EVOLUTION_URL, EVOLUTION_API_KEY, WA_INSTANCE, WA_BRIDGE_TOKEN, WA_ALERT_JIDS (comma list of
 group JIDs like 1203...@g.us and/or numbers), WA_ALLOWED_CHATS (chats Hermes may answer in; default =
 WA_ALERT_JIDS), WA_ALLOWED_SENDERS (phone numbers allowed to ask; empty = nobody, alerts only),
-WA_TRIGGER (default "hermes"), HERMES_API_URL, HERMES_API_KEY.
+WA_TRIGGER (default "hermes"), HERMES_API_URL, HERMES_API_KEY, DATABASE_URL (dan_app role: lesson proposals),
+BRANDS_FILE (default /config/brands.json).
+
+Lessons (library/lessons/README.md), deterministic, no LLM, same sender/chat allow-list as Hermes:
+  hermes lesson: <rule>          propose a lesson for the default brand (first in brands.json)
+  hermes lesson <brand>: <rule>  for another brand id from brands.json (e.g. james)
+  approve <n> / reject <n>       decide proposal n (decided_by = the sender's number)
+  python bridge.py selftest      checks the command parser
 Nothing here posts to social media; it only talks in WhatsApp chats Dan chose.
 """
 from __future__ import annotations
@@ -49,6 +58,57 @@ ALERT_JIDS = _list("WA_ALERT_JIDS")
 ALLOWED_CHATS = set(_list("WA_ALLOWED_CHATS") or ALERT_JIDS)
 ALLOWED_SENDERS = {re.sub(r"\D", "", x) for x in _list("WA_ALLOWED_SENDERS")}
 TRIGGER = os.environ.get("WA_TRIGGER", "hermes").lower()
+
+
+def _brands() -> dict[str, str]:
+    for f in (os.environ.get("BRANDS_FILE"), "/config/brands.json",
+              os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "brands.json")):
+        if f and os.path.isfile(f):
+            with open(f, encoding="utf-8") as fh:
+                return {b["id"]: b.get("name", b["id"]) for b in json.load(fh)}
+    return {"dan": "Dan Mejia"}
+
+
+BRANDS = _brands()
+DEFAULT_BRAND = next(iter(BRANDS))
+
+
+# ------------------------------------------------------------------ lesson commands
+def parse_command(text: str, trigger: str = TRIGGER, brands: dict | None = None) -> tuple | None:
+    """('lesson', brand, rule) | ('approve'|'reject', n) | ('error', reply) | None (not a lesson command)."""
+    brands = BRANDS if brands is None else brands
+    t = re.escape(trigger)
+    m = re.match(rf"\s*{t}[\s,]+lessons?(?:\s+([a-z0-9][a-z0-9-]{{0,31}}))?\s*:\s*(.*)$", text, re.I | re.S)
+    if m:
+        brand, rule = (m.group(1) or next(iter(brands))).lower(), " ".join(m.group(2).split())
+        if brand not in brands:
+            return ("error", f"Unknown brand '{brand}'. Brands: {', '.join(brands)}.")
+        if not rule:
+            return ("error", f"Write the rule after the colon: {trigger} lesson: <rule>")
+        return ("lesson", brand, rule[:1000])
+    m = re.match(rf"\s*(?:{t}[\s,]+)?(approve|reject)\s+#?(\d{{1,9}})\s*$", text, re.I)
+    return (m.group(1).lower(), int(m.group(2))) if m else None
+
+
+def run_command(cmd: tuple, sender: str, source: str = "whatsapp") -> str:
+    if cmd[0] == "error":
+        return cmd[1]
+    import psycopg  # only the lesson commands need the database
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        if cmd[0] == "lesson":
+            _, brand, rule = cmd
+            n = c.execute("INSERT INTO lesson_proposals (brand, text, source) VALUES (%s,%s,%s) RETURNING id",
+                          (brand, rule, source)).fetchone()[0]
+            return f"Lesson #{n} proposed for {BRANDS.get(brand, brand)}: {rule}. Reply approve {n} or reject {n}."
+        action, n = cmd
+        status = "approved" if action == "approve" else "rejected"
+        row = c.execute("UPDATE lesson_proposals SET status=%s, decided_by=%s, decided_at=now() "
+                        "WHERE id=%s AND status='proposed' RETURNING brand, text", (status, "+" + sender, n)).fetchone()
+        if row:
+            tail = " The orchestrator will write and commit it." if status == "approved" else ""
+            return f"Lesson #{n} {status} for {BRANDS.get(row[0], row[0])}: {row[1][:200]}.{tail}"
+        cur = c.execute("SELECT status FROM lesson_proposals WHERE id=%s", (n,)).fetchone()
+        return f"Lesson #{n} is {cur[0]}, nothing changed." if cur else f"There is no lesson #{n}."
 
 
 def evo(method: str, path: str, **kw) -> requests.Response:
@@ -98,7 +158,8 @@ def handle_upsert(payload: dict) -> None:
         sender = re.sub(r"\D", "", sender_jid.split("@")[0].split(":")[0])
         text = message_text(d.get("message"))
         low = text.lower()
-        if not (low.startswith(TRIGGER) or low.startswith("/")):
+        cmd = parse_command(text)
+        if not (cmd or low.startswith(TRIGGER) or low.startswith("/")):
             continue
         # only people Dan listed may ask, and only in the chats he chose or in their own DM
         if sender not in ALLOWED_SENDERS:
@@ -106,6 +167,14 @@ def handle_upsert(payload: dict) -> None:
             continue
         if chat.endswith("@g.us") and chat not in ALLOWED_CHATS:
             log.info("ignored group %s (not in WA_ALLOWED_CHATS)", chat)
+            continue
+        if cmd:
+            try:
+                reply = run_command(cmd, sender)
+            except Exception as e:  # noqa: BLE001
+                log.warning("lesson command failed: %s", type(e).__name__)
+                reply = "Could not save that right now (database). Try again or use the app's Rules tab."
+            send_text(chat, reply[:4000])
             continue
         question = text[len(TRIGGER):].lstrip(" ,:") if low.startswith(TRIGGER) else text
         try:
@@ -178,14 +247,49 @@ def groups() -> None:
         print(f"{g.get('id')}\t{g.get('subject')}")
 
 
+def create_group(name: str, numbers: list[str]) -> None:
+    """Evolution v2 POST /group/create {subject, participants}; the paired number becomes admin."""
+    parts = [re.sub(r"\D", "", n) for n in numbers if re.sub(r"\D", "", n)]
+    if not parts:
+        sys.exit("give at least one participant number (country code, no +)")
+    r = evo("POST", f"/group/create/{INSTANCE}", json={"subject": name, "participants": parts})
+    if r.status_code >= 300:
+        sys.exit(f"group/create failed: {r.status_code} {r.text[:300]}")
+    g = r.json()
+    print(f"{g.get('id') or (g.get('groupMetadata') or {}).get('id')}\t{name}")
+
+
+def selftest() -> None:
+    b = {"dan": "Dan Mejia", "depthme": "DepthMe", "james": "James Epale"}
+    cases = {
+        "hermes lesson: Never cut mid-breath": ("lesson", "dan", "Never cut mid-breath"),
+        "Hermes Lesson james:  show the result   first ": ("lesson", "james", "show the result first"),
+        "hermes lesson depthme: no health claims": ("lesson", "depthme", "no health claims"),
+        "hermes lesson bob: x": ("error", "Unknown brand 'bob'. Brands: dan, depthme, james."),
+        "hermes lesson:   ": ("error", "Write the rule after the colon: hermes lesson: <rule>"),
+        "approve 12": ("approve", 12), "Reject #3": ("reject", 3), "hermes approve 7": ("approve", 7),
+        "approve this one please": None, "approve 1 2": None, "hermes what is the status": None,
+        "hermes lessons learned today?": None, "please approve 3": None,
+    }
+    bad = [(t, parse_command(t, "hermes", b), want) for t, want in cases.items() if parse_command(t, "hermes", b) != want]
+    for t, got, want in bad:
+        print(f"FAIL {t!r}: got {got!r}, want {want!r}")
+    print(f"{'FAIL' if bad else 'PASS'}: {len(cases) - len(bad)}/{len(cases)} parser cases")
+    sys.exit(1 if bad else 0)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s",
                         stream=sys.stdout)
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
     if cmd == "setup":
         return setup()
+    if cmd == "selftest":
+        return selftest()
     if cmd == "groups":
         return groups()
+    if cmd == "create-group":
+        return create_group(sys.argv[2], sys.argv[3:])
     if cmd == "send":
         jids = [sys.argv[3]] if len(sys.argv) > 3 else ALERT_JIDS
         return print({j: send_text(j, sys.argv[2]) for j in jids})
