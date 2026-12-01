@@ -119,6 +119,7 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/drive.json
       MAX_CLAUDE: ${MAX_CLAUDE:-1}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
+      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-low}
       # Claude Code runs on your Claude account (Pro/Max), not API credits:
       # CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or a /login kept in the claude-home volume.
       CLAUDE_AUTH: ${CLAUDE_AUTH:-subscription}

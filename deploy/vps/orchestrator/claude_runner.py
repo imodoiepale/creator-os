@@ -96,6 +96,7 @@ def run(job: dict) -> dict:
         return {"ok": False, "error": problem, "seconds": 0}
     cmd = ["claude", "-p", prompt_for(job), "--output-format", "json",
            "--model", os.environ.get("CLAUDE_MODEL", "claude-opus-5-5"),
+           "--effort", os.environ.get("CLAUDE_EFFORT", "low"),  # planning: Opus at low effort (fast, cheap)
            "--max-turns", os.environ.get("CLAUDE_MAX_TURNS", "400"),
            "--allowedTools", os.environ.get("CLAUDE_ALLOWED_TOOLS", DEFAULT_TOOLS),
            "--disallowedTools", DISALLOWED,
