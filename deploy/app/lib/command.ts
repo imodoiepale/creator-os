@@ -1,5 +1,6 @@
 import type { Scope } from './scope';
 import { q } from './db';
+import { mediaUrl } from './storage';
 import { factory, type Factory, type StationId } from './reports';
 import { meter, type Meter } from './usage';
 import type { Brand } from './brands';
@@ -90,6 +91,8 @@ async function alerts(brand: Scope, m: Meter): Promise<Alert[]> {
 // ------------------------------------------------------------------ detail sheet
 export interface Detail {
   d: string; title: string; sub: string;
+  /** A piece's finished video (presigned R2 URL or the local media route) for the popup player. */
+  media?: { video: string | null; poster: string | null; format: string };
   overview: [string, string][];
   items: { cols: string[]; rows: (string | number | null)[][]; d?: (string | null)[] };
   timeline: { at: string; text: string }[];
@@ -200,8 +203,10 @@ export async function detail(d: string, brand: Scope): Promise<Detail | null> {
       ? { cols: ['Piece', 'Status', 'Updated'], rows: pieces.map((p) => [p.title || p.recipe, p.status, p.at]), d: pieces.map((p) => `piece:${p.id}`) }
       : { cols: ['Job', 'Status', 'Updated'], rows: jobs.map((j) => [j.kind, j.status, j.at]), d: jobs.map((j) => `job:${j.id}`) };
     const self = kind === 'job' ? [{ at: String(r.updated_at), result: r.result as { error?: string; log_tail?: string } | null }] : jobs;
+    const media = kind === 'piece' && (r.video_key || r.thumb_key)
+      ? { video: await mediaUrl(r.video_key as string | null), poster: await mediaUrl(r.thumb_key as string | null), format: String(r.format) } : undefined;
     return {
-      ...base, title: String(r.title || r.kind || kind), sub: `${kind} · ${String(r.status)}`,
+      ...base, media, title: String(r.title || r.kind || kind), sub: `${kind} · ${String(r.status)}`,
       overview: keep.filter((k) => r[k] != null && r[k] !== '').map((k) => [k, String(r[k])]),
       items,
       timeline: [...stages, ...jobs.map((j) => ({ at: j.at, text: `${j.kind} → ${j.status}` }))].sort((a, b) => (a.at < b.at ? 1 : -1)),

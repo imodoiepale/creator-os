@@ -53,9 +53,10 @@ await server.start();
 process.env.DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1:5440/postgres';
 process.env.PG_POOL_MAX = '1';
 mkdirSync('.local/check-command', { recursive: true });
-for (const f of ['db', 'reports', 'usage', 'command']) {
+process.env.STORAGE_MODE = 'local'; // mediaUrl() for the piece video, no R2
+for (const f of ['db', 'reports', 'usage', 'storage', 'command']) {
   const js = ts.transpileModule(readFileSync(`lib/${f}.ts`, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
-    .outputText.replace(/from '\.\/(db|reports|usage)'/g, "from './$1.mjs'");
+    .outputText.replace(/from '\.\/(db|reports|usage|storage)'/g, "from './$1.mjs'");
   writeFileSync(`.local/check-command/${f}.mjs`, js);
 }
 const { meter } = await import(new URL('../.local/check-command/usage.mjs', import.meta.url));
@@ -105,6 +106,7 @@ assert.equal(lm.overview[0][1], '$0.13');
 const pc = await detail('piece:10000000-0000-0000-0000-000000000001', ALL);
 assert.equal(pc.cost[0].usd, 17.5);
 assert.ok(pc.timeline.some((t) => t.text === 'entered ready'));
+assert.equal(pc.media, undefined); // no video_key / thumb_key on this seed piece
 const sc = await detail('source:00000000-0000-0000-0000-000000000001', ALL);
 assert.equal(sc.items.rows.length, 2);
 assert.equal(sc.cost[0].label, 'runpod'); // via its transcribe job

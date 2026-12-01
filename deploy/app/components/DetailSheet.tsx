@@ -54,6 +54,13 @@ export function DetailSheet({ d, brand, onOpen, onClose }: { d: string; brand: s
       {data && (
         <div className="ds">
           <p className="ds-sub">{data.sub}</p>
+          {data.media?.video ? (
+            <div className={`ds-video f${data.media.format}`}>
+              <video src={data.media.video} poster={data.media.poster || undefined} controls autoPlay muted playsInline preload="metadata" />
+            </div>
+          ) : data.media?.poster ? (
+            <div className={`ds-video f${data.media.format}`}><img src={data.media.poster} alt={`${data.title} cover`} /></div>
+          ) : null}
           <div className="seg scroll small" role="tablist">
             {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => pick(t)}>{t}{t === 'items' ? ` ${data.items.rows.length}` : t === 'logs' && data.logs.length ? ` ${data.logs.length}` : ''}</button>)}
           </div>

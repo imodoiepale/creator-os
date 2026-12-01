@@ -19,7 +19,7 @@ export function FlowLayer({ spec }: { spec: WorldSpec }) {
   const acc = useRef<Record<string, number>>({});
   const m = useMemo(() => new THREE.Matrix4(), []);
   const red = useMemo(() => new THREE.Color('#ff3b5c'), []);
-  const white = useMemo(() => new THREE.Color('#ffffff'), []);
+  const white = useMemo(() => new THREE.Color('#ff7a59'), []); // live events: coral beads
   const v = useMemo(() => new THREE.Vector3(), []);
   const colors = useMemo(() => Object.fromEntries(spec.customFlows.map((f) => [f.id, new THREE.Color(f.color)])), [spec]);
 

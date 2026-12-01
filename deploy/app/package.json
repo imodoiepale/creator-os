@@ -16,6 +16,7 @@
     "check:brands": "node scripts/check-brands.mjs",
     "check:command": "node scripts/check-command.mjs",
     "check:scope": "node scripts/check-scope.mjs",
+    "check:world-env": "node scripts/check-world-env.mjs",
     "check:postiz-keys": "node scripts/check-postiz-keys.mjs"
   },
   "dependencies": {

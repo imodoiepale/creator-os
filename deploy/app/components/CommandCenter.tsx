@@ -18,6 +18,7 @@ import { applyEvent, setSnapshot, setState, useWorld } from './world/store';
 import { buildSpec, LANDMARKS, ROOMS, roomOf, STATIONS, WHERE_COLOR } from './world/spec';
 import { useNav } from './nav';
 import type { Preset } from './world/CameraRig';
+import { envAt, type EnvPick } from './world/env';
 
 const World3D = dynamic(() => import('./world/World3D'), { ssr: false, loading: () => <div className="cc-world cc-loading">Building the world…</div> });
 
@@ -55,6 +56,11 @@ export function CommandCenter({ active }: { active: boolean }) {
   const [preset, setPreset] = useState<Preset>('focus');
   const [room, setRoom] = useState<string | null>(null);
   const [touring, setTouring] = useState(false);
+  const [sky, setSky] = useState<EnvPick>({ time: 'auto', season: 'auto', weather: 'auto' });
+  useEffect(() => {
+    try { const s = JSON.parse(localStorage.getItem('dan.world.sky') || 'null'); if (s && s.time && s.season && s.weather) setSky(s); } catch { /* none */ }
+  }, []);
+  const pickSky = (s: EnvPick) => { setSky(s); try { localStorage.setItem('dan.world.sky', JSON.stringify(s)); } catch { /* private mode */ } };
   // Tour: walk the floor stop by stop (the camera flies, the panel opens); any manual pick ends it
   useEffect(() => {
     if (!touring || reduced) return;
@@ -166,7 +172,8 @@ export function CommandCenter({ active }: { active: boolean }) {
                 {(['focus', 'overview', 'top'] as Preset[]).map((p) => <button key={p} className={preset === p ? 'on' : ''} onClick={() => setPreset(p)}>{p === 'focus' ? 'Follow' : p === 'overview' ? 'Overview' : 'Top'}</button>)}
                 <button className={tv ? 'on' : ''} onClick={() => setTv((x) => !x)} title="Wall screen: slow tour, bigger numbers">TV</button>
               </div>
-              <World3D spec={spec} snap={snap} room={room} onRoom={setRoom} onPick={open} reduced={reduced} tv={tv} preset={preset} onFail={() => setGl(false)} perf={typeof location !== 'undefined' && location.search.includes('perf=1')} />
+              <SkyControls pick={sky} onPick={pickSky} />
+              <World3D spec={spec} snap={snap} room={room} onRoom={setRoom} onPick={open} reduced={reduced} tv={tv} preset={preset} pick={sky} onFail={() => setGl(false)} perf={typeof location !== 'undefined' && location.search.includes('perf=1')} />
               {room && <RoomPanel c={snap} room={room} onRoom={setRoom} onPick={open} />}
               <TourBar room={room} onRoom={setRoom} touring={touring} onTour={() => setTouring((x) => !x)} />
               {reduced && <p className="jobs-foot">Reduced motion is on: a still scene, no moving packets.</p>}
@@ -189,6 +196,29 @@ export function CommandCenter({ active }: { active: boolean }) {
 
 const TOUR = ['brain', ...ROOMS.map((r) => r.id), 'growth', 'calendar'];
 const STOP_NAME: Record<string, string> = { brain: 'Brain', ...Object.fromEntries(ROOMS.map((r) => [r.id, r.name.replace(' Studio', '').replace(' Dock', '')])), growth: 'Growth', calendar: 'Calendar' };
+
+/** Time of day, season and weather for the 3D world: Auto follows your clock and the calendar. */
+function SkyControls({ pick, onPick }: { pick: EnvPick; onPick: (p: EnvPick) => void }) {
+  const env = envAt(new Date(), pick);
+  const opt = <K extends keyof EnvPick>(k: K, vals: [EnvPick[K], string][], label: string) => (
+    <label className="cc-sky-f">
+      <span>{label}</span>
+      <select value={pick[k]} onChange={(e) => onPick({ ...pick, [k]: e.target.value as EnvPick[K] })} aria-label={label}>
+        {vals.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+  const hh = String(Math.floor(env.hour)).padStart(2, '0'), mm = String(Math.floor((env.hour % 1) * 60)).padStart(2, '0');
+  const [open, setOpen] = useState(false); // phones: the line opens the pickers
+  return (
+    <div className={`cc-sky ${open ? 'open' : ''}`} data-hud-panel>
+      <b className="cc-sky-now" role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen((x) => !x)} onKeyDown={(e) => e.key === 'Enter' && setOpen((x) => !x)}>{env.daylight > 0.5 ? '☀' : env.daylight > 0.05 ? '◐' : '☾'} {hh}:{mm} · {env.season} · {env.weather}</b>
+      {opt('time', [['auto', 'Live'], ['day', 'Day'], ['golden', 'Golden hour'], ['night', 'Night']], 'Time')}
+      {opt('season', [['auto', 'Auto'], ['spring', 'Spring'], ['summer', 'Summer'], ['autumn', 'Autumn'], ['winter', 'Winter']], 'Season')}
+      {opt('weather', [['auto', 'Auto'], ['clear', 'Clear'], ['cloudy', 'Cloudy'], ['rain', 'Rain'], ['snow', 'Snow'], ['fog', 'Fog']], 'Weather')}
+    </div>
+  );
+}
 
 /** Bottom bar over the 3D floor: Overview, Tour, then every stop (as in a studio walkthrough). */
 function TourBar({ room, onRoom, touring, onTour }: { room: string | null; onRoom: (r: string | null) => void; touring: boolean; onTour: () => void }) {
