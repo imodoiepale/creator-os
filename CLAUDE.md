@@ -27,3 +27,5 @@ More angles, livelier 360 framing, "show what he's looking at", tiny planet / wh
 
 Titles, descriptions, captions, hashtags, SEO tags or chapters for any piece (Dan, DepthMe or James; "SEO", "best title", the app's regenerate buttons): use the `dan-seo` skill (`.claude/skills/dan-seo/SKILL.md`); formats from `research/seo/CHATGPT_SEO_CHAT.md`, checks in `scripts/seo.py`.
 YouTube thumbnails ("thumbnail for this", "thumbnail options", every finished long-form): use the `dan-thumbnails` skill (`.claude/skills/dan-thumbnails/SKILL.md`); measured bible in its `references/`, builder in `PROCESSED THUMBNAILS/_studio`. Never spend Higgsfield credits without showing the estimate and getting a yes.
+
+Before planning any edit, read `library/lessons/` (every rule learned from Dan's corrections) and `library/REFERENCES.md` (approved finals per format); check the result against them before finishing.

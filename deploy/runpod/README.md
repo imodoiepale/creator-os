@@ -69,7 +69,7 @@ If the VPS builds it: copy the repo there first (`deploy/vps/sync_engine.sh`) an
 | Container disk | 80 GB (4K sources + intermediates live in `/tmp/dan-jobs`) |
 | GPUs per worker | 1 |
 | Environment variables | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID = {{ RUNPOD_SECRET_r2_access_key_id }}`, `R2_SECRET_ACCESS_KEY = {{ RUNPOD_SECRET_r2_secret_access_key }}`, `ELEVENLABS_API_KEY = {{ RUNPOD_SECRET_elevenlabs_api_key }}`, `DEPTHME_VOICE_ID`, `GPU_PRICE_PER_S` (create the secrets under Settings > Secrets) |
-| Network volume | **none** (not recommended: a volume bills every month even with 0 workers, and pins the endpoint to one datacenter; everything is baked into the image) |
+| Network volume | `08x2ind38y` (EUR-IS-1, 20 GB) mounted at `/runpod-volume`: it pins the endpoint to EUR-IS-1 (pick 5090s there) and bills about $0.07/GB-month (~$1.40/month) whether or not workers run; see "Assets" |
 
 Copy the endpoint id into `RUNPOD_ENDPOINT_ID` in `deploy/.env`, then let the script set (and later re-check) the
 zero-idle settings through RunPod's REST v2 API:
@@ -104,21 +104,36 @@ Then a full bundle smoke test: `SAMPLE_SOURCE=<any 9:16 clip> python3 deploy/run
 
 ---
 
-## Assets: baked into the image, no network volume
+## Assets: the network volume (+ what the image bakes)
 
-CONTRACTS "Storage and cost rules": nothing is stored "just in case", so there is no network volume (it would bill
-every month while no worker runs). `/assets` mirrors `library/` and holds everything bundles reference:
-- `library/`: fonts, sfx_dan, sound, graphics, dan-text, styles, vfx, thumbnails, models, storyblocks (489 MB, the
-  licensed clips already downloaded)
-- `stage_assets.sh` adds: `models/birefnet-portrait.onnx`, `edits/lumpi-river/{mg/tex, mg/chaos/tex, sfx_paths.json}`,
-  the editor's `yunet.onnx`, and the HUB folders lane A's `relocate.py` maps to `/assets/hub`: DAN SOUNDTRAX (music
-  beds), DAN SFX, VIRAL SFX PACK, ALL BROLLS and DAN ESSENTIALS without its 2.6 GB of finished renders (about 1 GB)
-- Not baked: `DAN BROLL (Drive)` (5.4 GB), `library/broll` (10 GB), `reference_*`. A bundle that uses one of those
-  clips (or a new Storyblocks clip, kept in R2 `storyblocks/`) lists it in its job `inputs`, so the worker downloads
-  only what that piece needs.
-New music, SFX or fonts: add them to the library/HUB folder, re-run `stage_assets.sh`, rebuild, push a new tag,
-point the endpoint at it. `handler.py` still links `/runpod-volume/assets` if someone attaches a volume anyway,
-but that is not recommended.
+The shared assets live on the RunPod network volume `08x2ind38y` (EUR-IS-1, 20 GB), mounted on every worker at
+`/runpod-volume`; `upload_library.sh` syncs it from the Mac (only changed files go up). At start `handler.py` links
+`/runpod-volume/assets/*` into `/assets` (merging into folders the image already has). On the volume, mirroring
+`library/`: fonts, sfx_dan, sound, graphics, dan-text, styles, vfx, thumbnails, models; `edits/lumpi-river/{mg/tex,
+mg/chaos/tex, sfx_paths.json}`, `hub/` (DAN SOUNDTRAX, DAN SFX, VIRAL SFX PACK, ALL BROLLS, the small DAN ESSENTIALS
+files), `home-models/` (yunet). The image can still bake the same folders (`stage_assets.sh` + Dockerfile).
+
+**The BiRefNet matte model fetches itself.** `models/birefnet-portrait.onnx` (928 MB) cannot be pushed through
+RunPod's S3 API (multipart: SignatureDoesNotMatch; single PUT: 524), so `upload_library.sh` skips it and the worker
+fetches it: before any job that needs matting (`job["needs"]` contains `"birefnet"`, or the bundle's .py/.sh files
+mention `birefnet` / `matte_tools` / `biref_alphas`), `handler.ensure_model("birefnet")`
+- checks `/runpod-volume/assets/models/birefnet-portrait.onnx`: size always; the full sha256 only when the file
+  changed since its last verification (a `.birefnet-portrait.onnx.verified` marker holds size + mtime + hash, so a
+  warm volume costs one stat per job);
+- if missing, the wrong size or the wrong hash: takes a lock (an exclusive-create lock file with a heartbeat: `flock`
+  does not reach other machines on a network volume; a lock untouched for 10 min is broken), downloads to a temp file
+  on the volume, verifies size 972,666,916 bytes and sha256 `1ba1c8ff…6668f99`, fsyncs and renames it into place
+  (atomic: other workers see the old file or the new one, never half). Parallel workers wait for the one downloading.
+- Source: the BiRefNet author's release asset
+  `https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-portrait-epoch_150.onnx`, byte-identical to
+  the engine's copy; rembg's release (`danielgatis/rembg` v0.0.0) is the fallback mirror. `DAN_MODEL_URLS` overrides.
+- then links it as `models/birefnet-portrait.onnx` in the job folder (and its `work/`), where `matte_tools.py` opens
+  it. A bad source never replaces a good file; a failed fetch fails the job with the reason (infra failure, re-sent).
+Without a volume (or on the Mac) an existing copy is used instead: `/assets/models` or `deploy/runpod/build-assets/models`.
+
+**Storyblocks clips and B-roll stay off the volume.** `library/storyblocks`, `library/broll`, `DAN BROLL (Drive)` and
+`reference_*` are not uploaded: a bundle carries the clips it uses as job `inputs` (R2, e.g. the kept `storyblocks/`
+prefix), so the volume holds only what every job may need and the worker downloads a piece's clips with that piece.
 
 ---
 
@@ -214,7 +229,8 @@ already cached by FlashBoot: seconds; first pull after a new tag: minutes), ever
 timeout after the last job. Listed price for the serverless 32 GB 5090: $1.89/h = about $0.000525/s (runpod.io,
 Nov 2026; set `GPU_PRICE_PER_S` in `deploy/.env` if it changes).
 **Not billed:** an endpoint with 0 active workers and nothing queued (it costs nothing to exist), the image in the
-registry, time a job waits in the queue before a worker starts. No network volume, so no monthly storage bill.
+registry, time a job waits in the queue before a worker starts. The one fixed cost is the 20 GB network volume
+(about $1.40/month).
 
 Example batch with these settings (30 Shorts from one source, 10 workers, about 90 s each, the benchmark replaces
 this guess): 30 x 90 s = 2,700 s of work + 10 cold starts x ~30 s + 10 x 5 s idle = about 3,050 s = **about $1.60**

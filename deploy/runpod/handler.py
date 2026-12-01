@@ -82,6 +82,158 @@ def link_volume_assets():
 WORK_BASE = os.environ.get("DAN_WORK", "/tmp/dan-jobs")
 
 
+# ---------------------------------------------------------------- models the worker fetches itself
+# BiRefNet portrait matte used by tools/cinematic/matte_tools.py ("models/birefnet-portrait.onnx", 1024x1024 input).
+# Byte-identical to the BiRefNet author's release asset (sha256 checked 2026-12-01 against the Mac copy in
+# deploy/runpod/build-assets/models/); rembg mirrors the same file. Fetched once onto the network volume.
+MODELS = {
+    "birefnet": {
+        "name": "birefnet-portrait.onnx", "size": 972666916,
+        "sha256": "1ba1c8ff5a7bbfadc8d8d13fb11d7be793f91f23d9d466549e37a854f6668f99",
+        "urls": ["https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-portrait-epoch_150.onnx",
+                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-portrait-epoch_150.onnx"],
+    },
+}
+LOCK_STALE_S = 600          # a lock whose holder stopped heart-beating this long ago is taken over
+_BAD = {}                   # path -> (size, mtime) of a copy whose sha256 failed in this process
+
+
+def _sha256(path, chunk=8 << 20):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(chunk), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def model_dir(spec=None):
+    """the network volume when one is mounted (download once, every worker reuses it); without a volume, a copy that
+    is already there (the image's /assets/models, or on the Mac the staged deploy/runpod/build-assets/models) wins
+    over a download into /assets"""
+    vol = Path(VOLUME_ASSETS)
+    if vol.is_dir():
+        return vol / "models"
+    if spec:
+        for d in (Path(DAN_ASSETS) / "models", HERE / "build-assets" / "models"):
+            if (d / spec["name"]).is_file() and (d / spec["name"]).stat().st_size == spec["size"]:
+                return d
+    return Path(DAN_ASSETS) / "models"
+
+
+def _model_ok(path, spec, log):
+    """size check always; the full sha256 only when the file changed since it was last verified (a marker keeps
+    size + mtime + hash, so a warm volume costs a stat, not a 1 GB read, per job)"""
+    if not path.is_file() or path.stat().st_size != spec["size"]:
+        return False
+    st = path.stat(); marker = path.with_name(f".{path.name}.verified")
+    try:
+        m = json.loads(marker.read_text())
+        if m == {"size": st.st_size, "mtime": st.st_mtime, "sha256": spec["sha256"]}:
+            return True
+    except (OSError, ValueError):
+        pass
+    if _BAD.get(str(path)) == (st.st_size, st.st_mtime):
+        return False                                   # this exact file already failed its hash: no second 1 GB read
+    t = time.time(); ok = _sha256(path) == spec["sha256"]
+    if not ok:
+        _BAD[str(path)] = (st.st_size, st.st_mtime)
+    log(f"model {path.name}: sha256 {'ok' if ok else 'MISMATCH'} ({time.time() - t:.0f} s)")
+    if ok:
+        marker.write_text(json.dumps({"size": st.st_size, "mtime": st.st_mtime, "sha256": spec["sha256"]}))
+    return ok
+
+
+def _take_lock(lock, log):
+    """exclusive-create lock file (works on network filesystems where flock does not reach other machines);
+    the holder touches it while it works, a lock untouched for LOCK_STALE_S is broken"""
+    me = f"{os.uname().nodename}:{os.getpid()}"
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            os.write(fd, me.encode()); os.close(fd)
+            return True
+        except FileExistsError:
+            try:
+                age = time.time() - lock.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            if age > LOCK_STALE_S:
+                log(f"breaking a stale lock ({age:.0f} s old): {lock.read_text(errors='replace')[:60]}")
+                lock.unlink(missing_ok=True); continue
+            return False
+
+
+def ensure_model(key, log=print, wait_s=1800):
+    """Make sure model `key` is on disk, verified; download it once if missing or wrong. Atomic (download to a temp
+    file on the same filesystem, verify size + sha256, fsync, rename) and lock-protected (parallel workers wait for
+    the one that downloads). Returns the model path."""
+    import urllib.request
+    spec = MODELS[key]; d = model_dir(spec); d.mkdir(parents=True, exist_ok=True)
+    path = d / spec["name"]; lock = d / f".{spec['name']}.lock"
+    t0 = time.time()
+    while True:
+        if _model_ok(path, spec, log):
+            return path
+        if _take_lock(lock, log):
+            break
+        if time.time() - t0 > wait_s:
+            raise TimeoutError(f"waited {wait_s} s for another worker to fetch {spec['name']}")
+        time.sleep(5)                                    # someone else is downloading: wait, then re-check
+    try:
+        if _model_ok(path, spec, log):                   # it landed while we were taking the lock
+            return path
+        errors = []
+        for url in [u for u in os.environ.get("DAN_MODEL_URLS", "").split(",") if u] or spec["urls"]:
+            tmp = d / f".{spec['name']}.part.{os.uname().nodename}.{os.getpid()}"
+            try:
+                import hashlib
+                h = hashlib.sha256(); n = 0; last = time.time(); t = time.time()
+                log(f"model {spec['name']}: downloading {url}")
+                with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+                    for b in iter(lambda: r.read(8 << 20), b""):
+                        f.write(b); h.update(b); n += len(b)
+                        if time.time() - last > 30:     # heartbeat: keep the lock fresh while working
+                            os.utime(lock); last = time.time()
+                    f.flush(); os.fsync(f.fileno())
+                if n != spec["size"] or h.hexdigest() != spec["sha256"]:
+                    raise ValueError(f"got {n} bytes sha256 {h.hexdigest()[:12]}…, want {spec['size']} / {spec['sha256'][:12]}…")
+                os.replace(tmp, path)                    # atomic on the same filesystem: readers see old or new, never half
+                st = path.stat()
+                path.with_name(f".{path.name}.verified").write_text(json.dumps({"size": st.st_size, "mtime": st.st_mtime, "sha256": spec["sha256"]}))
+                log(f"model {spec['name']}: {n / 1e6:.0f} MB in {time.time() - t:.0f} s, verified, in place")
+                return path
+            except Exception as e:                       # bad mirror / network error: try the next URL
+                errors.append(f"{url}: {type(e).__name__}: {e}"); log(f"model download failed: {errors[-1]}")
+                tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"could not fetch {spec['name']}: " + " | ".join(errors))
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def job_needs(job, work):
+    """models a job needs: job["needs"] (the planner may say so), else detected from the bundle's scripts"""
+    needs = set(job.get("needs") or [])
+    if "birefnet" not in needs:
+        for f in list(work.rglob("*.py"))[:400] + list(work.rglob("*.sh"))[:400]:
+            try:
+                if f.stat().st_size < 2_000_000 and any(k in f.read_text(errors="ignore") for k in ("birefnet", "matte_tools", "biref_alphas")):
+                    needs.add("birefnet"); break
+            except OSError:
+                pass
+    return needs
+
+
+def link_model(path, work):
+    """matte_tools opens "models/birefnet-portrait.onnx" relative to its working folder: link it into the job folder
+    (and its work/ subfolder, lane A's bundle layout) unless the bundle carries its own"""
+    for base in (work, work / "work"):
+        if base.is_dir():
+            dst = base / "models" / path.name
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True); dst.symlink_to(path)
+
+
 def safe_rel(p):
     """Bundle paths must stay inside the job folder."""
     pp = PurePosixPath(p)
@@ -388,6 +540,8 @@ def run_job(job, store, local=False, keep_venc=False, keep_dir=False):
             log(f"bundle {bkey} unpacked")
         elif bkey and "bundle_key" in job:
             raise FileNotFoundError(f"bundle {bkey} not found")
+        for key in sorted(job_needs(job, work)):       # e.g. the BiRefNet matte: fetched once onto the volume
+            t = time.time(); link_model(ensure_model(key, log), work); timing[f"model_{key}"] = round(time.time() - t, 2)
         timing["download"] = round(time.time() - t, 2)
 
         # 2. run

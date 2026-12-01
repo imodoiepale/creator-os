@@ -22,6 +22,12 @@ The VPS plans and writes bundles; this lane runs them. Contract: `deploy/CONTRAC
   `TTS_MOCK=1` locally. A DepthMe video = the tts job, then a render bundle carrying the template folder + vars.json +
   render.sh (`npx --yes hyperframes@0.9.72 render ... --variables-file`, `--gpu` on NVENC, then the venc final):
   `deploy/runpod/sample/depthme/`, README "DepthMe". `/assets/depthme` = the templates' `_assets` (fonts, art, music/).
+  Matting (BiRefNet, `matte_tools`): `handler.ensure_model("birefnet")` fetches `birefnet-portrait.onnx` (928 MB,
+  sha256 `1ba1c8ff…`) once onto the network volume from the BiRefNet v1 release (rembg mirror as fallback), verified,
+  atomic rename, lock file with heartbeat for parallel workers; triggered by `job["needs"]: ["birefnet"]` or by the
+  bundle's scripts naming matte_tools/birefnet, then linked as `models/birefnet-portrait.onnx` in the job folder.
+  Assets: network volume `08x2ind38y` (`upload_library.sh`); **Storyblocks clips and B-roll are not on it**: bundles
+  carry the clips they use as job inputs.
   `kind: transcribe` without `entry` = faster-whisper (`WHISPER_MODEL`,
   default large-v3) -> transcript.json as `[{"s","e","t","w":[[s,e,word,p]]}]`, the shape the recipes read.
 - `deploy/runpod/Dockerfile` - CUDA 12.8 + cuDNN 9, ffmpeg n8.1.3 (NVENC), Python 3.11.18, Node 22 + HyperFrames
