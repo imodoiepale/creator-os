@@ -187,7 +187,7 @@ ALTER TABLE platform_caps ADD CONSTRAINT platform_caps_brand_check CHECK (brand 
 -- recording attached to its camera row, never transcribed), 'unmatched' (pair.py refused: "Needs pairing" in the app).
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS track text;
 ALTER TABLE sources DROP CONSTRAINT IF EXISTS sources_track_check;
-ALTER TABLE sources ADD CONSTRAINT sources_track_check CHECK (track IS NULL OR track IN ('camera','screen'));
+ALTER TABLE sources ADD CONSTRAINT sources_track_check CHECK (track IS NULL OR track IN ('camera','screen','ugc'));
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair_id uuid REFERENCES sources(id) ON DELETE SET NULL;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair jsonb;
 

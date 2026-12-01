@@ -208,6 +208,8 @@ class Watcher:
             env = f"DRIVE_INBOX_FOLDER_ID_{b.upper().replace('-', '_')}"
             if b != brands[0] and os.environ.get(env):
                 self.inboxes[os.environ[env]] = b
+            if os.environ.get(f"{env}_UGC"):   # creators' videos: refreshed as-is, never cut (orchestrator ugc_sources)
+                self.inboxes[os.environ[f"{env}_UGC"]] = f"{b}:ugc"
             for track in self.brands[b].get("tracks") or []:
                 if os.environ.get(f"{env}_{track.upper()}"):
                     self.inboxes[os.environ[f"{env}_{track.upper()}"]] = f"{b}:{track}"

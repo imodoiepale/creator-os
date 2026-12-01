@@ -16,16 +16,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Too many tries. Wait 10 minutes.' }, { status: 429, headers: { 'Retry-After': '600' } });
   }
   let password = '';
+  let username = '';
   try {
-    password = String((await readJsonLimited<{ password?: unknown }>(req, 4096)).password ?? '').slice(0, 256);
+    const body = await readJsonLimited<{ password?: unknown; username?: unknown }>(req, 4096);
+    password = String(body.password ?? '').slice(0, 256);
+    username = String(body.username ?? '').slice(0, 64);
   } catch (e) {
     if (e instanceof BodyTooLarge) return NextResponse.json({ error: 'too large' }, { status: 413 });
     throw e;
   }
-  if (!(await checkPassword(password))) {
+  if (!(await checkPassword(password, username))) {
     rateLimit('login:' + ip, Infinity, WINDOW);
     rateLimit('login:*', Infinity, WINDOW);
-    return NextResponse.json({ error: 'Wrong password' }, { status: 401 });
+    return NextResponse.json({ error: 'Wrong username or password' }, { status: 401 });
   }
   rateClear('login:' + ip);
   const res = NextResponse.json({ ok: true });

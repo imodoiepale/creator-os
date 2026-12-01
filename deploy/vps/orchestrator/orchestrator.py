@@ -353,6 +353,20 @@ def task_pair(a: dict) -> dict:
     return res
 
 
+def task_ugc(s: dict) -> dict:
+    """UGC (track 'ugc'): strip metadata + a light per-file grade (ugc.py), upload as the piece's video."""
+    import ugc
+    store, _ = _clients()
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "in" + (PurePosixPath(s["r2_key"]).suffix or ".mp4"))
+        out, thumb = os.path.join(tmp, "video.mp4"), os.path.join(tmp, "thumb.jpg")
+        store.get_file(s["r2_key"], src)
+        res = ugc.refresh(src, out, thumb, seed=s["id"])
+        store.put_file(out, f"pieces/{s['piece_id']}/video.mp4")
+        store.put_file(thumb, f"pieces/{s['piece_id']}/thumb.jpg")
+    return res
+
+
 def task_restore(s: dict) -> dict:
     """Bring a source's raw file and transcript back into R2 from Drive (after R2's 7-day delete)."""
     store, drive = _clients()
@@ -402,6 +416,8 @@ class Orchestrator:
         self.drive_tasks: dict[str, tuple[dict, Future]] = {}
         self.pair_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pair")
         self.pair_tasks: dict[str, tuple[dict, Future]] = {}
+        self.ugc_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ugc")
+        self.ugc_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
         self.est_cache: dict[str, float] = {}
         self.last_eta = 0.0
@@ -1206,6 +1222,50 @@ class Orchestrator:
                 self.lesson_task = (dict(p), self.pool.submit(task_lesson, dict(p)))
                 log.info("lesson #%s (%s) -> claude MODE=lesson", p["id"], p["brand"])
 
+    # ------------------------------------------------------------ 0b. UGC refresh
+    def ugc_sources(self) -> None:
+        """track 'ugc' skips transcribe/plan/render: one CPU refresh makes a 'ready' piece for the swipe app."""
+        for sid, (s, fut) in list(self.ugc_tasks.items()):
+            if not fut.done():
+                continue
+            del self.ugc_tasks[sid]
+            try:
+                res = fut.result()
+            except Exception as e:  # noqa: BLE001 - the source shows the error; the app can retry it
+                log.warning("ugc %s failed: %s", s["title"], e)
+                self.db.execute("UPDATE pieces SET status='qa_failed', updated_at=now() WHERE id=%s", (s["piece_id"],))
+                self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now() WHERE id=%s",
+                                (f"ugc: {e}"[:500], sid))
+                continue
+            with self.db.transaction():
+                self.db.execute(
+                    "UPDATE pieces SET status='ready', format=%s, duration_s=%s, video_key=%s, thumb_key=%s, "
+                    "meta = coalesce(meta,'{}') || %s, updated_at=now() WHERE id=%s",
+                    (res["format"], res["duration_s"], f"pieces/{s['piece_id']}/video.mp4",
+                     f"pieces/{s['piece_id']}/thumb.jpg",
+                     Jsonb({"ugc": True, "grade": res["grade"], "creator_file": s["title"], "repurposed": []}),
+                     s["piece_id"]))
+                self.db.execute("UPDATE sources SET status='done', kind='ugc', updated_at=now() WHERE id=%s", (sid,))
+            log.info("ugc %s -> piece %s ready", s["title"], s["piece_id"])
+        brands = _load_brands()
+        for r in self.db.execute("SELECT id, title, r2_key, brand FROM sources WHERE status='uploaded' "
+                                 "AND track='ugc' AND r2_key IS NOT NULL ORDER BY created_at").fetchall():
+            sid = str(r["id"])
+            if sid in self.ugc_tasks:
+                continue
+            plats = (brands.get(r["brand"]) or {}).get("platforms") or ["instagram", "tiktok", "youtube"]
+            with self.db.transaction():
+                if not self.db.execute("UPDATE sources SET status='rendering', updated_at=now() WHERE id=%s "
+                                       "AND status='uploaded'", (sid,)).rowcount:
+                    continue
+                pid = self.db.execute(
+                    "INSERT INTO pieces (source_id, format, recipe, title, platforms, brand, status, stage_times) "
+                    "VALUES (%s,'9x16','ugc-refresh',%s,%s,%s,'rendering', jsonb_build_object('queued', now())) "
+                    "RETURNING id", (sid, PurePosixPath(r["title"]).stem[:120], plats, r["brand"])).fetchone()["id"]
+            s = {"id": sid, "title": r["title"], "r2_key": r["r2_key"], "piece_id": str(pid)}
+            self.ugc_tasks[sid] = (s, self.ugc_pool.submit(task_ugc, s))
+            log.info("ugc %s (%s) -> refresh", r["title"], r["brand"])
+
     # ------------------------------------------------------------ loop
     def tick(self) -> None:
         for jid in list(getattr(self, "_clean_later", set())):
@@ -1214,6 +1274,7 @@ class Orchestrator:
                 shutil.rmtree(Path(WORK_DIR, jid), ignore_errors=True)
                 self._clean_later.discard(jid)
         self.pair_sources()
+        self.ugc_sources()
         self.intake_uploaded()
         self.daily_sources()
         self.sweep_fix_requests()
