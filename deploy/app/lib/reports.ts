@@ -232,7 +232,7 @@ export async function reports(brand: Brand | null, days = 30): Promise<Reports> 
             count(*) FILTER (WHERE c ? writer)::int AS pieces,
             count(*) FILTER (WHERE c->writer->>'ok' = 'true')::int AS ok,
             count(*) FILTER (WHERE c ? writer AND coalesce(c->writer->>'ok','') <> 'true')::int AS failed,
-            count(*) FILTER (WHERE (c->writer->>'error') ILIKE '%limit%')::int AS limit_hits,
+            count(*) FILTER (WHERE c->writer->>'limited' = 'true' OR (c->writer->>'error') ILIKE '%limit%')::int AS limit_hits,
             round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${num(`c->writer->>'ms'`)}))::float8 AS median_ms,
             count(*) FILTER (WHERE c#>>'{picked,title,writer}' = writer)::int AS title_picks,
             count(*) FILTER (WHERE c#>>'{picked,caption,writer}' = writer)::int AS caption_picks
