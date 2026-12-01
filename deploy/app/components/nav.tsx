@@ -12,7 +12,8 @@ export type Screen =
   | { kind: 'editor'; id: string }
   | { kind: 'record'; from?: 'library' }
   | { kind: 'assistant' }
-  | { kind: 'rules' };
+  | { kind: 'rules' }
+  | { kind: 'characters' };
 
 interface Nav {
   tab: Tab;
@@ -52,6 +53,7 @@ function decode(search: string): { tab: Tab; stack: Screen[] } {
         : s === 'record' ? [{ kind: 'record' }]
           : s === 'assistant' ? [{ kind: 'assistant' }]
             : s === 'rules' ? [{ kind: 'rules' }]
+            : s === 'characters' ? [{ kind: 'studio' }, { kind: 'characters' }]
             : [];
   return { tab, stack };
 }

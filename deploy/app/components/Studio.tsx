@@ -87,6 +87,7 @@ export function StudioHome() {
           <input type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { pending.file = f; nav.push({ kind: 'record', from: 'library' }); } }} />
         </label>
         <a href="#new-carousel" className="qc" onClick={(e) => { e.preventDefault(); document.getElementById('new-carousel')?.scrollIntoView({ behavior: 'smooth' }); }}><span className="qc-ic"><IconCarousel size={26} /></span><b>Carousel</b><span>Slides</span></a>
+        <button className="qc" onClick={() => nav.push({ kind: 'characters' })}><span className="qc-ic"><IconSparkle size={26} /></span><b>Characters</b><span>UGC &amp; LoRA</span></button>
       </div>
 
       {uploads && uploads.length > 0 && (

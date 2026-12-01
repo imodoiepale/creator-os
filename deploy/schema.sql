@@ -208,3 +208,109 @@ CREATE TABLE IF NOT EXISTS lesson_proposals (
   error       text
 );
 CREATE INDEX IF NOT EXISTS lesson_proposals_brand ON lesson_proposals (brand, status, created_at DESC);
+
+-- P5: characters, LoRA training, character UGC (port of ngoma's rights_gate). Re-runnable.
+-- A character is a face the factory may train on or generate. consent: {"file_key": "characters/<id>/consent/<file>",
+-- "rights": "owned"|"licensed", "by": "<who signed / who recorded it>", "at": "<timestamptz>"}.
+-- Fictional characters need owned/licensed refs but no signed release; public figures are always refused.
+CREATE TABLE IF NOT EXISTS characters (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  brand         text NOT NULL CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'),
+  name          text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  trigger       text NOT NULL UNIQUE CHECK (trigger ~ '^[a-z][a-z0-9_]{2,23}$'),
+  kind          text NOT NULL CHECK (kind IN ('real','fictional')),
+  public_figure boolean NOT NULL DEFAULT false,
+  consent       jsonb NOT NULL DEFAULT '{}',
+  status        text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','ready','training','trained','failed','archived')),
+  voice_id      text,                       -- Fish voice for this character's UGC
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS characters_brand ON characters (brand, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS character_assets (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  character_id  uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  kind          text NOT NULL DEFAULT 'ref' CHECK (kind IN ('ref','consent')),
+  r2_key        text NOT NULL UNIQUE,
+  caption       text,                       -- training caption (starts with the trigger word)
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK (r2_key LIKE 'characters/' || character_id::text || '/' || CASE kind WHEN 'ref' THEN 'refs/' ELSE 'consent/' END || '%'
+         AND r2_key !~ '(^|/)\.\.(/|$)')
+);
+CREATE INDEX IF NOT EXISTS character_assets_char ON character_assets (character_id, kind);
+
+CREATE TABLE IF NOT EXISTS loras (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  character_id  uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  base          text NOT NULL DEFAULT 'klein-9b' CHECK (base IN ('klein-9b','krea-2')),
+  rank          int  NOT NULL DEFAULT 16 CHECK (rank IN (4,8,16,32,64,128)),
+  steps         int  NOT NULL DEFAULT 3000 CHECK (steps BETWEEN 100 AND 20000),
+  r2_key        text,                       -- models/loras/<id>.safetensors
+  sha256        text,
+  quote_usd     numeric NOT NULL,           -- shown to and approved by a person before the pod starts
+  cost_usd      numeric,
+  samples       jsonb NOT NULL DEFAULT '[]',
+  status        text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','training','done','failed','cancelled')),
+  approved_by   text NOT NULL,
+  approved_at   timestamptz NOT NULL DEFAULT now(),
+  error         text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK (r2_key IS NULL OR r2_key = 'models/loras/' || id::text || '.safetensors')
+);
+CREATE INDEX IF NOT EXISTS loras_char ON loras (character_id, status, created_at DESC);
+
+-- The gate. True when this face may be trained on or used: owned/licensed, never a public figure, and either
+-- fictional or a real person with a signed release (file + who + when).
+CREATE OR REPLACE FUNCTION consent_ok(kind text, public_figure boolean, consent jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT coalesce(consent->>'rights', '') IN ('owned','licensed')
+     AND NOT coalesce(public_figure, true)
+     AND (kind = 'fictional'
+          OR (kind = 'real' AND coalesce(consent->>'file_key', '') <> '' AND coalesce(consent->>'by', '') <> ''
+              AND coalesce(consent->>'at', '') <> ''))
+$$;
+
+ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_kind_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_kind_check
+  CHECK (kind IN ('transcribe','plan','render','qa','refix','publish','tts','lora_train','ugc_gen'));
+
+-- Every lora_train / ugc_gen job passes the gate in the database, whoever wrote it (app, orchestrator, a person in psql).
+--   lora_train: payload {lora_id}; the lora row's character must pass consent_ok and the lora must be approved.
+--   ugc_gen:    payload {mode: 'character', character_id} -> that character must pass consent_ok;
+--               payload {mode: 'one_image', subject: {kind, public_figure, consent}} -> the subject must pass it.
+CREATE OR REPLACE FUNCTION jobs_consent_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE c characters; s jsonb; l loras;
+BEGIN
+  IF NEW.kind = 'lora_train' THEN
+    SELECT * INTO l FROM loras WHERE id = (NEW.payload->>'lora_id')::uuid;
+    IF l.id IS NULL THEN RAISE EXCEPTION 'consent gate: lora_train needs payload.lora_id of an existing lora'; END IF;
+    IF coalesce(l.approved_by, '') = '' OR l.quote_usd IS NULL THEN
+      RAISE EXCEPTION 'consent gate: training spends GPU money and needs an approved quote';
+    END IF;
+    SELECT * INTO c FROM characters WHERE id = l.character_id;
+  ELSIF NEW.kind = 'ugc_gen' THEN
+    IF NEW.payload->>'mode' = 'character' THEN
+      SELECT * INTO c FROM characters WHERE id = (NEW.payload->>'character_id')::uuid;
+      IF c.id IS NULL THEN RAISE EXCEPTION 'consent gate: ugc_gen character not found'; END IF;
+    ELSIF NEW.payload->>'mode' = 'one_image' THEN
+      s := NEW.payload->'subject';
+      IF s IS NULL OR NOT consent_ok(s->>'kind', (s->>'public_figure')::boolean, coalesce(s->'consent', '{}')) THEN
+        RAISE EXCEPTION 'consent gate: the person in this image has no consent record (or is a public figure)';
+      END IF;
+      RETURN NEW;
+    ELSE
+      RAISE EXCEPTION 'consent gate: ugc_gen mode must be character or one_image';
+    END IF;
+  ELSE
+    RETURN NEW;
+  END IF;
+  IF NOT consent_ok(c.kind, c.public_figure, c.consent) THEN
+    RAISE EXCEPTION 'consent gate: character % has no consent record (or is a public figure)', c.name;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS jobs_consent_gate ON jobs;
+CREATE TRIGGER jobs_consent_gate BEFORE INSERT OR UPDATE OF kind, payload ON jobs
+  FOR EACH ROW EXECUTE FUNCTION jobs_consent_gate();
