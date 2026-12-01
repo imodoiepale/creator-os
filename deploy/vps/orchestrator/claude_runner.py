@@ -64,12 +64,17 @@ def prompt_for(job: dict) -> str:
                 "that needs a voice, one HyperFrames render bundle per video piece, then end with the single "
                 "JSON line the skill asks for.")
     if job["kind"] == "plan":
+        geo = (job["payload"] or {}).get("source_probe")
         return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']}. " + READ_LESSONS +
+                (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. Every crop, scale and camera position "
+                 "must fit THIS frame after rotation (display_w x display_h); never copy an earlier edit's work/ scripts "
+                 "or hard-coded crops (e.g. a 4K expand-mind crop) onto a different shoot. " if geo else "") +
                 "Plan the full slate for this source, write every piece and submit one render bundle per "
                 "piece with the skill's helper, then end with the single JSON line the skill asks for.")
     return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
             f"SOURCE_ID={job['source_id']} REASON={job['payload'].get('reason', 'fix')}. " + READ_LESSONS +
-            "Read the piece (fix_note or QA failures), fix the edit, submit one new render bundle, "
+            "Read the piece (fix_note or QA failures; a 'render:' failure carries the GPU log tail with the exact "
+            "command that broke), fix the edit at its cause, submit one new render bundle, "
             "then end with the single JSON line the skill asks for.")
 
 

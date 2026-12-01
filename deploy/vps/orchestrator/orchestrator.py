@@ -353,6 +353,25 @@ def task_pair(a: dict) -> dict:
     return res
 
 
+def probe_source(store: Storage, key: str) -> dict:
+    """Size, rotation, display size, codec and HDR transfer of a raw file in R2 (ffprobe reads only the header)."""
+    try:
+        src = store.presign(key)
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height,codec_name,color_transfer,r_frame_rate:stream_side_data=rotation:format=duration",
+                            "-of", "json", src], capture_output=True, text=True, timeout=120)
+        d = json.loads(r.stdout or "{}"); s = (d.get("streams") or [{}])[0]
+        rot = next((int(x.get("rotation")) for x in s.get("side_data_list") or [] if x.get("rotation") is not None), 0)
+        w, h = int(s.get("width") or 0), int(s.get("height") or 0)
+        dw, dh = (h, w) if rot % 180 else (w, h)
+        return {"width": w, "height": h, "rotation": rot, "display_w": dw, "display_h": dh,
+                "orientation": "portrait" if dh > dw else "landscape", "codec": s.get("codec_name"),
+                "hdr": s.get("color_transfer") in ("arib-std-b67", "smpte2084"), "transfer": s.get("color_transfer"),
+                "fps": s.get("r_frame_rate"), "duration_s": float((d.get("format") or {}).get("duration") or 0)}
+    except Exception as e:  # noqa: BLE001 - planning still works without it
+        return {"error": str(e)[:200]}
+
+
 def task_ugc(s: dict) -> dict:
     """UGC (track 'ugc'): strip metadata + a light per-file grade (ugc.py), upload as the piece's video."""
     import ugc
@@ -762,8 +781,10 @@ class Orchestrator:
                                 (Jsonb(res), j["id"]))
                 self.db.execute("UPDATE sources SET status='planning', updated_at=now(), stage_times = stage_times "
                                 "|| jsonb_build_object('planning', now()) WHERE id=%s", (j["source_id"],))
+                raw = self.db.execute("SELECT r2_key FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
+                geo = probe_source(self.store, raw["r2_key"]) if raw and raw["r2_key"] else {}
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
-                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"])})))
+                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo})))
             log.info("transcript ready for source %s -> plan job", j["source_id"])
             return
         if j["kind"] != "render" or not j["piece_id"]:
@@ -825,6 +846,14 @@ class Orchestrator:
                   "docker compose exec postgres psql -U dan dan -c \"DELETE FROM autopilot_state WHERE key='gpu_paused'\"")
         if "ASSETS MISSING" in tail:
             j = {**j, "attempts": GPU_RETRIES + 1}   # deterministic: retrying the same worker cannot help
+        if j["kind"] == "render" and j["piece_id"] and "entry exited" in err and "ASSETS MISSING" not in tail:
+            # the EDIT broke (a recipe command failed), not the GPU: the same bundle would fail again, so Opus
+            # repairs it from the log tail (qa_failed -> refix job), up to QA_RETRIES times
+            self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() "
+                            "WHERE id=%s", (Jsonb(res), j["id"]))
+            log_tail = ((out or {}).get("log_tail") or "")[-2500:]
+            self.qa_failed(j, {"pass": False, "failures": [f"render: {err}", f"render log tail: {log_tail}"]})
+            return
         if j["attempts"] <= GPU_RETRIES:
             self.db.execute("UPDATE jobs SET status='queued', runpod_id=NULL, started_at=NULL, eta_at=NULL, result=%s, updated_at=now() "
                             "WHERE id=%s", (Jsonb(res), j["id"]))
