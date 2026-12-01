@@ -109,6 +109,7 @@ services:
     env_file: ["${DAN_ENV_FILE:-../.env}"]
     environment:
       ENGINE_DIR: /engine
+      GIT_SSH_COMMAND: ssh -i /secrets/engine_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/work/.known_hosts
       WORK_DIR: /work
       # cost rules (CONTRACTS "Storage and cost rules"): every GPU job goes to RunPod at once, RunPod's max
       # workers caps parallelism; hard stop sets max workers 0 when the queue is empty; daily budget
@@ -140,6 +141,8 @@ services:
       # the engine's memories, at the path Claude Code derives from the working folder /engine
       - ${MEMORY_DIR_HOST:-/opt/dan/claude-memory}:/home/agent/.claude/projects/-engine/memory
       - orch-work:/work
+      # push key for approved lessons (a GitHub deploy key on the engine repo; never in git)
+      - ${ENGINE_DEPLOY_KEY_FILE:-./secrets/engine_deploy_key}:/secrets/engine_deploy_key:ro
       - ../brands.json:/config/brands.json:ro
       - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
     depends_on:

@@ -9,7 +9,7 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_BREAK_SYSTEM_PACKAGES=1 \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-pip python3-venv ffmpeg jq ca-certificates \
-      fonts-dejavu-core tini sudo \
+      fonts-dejavu-core tini sudo git openssh-client \
  && rm -rf /var/lib/apt/lists/* \
  && ln -sf /usr/bin/python3 /usr/local/bin/python \
  && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
