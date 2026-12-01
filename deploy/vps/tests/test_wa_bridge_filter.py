@@ -50,6 +50,19 @@ for name, payload, should in cases:
     bridge.handle_upsert(payload)
     check(name, (len(asked) > before) == should)
 
+# lesson commands: deterministic (never reach Hermes) and behind the same allow-lists
+ran = []
+bridge.run_command = lambda cmd, sender, source="whatsapp": ran.append((cmd, sender)) or "done"
+for name, payload, should in [
+    ("Dan's 'approve 3' in the allowed group is run", msg(G, DAN, "approve 3"), True),
+    ("Dan's 'hermes lesson: ...' is run, not sent to Hermes", msg(G, DAN, "hermes lesson: no jump cuts"), True),
+    ("a stranger cannot approve", msg(G, STRANGER, "approve 3"), False),
+    ("Dan cannot approve from another group", msg(OTHER_G, DAN, "reject 3"), False),
+]:
+    before, asked_before = len(ran), len(asked)
+    bridge.handle_upsert(payload)
+    check(name, (len(ran) > before) == should and len(asked) == asked_before)
+
 srv = ThreadingHTTPServer(("127.0.0.1", 0), bridge.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"

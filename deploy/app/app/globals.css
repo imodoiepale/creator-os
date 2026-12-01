@@ -822,3 +822,16 @@ body.vp-pseudo .tabbar, body.vp-pseudo .appbar2 { visibility: hidden; }
 .lag-nudge { display: inline-flex; align-items: center; gap: 4px; }
 .lag-nudge button { min-width: 40px; height: 28px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: inherit; font: inherit; }
 .lag-nudge b { font-variant-numeric: tabular-nums; min-width: 52px; text-align: center; }
+
+/* Rules (lesson proposals) */
+.rules .rule-new { padding: 12px 16px; display: grid; gap: 8px; }
+.rules textarea { width: 100%; border-radius: 10px; background: var(--fill-2); color: var(--text); padding: 10px; font: inherit; resize: vertical; border: 0; }
+.rules select { min-height: 34px; border-radius: 8px; background: var(--fill-2); color: var(--text); border: 0; padding: 0 8px; }
+.rule-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rule-list { list-style: none; margin: 0; padding: 0 16px 120px; display: grid; gap: 10px; }
+.rule { border-radius: 12px; background: var(--fill); padding: 10px 12px; display: grid; gap: 6px; }
+.rule p { margin: 0; overflow-wrap: anywhere; }
+.rule-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.rule-st { margin-left: auto; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+.rule-st.st-committed { color: var(--green, #2a2); }
+.rule-st.st-failed, .rule-st.st-rejected { color: var(--yellow); }

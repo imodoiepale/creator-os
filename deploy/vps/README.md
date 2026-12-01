@@ -447,6 +447,22 @@ ln -sf /opt/dan/deploy/vps/maintenance.sh /etc/cron.weekly/dan-maintenance
 - State that is not in `schema.sql` (Drive page token, heartbeats) lives in table `autopilot_state`,
   created by the watcher/orchestrator.
 
+### Lessons loop (library/lessons/README.md)
+
+- Propose: WhatsApp `hermes lesson: <rule>` (or `hermes lesson james: <rule>`, any brand id from
+  `deploy/brands.json`), the app's Rules screen (Profile -> Rules, or `/rules`), or automatically when the same
+  swipe-up fix note shows up 3+ times for a brand (`LESSON_AUTO_MIN`). Decide: `approve <n>` / `reject <n>` on
+  WhatsApp (allowed senders + chats only) or in the app.
+- The wa-bridge reaches Postgres as `dan_app` (`DATABASE_URL` in docker-compose.yml, uses `APP_DB_PASSWORD`).
+  `dan_app`: SELECT/INSERT/UPDATE on `lesson_proposals`, no DELETE; `dan_planner`: SELECT/UPDATE. On an existing
+  database: apply `schema.sql`, then re-run `initdb/04-least-privilege.sh` (see its header).
+- The orchestrator runs Claude with MODE=lesson, then `git add` + `git commit` + `git push` inside ENGINE_DIR
+  (`/engine` = host `${ENGINE_DIR_HOST}`). That folder must be a git checkout of the engine repo whose remote
+  accepts a push with the credentials git finds there (a deploy key with write access); otherwise the proposal
+  is marked `failed` with the reason. Commit author: `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` (optional).
+  `sync_engine.sh` must not overwrite `library/lessons/` once the server commits there.
+- James' lessons go to `library/lessons/james/` in this repo for now (TODO `LESSONS_REPO_JAMES`: his own repo).
+
 ## Local test (no Google, no RunPod, no Claude)
 
 ```bash

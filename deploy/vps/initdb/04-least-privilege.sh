@@ -46,6 +46,13 @@ GRANT INSERT, UPDATE ON pieces TO dan_planner;
 GRANT INSERT, UPDATE, DELETE ON jobs TO dan_planner;   -- the helper replaces its own queued tts jobs
 GRANT UPDATE (kind, status, error, updated_at) ON sources TO dan_planner;
 
+-- lessons loop: the app and the wa-bridge (both log in as dan_app) propose/approve/reject; the planner reads
+-- and may mark its own lesson run. The orchestrator (owner) commits. No DELETE: rejected proposals are kept.
+REVOKE DELETE ON lesson_proposals FROM dan_app;
+GRANT SELECT, INSERT, UPDATE ON lesson_proposals TO dan_app;
+GRANT USAGE, SELECT ON SEQUENCE lesson_proposals_id_seq TO dan_app;
+GRANT SELECT, UPDATE ON lesson_proposals TO dan_planner;
+
 -- new tables later: the owner's default privileges keep the app working; planner/watcher stay explicit
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dan_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO dan_app;

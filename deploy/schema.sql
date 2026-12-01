@@ -190,3 +190,21 @@ ALTER TABLE sources DROP CONSTRAINT IF EXISTS sources_track_check;
 ALTER TABLE sources ADD CONSTRAINT sources_track_check CHECK (track IS NULL OR track IN ('camera','screen'));
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair_id uuid REFERENCES sources(id) ON DELETE SET NULL;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair jsonb;
+
+-- Lessons loop (library/lessons/README.md): "hermes lesson: <rule>" (WhatsApp), the app's Rules tab, or a fix
+-- note repeated 3+ times -> a proposal; approve/reject; the orchestrator writes + commits approved ones. Re-runnable.
+CREATE TABLE IF NOT EXISTS lesson_proposals (
+  id          serial PRIMARY KEY,
+  brand       text NOT NULL CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'),
+  text        text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('whatsapp','telegram','app','auto')),
+  status      text NOT NULL DEFAULT 'proposed'
+              CHECK (status IN ('proposed','approved','rejected','committed','failed')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  decided_at  timestamptz,
+  decided_by  text,
+  commit_sha  text,
+  lesson_file text,
+  error       text
+);
+CREATE INDEX IF NOT EXISTS lesson_proposals_brand ON lesson_proposals (brand, status, created_at DESC);

@@ -16,6 +16,8 @@ Every TICK_S seconds:
   5. batches       a source whose pieces are all settled -> done + "batch ready" alert
   5b. progress    stage timestamps (sources/pieces.stage_times), ETAs (median of past jobs), "N more ready"
                    alerts for big batches, an hourly disk check (alert at DISK_ALERT_PCT)
+  7. lessons     approved lesson proposals -> Claude (MODE=lesson) writes library/lessons/<name>.md, git commit
+                  + push in ENGINE_DIR (must be a git checkout); a fix note seen 3+ times -> an 'auto' proposal
   6. Drive         every finished job is archived to <brand>/<date> <source>/_jobs/<job_id>/ (backtrace,
                    `remake.py` rebuilds a piece from it); finals (+ thumb + .txt; carousel slides), app-upload originals and transcripts are
                    copied to DRIVE_OUTPUT_FOLDER_ID (the permanent home; R2 deletes them after 3-30 days).
@@ -36,6 +38,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import time
@@ -254,6 +257,59 @@ def task_archive_job(a: dict) -> dict:
             if wd.is_dir() and _lite_tar(wd, t / "planner.tar.gz"):
                 up("planner.tar.gz", t / "planner.tar.gz")
     return out
+
+
+# ------------------------------------------------------------------ lessons loop (library/lessons/README.md)
+# TODO(LESSONS_REPO_JAMES): James' lessons belong in his own repo (README). Until that repo is wired in, they go
+# under library/lessons/james/ in this engine repo; set LESSONS_REPO_JAMES later and commit there instead.
+LESSON_DIRS = {"james": "library/lessons/james"}
+LESSON_AUTO_MIN = int(os.environ.get("LESSON_AUTO_MIN", "3"))      # same fix note this often -> 'auto' proposal
+LESSON_AUTO_EVERY_S = float(os.environ.get("LESSON_AUTO_EVERY_S", "600"))
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", claude_runner.ENGINE, *args], capture_output=True, text=True, timeout=180,
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0",
+                                   GIT_AUTHOR_NAME=os.environ.get("GIT_AUTHOR_NAME", "Dan Autopilot"),
+                                   GIT_AUTHOR_EMAIL=os.environ.get("GIT_AUTHOR_EMAIL", "autopilot@localhost"),
+                                   GIT_COMMITTER_NAME=os.environ.get("GIT_AUTHOR_NAME", "Dan Autopilot"),
+                                   GIT_COMMITTER_EMAIL=os.environ.get("GIT_AUTHOR_EMAIL", "autopilot@localhost")))
+
+
+def _git_err(r: subprocess.CompletedProcess) -> str:
+    return re.sub(r"://[^/@\s]+@", "://***@", (r.stderr or r.stdout or "").strip())[-300:]   # never echo a token
+
+
+def task_lesson(p: dict) -> dict:
+    """Claude (MODE=lesson) writes the lesson file + skill links; we commit and push with git's own credentials.
+    Returns {"ok", "commit_sha", "lesson_file", "error"}."""
+    if _git("rev-parse", "--is-inside-work-tree").returncode:
+        return {"ok": False, "error": f"{claude_runner.ENGINE} is not a git checkout: clone the engine repo there "
+                                      "(deploy key with push access) so approved lessons can be committed"}
+    day = time.strftime("%Y-%m-%d")
+    ldir = LESSON_DIRS.get(p["brand"], "library/lessons")
+    res = claude_runner.run({"id": f"lesson-{p['id']}", "kind": "lesson", "source_id": None, "piece_id": None,
+                             "payload": {"id": p["id"], "brand": p["brand"], "text": p["text"], "source": p["source"],
+                                         "date": day, "dir": ldir}})
+    out = res.get("result") or {}
+    f, name = str(out.get("lesson_file") or ""), str(out.get("name") or "")
+    if not res.get("ok") or not f:
+        return {"ok": False, "error": f"claude: {res.get('error') or 'no lesson_file in its answer'}"[:500]}
+    if not (f.startswith(ldir + "/") and f.endswith(".md") and ".." not in f and Path(claude_runner.ENGINE, f).is_file()):
+        return {"ok": False, "error": f"claude wrote an unexpected lesson path: {f[:200]}"}
+    name = re.sub(r"[^a-z0-9-]", "", name.lower()) or Path(f).stem
+    if _git("add", "-A", "--", "library/lessons", ".claude/skills").returncode:
+        return {"ok": False, "lesson_file": f, "error": "git add failed"}
+    if not _git("diff", "--cached", "--quiet").returncode:
+        return {"ok": False, "lesson_file": f, "error": "nothing changed in the engine repo"}
+    r = _git("commit", "-m", f"lesson: {name} (#{p['id']}, {p['brand']}, {day})")
+    if r.returncode:
+        return {"ok": False, "lesson_file": f, "error": f"git commit failed: {_git_err(r)}"}
+    sha = _git("rev-parse", "HEAD").stdout.strip()
+    r = _git("push")
+    if r.returncode:
+        return {"ok": False, "commit_sha": sha, "lesson_file": f, "error": f"committed, push failed: {_git_err(r)}"}
+    return {"ok": True, "commit_sha": sha, "lesson_file": f, "name": name}
 
 
 def _stem(title: str) -> str:
@@ -1102,6 +1158,46 @@ class Orchestrator:
                                 (Jsonb({"error": f"input missing: {err}"}), j["id"]))
         alert(f"Dan Autopilot: a source's raw file is gone from R2 and Drive ({err[:200]}). Its waiting jobs are parked.")
 
+    # ------------------------------------------------------------ 7. lessons loop
+    def lessons(self) -> None:
+        """Approved lesson proposals -> Claude writes library/lessons/<name>.md -> commit + push (task_lesson).
+        One at a time, in the Claude pool. Also: the same swipe-up fix note 3+ times for a brand -> one 'auto'
+        proposal (never twice for the same normalised text)."""
+        if time.time() - getattr(self, "lesson_auto_at", 0) > LESSON_AUTO_EVERY_S:
+            self.lesson_auto_at = time.time()
+            norm = "lower(regexp_replace(btrim({}), '\\s+', ' ', 'g'))"
+            for r in self.db.execute(
+                    f"SELECT p.brand, {norm.format('f.note')} n, count(*) c FROM feedback f JOIN pieces p ON p.id=f.piece_id "
+                    "WHERE f.kind='fix' AND coalesce(btrim(f.note), '') <> '' GROUP BY 1, 2 HAVING count(*) >= %s",
+                    (LESSON_AUTO_MIN,)).fetchall():
+                row = self.db.execute(
+                    "INSERT INTO lesson_proposals (brand, text, source) SELECT %s, %s, 'auto' WHERE NOT EXISTS "
+                    f"(SELECT 1 FROM lesson_proposals WHERE brand=%s AND {norm.format('text')} = %s) RETURNING id",
+                    (r["brand"], r["n"][:1000], r["brand"], r["n"])).fetchone()
+                if row:
+                    alert(f"Lesson #{row['id']} proposed for {BRAND_DIR.get(r['brand'], r['brand'])} (fix note seen "
+                          f"{r['c']}x): {r['n'][:300]}. Reply approve {row['id']} or reject {row['id']}.")
+        task = getattr(self, "lesson_task", None)
+        if task and task[1].done():
+            p, fut = task
+            self.lesson_task = None
+            try:
+                res = fut.result()
+            except Exception as e:  # noqa: BLE001
+                res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            self.db.execute("UPDATE lesson_proposals SET status=%s, commit_sha=%s, lesson_file=%s, error=%s WHERE id=%s",
+                            ("committed" if res.get("ok") else "failed", res.get("commit_sha"), res.get("lesson_file"),
+                             None if res.get("ok") else str(res.get("error"))[:500], p["id"]))
+            who = BRAND_DIR.get(p["brand"], p["brand"])
+            alert(f"Lesson #{p['id']} ({who}) committed: {res.get('lesson_file')} @ {str(res.get('commit_sha'))[:8]}"
+                  if res.get("ok") else f"Lesson #{p['id']} ({who}) failed: {str(res.get('error'))[:300]}")
+        elif not task:
+            p = self.db.execute("SELECT id, brand, text, source FROM lesson_proposals WHERE status='approved' "
+                                "ORDER BY decided_at NULLS FIRST, id LIMIT 1").fetchone()
+            if p and (os.environ.get("MOCK_CLAUDE") == "1" or not claude_runner.auth_problem()):
+                self.lesson_task = (dict(p), self.pool.submit(task_lesson, dict(p)))
+                log.info("lesson #%s (%s) -> claude MODE=lesson", p["id"], p["brand"])
+
     # ------------------------------------------------------------ loop
     def tick(self) -> None:
         for jid in list(getattr(self, "_clean_later", set())):
@@ -1124,6 +1220,7 @@ class Orchestrator:
         self.disk_check()
         self.collect_drive()
         self.drive_sync()
+        self.lessons()
         self.db.execute("INSERT INTO autopilot_state(key,value) VALUES ('orchestrator_heartbeat', now()::text) "
                         "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()")
 
@@ -1141,7 +1238,7 @@ class Orchestrator:
         if DRIVE_OUT:
             self.drive_sync()
         return (busy == 0 and not self.claude and open_src == 0 and fix == 0 and quiet and not self.drive_tasks
-                and not self.pair_tasks)
+                and not self.pair_tasks and not getattr(self, "lesson_task", None))
 
     def _workers_down(self) -> bool:
         try:

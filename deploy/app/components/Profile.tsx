@@ -61,6 +61,7 @@ export function Profile() {
       <div className="prof-btns">
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
         <button className="prof-btn" onClick={() => nav.setTab('queue')}>Queue{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
+        <button className="prof-btn" onClick={() => nav.push({ kind: 'rules' })}>Rules</button>
       </div>
 
       <div className="prof-push"><PushToggle /></div>

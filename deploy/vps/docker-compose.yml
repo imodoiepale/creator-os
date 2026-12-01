@@ -283,9 +283,15 @@ services:
       WA_TRIGGER: ${WA_TRIGGER:-hermes}
       HERMES_API_URL: http://hermes:8642
       HERMES_API_KEY: ${HERMES_API_KEY}
+      # lesson commands (hermes lesson: / approve n / reject n) write lesson_proposals as the app's role:
+      # dan_app has SELECT/INSERT/UPDATE there, no DELETE, no DDL (initdb/04-least-privilege.sh)
+      DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
+    volumes:
+      - ../brands.json:/config/brands.json:ro
     depends_on:
       - evolution
       - hermes
+      - postgres
     networks: [core]
 
   # ---------------------------------------------------------------- Postiz, per gitroomhq/postiz-docker-compose
