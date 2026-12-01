@@ -835,3 +835,24 @@ body.vp-pseudo .tabbar, body.vp-pseudo .appbar2 { visibility: hidden; }
 .rule-st { margin-left: auto; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
 .rule-st.st-committed { color: var(--green, #2a2); }
 .rule-st.st-failed, .rule-st.st-rejected { color: var(--yellow); }
+
+/* =================== responsive: tablet landscape + desktop =================== */
+/* phones keep the bottom tab bar; from 1024px it becomes a left rail and videos fit the screen height */
+@media (min-width: 1024px) {
+  .shell { padding-bottom: 0; padding-left: 84px; }
+  .tabbar, .tabbar.icons {
+    top: 0; bottom: 0; right: auto; width: 84px; height: auto; padding: calc(16px + var(--st)) 0 16px;
+    grid-template-columns: 1fr; grid-auto-rows: 64px; align-content: start;
+    border-top: 0; border-right: 0.5px solid var(--line);
+  }
+  .page { max-width: 720px; }
+  .post .media { max-height: calc(100dvh - 140px); }
+  .post .media video, .post .media img { object-fit: contain; background: #000; }
+  .legal { max-width: 760px; }
+}
+@media (min-width: 1440px) { .page { max-width: 780px; } }
+/* landscape phones: the bar stays at the bottom, the video must not overflow the short screen */
+@media (orientation: landscape) and (max-height: 500px) {
+  .media:not(.m169) { max-height: calc(100dvh - var(--tab-h) - 60px); }
+  .media:not(.m169) video, .media:not(.m169) img { object-fit: contain; background: #000; }
+}

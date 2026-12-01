@@ -17,7 +17,7 @@ export default function Login() {
   };
   return (
     <form className="login" onSubmit={submit}>
-      <h1>DAN<br /><span>AUTOPILOT</span></h1>
+      <h1>CREATOR<br /><span>OS</span></h1>
       <p>Swipe right to post. Left to bin. Up to fix.</p>
       <input type="text" autoComplete="username" autoCapitalize="none" placeholder="Username" aria-label="Username" value={user} onChange={(e) => setUser(e.target.value)} autoFocus />
       <input type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
