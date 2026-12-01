@@ -1,0 +1,23 @@
+# LLM Guard API scanners (laiyer/llm-guard-api). Only input scanners: we check what people send to Hermes/Claude.
+app:
+  name: creator-os-llm-guard
+  log_level: WARNING
+  scan_fail_fast: true
+  scan_prompt_timeout: 10
+  scan_output_timeout: 10
+auth:
+  type: http_bearer
+  token: ${AUTH_TOKEN}
+input_scanners:
+  - type: PromptInjection
+    params:
+      threshold: 0.92
+      match_type: full
+  - type: InvisibleText
+  - type: Secrets
+    params:
+      redact_mode: all
+  - type: TokenLimit
+    params:
+      limit: 4096
+output_scanners: []

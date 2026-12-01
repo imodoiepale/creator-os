@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { SESSION_COOKIE, verifySession } from '@/lib/auth';
+import { SESSION_COOKIE, sessionId } from '@/lib/auth';
+import { sessionOpen } from '@/lib/sessions';
 import { sameOrigin } from '@/lib/security';
 
 export const config = {
@@ -9,12 +10,14 @@ export const config = {
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   // CSRF: every state-changing call must come from this app's own pages (deploy/SECURITY.md F11)
   if (!SAFE.has(req.method) && !sameOrigin(req)) {
     return NextResponse.json({ error: 'cross-site request refused' }, { status: 403 });
   }
-  if (verifySession(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+  // signed cookie AND an open sessions row (revoked from the Security sheet = logged out within 30 s)
+  const sid = sessionId(req.cookies.get(SESSION_COOKIE)?.value);
+  if (sid && (await sessionOpen(sid))) return NextResponse.next();
   if (req.nextUrl.pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'not signed in' }, { status: 401 });
   }

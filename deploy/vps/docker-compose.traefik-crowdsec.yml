@@ -1,0 +1,22 @@
+# CrowdSec on a host that already runs Traefik (Hostinger). Add AFTER docker-compose.security.yml:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.security.yml:docker-compose.traefik-crowdsec.yml
+# Only once Traefik's STATIC config has the bouncer plugin, or the routers below point at a missing middleware
+# and the sites answer 404. Static config (traefik.yml) and log setup: deploy/SECURITY-DASHBOARD.md "Traefik".
+services:
+  crowdsec:
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: dan-autopilot_web
+      traefik.http.middlewares.crowdsec.plugin.bouncer.enabled: "true"
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecMode: stream
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecLapiHost: crowdsec:8080
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecLapiKey: ${CROWDSEC_BOUNCER_KEY}
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecAppsecEnabled: "true"
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecAppsecHost: crowdsec:7422
+      traefik.http.middlewares.crowdsec.plugin.bouncer.crowdsecAppsecFailureBlock: "false"
+  app:
+    labels:
+      traefik.http.routers.creator-app.middlewares: crowdsec@docker
+  postiz:
+    labels:
+      traefik.http.routers.creator-postiz.middlewares: crowdsec@docker

@@ -1,5 +1,8 @@
 import { ActionError, approve, reject, requestFix, retryPublish, undo } from '@/lib/pieces';
 import type { ApproveBody, UndoToken } from '@/lib/types';
+import { audit } from '@/lib/audit';
+import { BLOCKED_MESSAGE, guardInput } from '@/lib/promptguard';
+import { currentUser } from '@/lib/sessions';
 import { FIELDS, pickCopy, recopy, saveText, type Field } from '@/lib/regen';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +14,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as { action?: string } & Record<string, unknown>;
+  const audited = ['approve', 'reject', 'fix', 'undo', 'retry'].includes(String(body.action));
+  const actor = audited ? await currentUser() : null;
+  // fix notes go to Claude's refix plan: same injection guard as the Hermes chat
+  if (body.action === 'fix' && !(await guardInput(String(body.note || ''), `fix:${id}`, actor)).ok) {
+    return Response.json({ error: BLOCKED_MESSAGE }, { status: 422 });
+  }
+  if (audited) await audit(String(body.action), { actor, target: id });
   try {
     switch (body.action) {
       case 'approve':

@@ -1,0 +1,111 @@
+# P7 security + self-heal overlay (deploy/SECURITY-DASHBOARD.md explains what each part shows you).
+#   docker compose -f docker-compose.yml -f docker-compose.security.yml up -d
+# or once in deploy/.env:  COMPOSE_FILE=docker-compose.yml:docker-compose.security.yml   (install.sh sets it)
+#
+# CrowdSec reads the edge logs (Caddy here, or the host Traefik's), the host sshd log, and runs AppSec (WAF-style
+# virtual patching for known CVEs and probing). Its decisions are enforced by the Caddy bouncer below, or by the
+# Traefik plugin (docker-compose.traefik-crowdsec.yml). Community blocklist is on by default (CAPI).
+# Needs in deploy/.env: CROWDSEC_BOUNCER_KEY (random, `creatoros init` makes it), LLM_GUARD_TOKEN (random).
+
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.2
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      COLLECTIONS: >-
+        crowdsecurity/linux crowdsecurity/sshd crowdsecurity/caddy crowdsecurity/traefik
+        crowdsecurity/base-http-scenarios crowdsecurity/http-cve crowdsecurity/http-dos
+        crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      # registers the edge bouncer (Caddy or Traefik) with this key; no manual cscli step
+      BOUNCER_KEY_edge: ${CROWDSEC_BOUNCER_KEY:?set CROWDSEC_BOUNCER_KEY in deploy/.env (creatoros init)}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ./crowdsec/whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/creatoros-whitelist.yaml:ro
+      - crowdsec-db:/var/lib/crowdsec/data
+      - crowdsec-config:/etc/crowdsec
+      - caddy-logs:/var/log/caddy:ro
+      - ${TRAEFIK_LOG_DIR:-/var/log/traefik}:/var/log/traefik:ro
+      - /var/log/auth.log:/var/log/host/auth.log:ro
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    labels:
+      autoheal: "true"
+    networks: [web]
+
+  # Caddy with the CrowdSec bouncer + AppSec modules (only with --profile caddy, like the base file)
+  caddy:
+    build: ./caddy
+    image: dan-autopilot/caddy-crowdsec:1
+    environment:
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY}
+    volumes:
+      - ./Caddyfile.crowdsec:/etc/caddy/Caddyfile:ro
+      - caddy-logs:/var/log/caddy
+    depends_on: [crowdsec]
+
+  # Prompt-injection scanner for Hermes / WhatsApp / regen inputs (deploy/app/lib/promptguard.ts, bridge.py).
+  # CPU image, ~2.5 GB and ~1.5 GB RAM once the models load; set LLM_GUARD_URL=http://llm-guard:8000 in
+  # deploy/.env to switch it on. Without it the apps use their local pattern check only.
+  llm-guard:
+    image: laiyer/llm-guard-api:0.3.16
+    profiles: [llm-guard]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      AUTH_TOKEN: ${LLM_GUARD_TOKEN:?set LLM_GUARD_TOKEN in deploy/.env (creatoros init)}
+      LOG_LEVEL: WARNING
+    volumes:
+      - ./llm-guard.yml:/home/user/app/config/scanners.yml:ro
+    deploy:
+      resources:
+        limits: { memory: 3g }
+    networks: [core]
+
+  # Restarts containers labelled autoheal=true when their healthcheck fails 3 times, and posts what it did
+  # to the WhatsApp alert chats (wa-bridge /notify/<token>: autoheal cannot send headers).
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "30"
+      AUTOHEAL_START_PERIOD: "120"
+      DOCKER_SOCK: tcp://socket-proxy:2375
+      WEBHOOK_URL: http://wa-bridge:8090/notify/${WA_BRIDGE_TOKEN:-}
+      WEBHOOK_JSON_KEY: text
+    depends_on: [socket-proxy]
+    networks: [core, sockproxy]
+
+  # autoheal never gets the raw docker socket (= root on the host): only list/inspect/restart containers
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:3.4
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      POST: "1"
+      ALLOW_RESTARTS: "1"
+      ALLOW_START: "0"
+      ALLOW_STOP: "0"
+      IMAGES: "0"
+      EXEC: "0"
+      VOLUMES: "0"
+      NETWORKS: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [sockproxy]
+
+volumes:
+  crowdsec-db:
+  crowdsec-config:
+  caddy-logs:
+
+networks:
+  sockproxy:
+    internal: true

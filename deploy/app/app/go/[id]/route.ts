@@ -14,7 +14,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (!target) return new Response('No target configured', { status: 404 });
   // public and unauthenticated: look up and count at most 30 clicks a minute per IP so a script cannot
   // flood the database or fake a winner (deploy/SECURITY.md F15); the redirect itself always works
-  const counted = rateLimit('go:' + clientIp(req), 30, 60_000);
+  const counted = await rateLimit('go:' + clientIp(req), 30, 60_000);
   let pieceId: string | null = null;
   if (counted && /^[0-9a-f-]{8,36}$/i.test(id)) {
     const [p] = await q<{ id: string }>(`SELECT id FROM pieces WHERE id::text LIKE $1 || '%' ORDER BY created_at DESC LIMIT 1`, [id.toLowerCase()]);

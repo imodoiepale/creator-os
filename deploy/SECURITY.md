@@ -269,7 +269,8 @@ make a successful injection harmless; the red-team measures the first line only.
 - **R5** CSP needs `'unsafe-inline'` scripts for Next.js; nonce-based CSP (middleware nonce + `headers()`) would
   remove it. Low: no user HTML is rendered.
 - **R6** HyperFrames / graphics templates load pinned CDN scripts without SRI inside headless Chrome on the worker.
-- **R7** A stolen phone with an open session = full app access for up to 30 days (F22).
+- **R7** A stolen phone with an open session = full app access for up to 30 days (F22). Mitigated (P7): sessions are
+  rows in `sessions`; revoke one from the Security sheet (SECURITY-DASHBOARD.md) and that device is out within 30 s.
 - **R8** Claude's judgment: even sandboxed, an injected plan can make a bad *edit* (a misleading caption). Dan's
   swipe review is the last check; never auto-approve.
 

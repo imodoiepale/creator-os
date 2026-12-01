@@ -16,7 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(req: Request) {
   const secret = process.env.CONVERSION_WEBHOOK_SECRET;
   if (!secret) return Response.json({ error: 'webhook disabled' }, { status: 404 });
-  if (!rateLimit('conv:' + clientIp(req), 120, 60_000)) return Response.json({ error: 'slow down' }, { status: 429 });
+  if (!(await rateLimit('conv:' + clientIp(req), 120, 60_000))) return Response.json({ error: 'slow down' }, { status: 429 });
   let raw: string;
   try {
     raw = await readTextLimited(req, 16 * 1024);

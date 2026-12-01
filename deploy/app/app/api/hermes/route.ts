@@ -1,4 +1,6 @@
 import { hermesChat, hermesConfigured } from '@/lib/hermes';
+import { BLOCKED_MESSAGE, guardInput } from '@/lib/promptguard';
+import { currentUser } from '@/lib/sessions';
 
 // POST {message, session} -> Hermes reply. Server-side proxy: HERMES_API_KEY never reaches the browser.
 export const dynamic = 'force-dynamic';
@@ -15,6 +17,7 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { message?: string; session?: string; first?: boolean };
   const message = String(b.message || '').trim().slice(0, 4000);
   if (!message) return Response.json({ error: 'empty message' }, { status: 400 });
+  if (!(await guardInput(message, 'hermes-chat', await currentUser())).ok) return Response.json({ error: BLOCKED_MESSAGE }, { status: 422 });
   const session = /^[a-zA-Z0-9_-]{8,64}$/.test(b.session || '') ? b.session : undefined;
   try {
     const reply = await hermesChat([...(b.first ? [{ role: 'system' as const, content: CONTEXT }] : []), { role: 'user', content: message }], session);

@@ -1,0 +1,24 @@
+# What CrowdSec reads (mounted at /etc/crowdsec/acquis.yaml by docker-compose.security.yml).
+# Edge access logs: Caddy (JSON, --profile caddy) or the host Traefik (TRAEFIK_LOG_DIR, see SECURITY-DASHBOARD.md).
+filenames:
+  - /var/log/caddy/*.log
+labels:
+  type: caddy
+---
+filenames:
+  - /var/log/traefik/*.log
+labels:
+  type: traefik
+---
+# host SSH log (brute force on port 22)
+filenames:
+  - /var/log/host/auth.log
+labels:
+  type: syslog
+---
+# AppSec: the bouncer sends each request here before it reaches the app (virtual patching, probing)
+appsec_config: crowdsecurity/appsec-default
+labels:
+  type: appsec
+listen_addr: 0.0.0.0:7422
+source: appsec

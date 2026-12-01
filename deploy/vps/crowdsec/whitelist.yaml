@@ -1,0 +1,10 @@
+# Never ban the Docker networks themselves (the app, Postiz and the bouncer talk to each other on them).
+# Add your own office/home IP under ip: if you want it never banned.
+name: creatoros/whitelist
+description: "Creator OS internal networks"
+whitelist:
+  reason: "internal docker traffic"
+  cidr:
+    - "127.0.0.0/8"
+    - "172.16.0.0/12"
+    - "10.0.0.0/8"

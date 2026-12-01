@@ -53,6 +53,16 @@ GRANT SELECT, INSERT, UPDATE ON lesson_proposals TO dan_app;
 GRANT USAGE, SELECT ON SEQUENCE lesson_proposals_id_seq TO dan_app;
 GRANT SELECT, UPDATE ON lesson_proposals TO dan_planner;
 
+-- P7 security tables: the app (and the wa-bridge, same role) only appends to the audit log and reads host events
+REVOKE UPDATE, DELETE ON audit_log FROM dan_app;
+GRANT SELECT, INSERT ON audit_log TO dan_app;
+GRANT USAGE, SELECT ON SEQUENCE audit_log_id_seq TO dan_app;
+GRANT SELECT, INSERT, UPDATE ON sessions TO dan_app;
+GRANT SELECT, INSERT, DELETE ON rate_limits TO dan_app;
+REVOKE INSERT, UPDATE, DELETE ON security_events FROM dan_app;
+GRANT SELECT ON security_events TO dan_app;
+GRANT SELECT ON audit_log, security_events TO hermes_ro;
+
 -- new tables later: the owner's default privileges keep the app working; planner/watcher stay explicit
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dan_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO dan_app;

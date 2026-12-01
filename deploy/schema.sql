@@ -208,3 +208,48 @@ CREATE TABLE IF NOT EXISTS lesson_proposals (
   error       text
 );
 CREATE INDEX IF NOT EXISTS lesson_proposals_brand ON lesson_proposals (brand, status, created_at DESC);
+
+-- P7 security (deploy/SECURITY-DASHBOARD.md). Re-runnable.
+-- audit_log: what people and guards did in the app (append-only for the app role: no UPDATE/DELETE).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         bigserial PRIMARY KEY,
+  at         timestamptz NOT NULL DEFAULT now(),
+  actor      text,                       -- username, 'whatsapp:<number>', 'system'
+  action     text NOT NULL,              -- login_ok, login_failed, logout, session_revoked, approve, settings, export, injection_blocked ...
+  target     text,
+  ip         text,
+  detail     jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_action_at ON audit_log (action, at DESC);
+-- sessions: one row per signed-in device; revoking a row logs that device out at once (SECURITY.md R7).
+CREATE TABLE IF NOT EXISTS sessions (
+  id           text PRIMARY KEY,         -- random 32 hex, also inside the signed cookie
+  username     text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  expires_at   timestamptz NOT NULL,
+  revoked_at   timestamptz,
+  ip           text,
+  user_agent   text
+);
+CREATE INDEX IF NOT EXISTS sessions_open ON sessions (expires_at) WHERE revoked_at IS NULL;
+-- rate_limits: one row per counted hit, shared by every app process (was in memory per container).
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key text NOT NULL,
+  at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rate_limits_key_at ON rate_limits (key, at);
+-- security_events: what the edge and the host saw (CrowdSec alerts, file integrity, self-heal, disk/cert/backup),
+-- written by deploy/vps/security-watch.sh; dedupe stops one alert being stored twice.
+CREATE TABLE IF NOT EXISTS security_events (
+  id        bigserial PRIMARY KEY,
+  at        timestamptz NOT NULL DEFAULT now(),
+  kind      text NOT NULL CHECK (kind IN ('crowdsec','integrity','heal','disk','cert','backup')),
+  severity  text NOT NULL DEFAULT 'info' CHECK (severity IN ('info','warn','high')),
+  scenario  text,
+  ip        text,
+  country   text,
+  detail    jsonb,
+  dedupe    text UNIQUE
+);
+CREATE INDEX IF NOT EXISTS security_events_kind_at ON security_events (kind, at DESC);
