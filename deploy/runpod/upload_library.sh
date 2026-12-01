@@ -21,7 +21,7 @@ if [ -z "${AWS_ACCESS_KEY_ID:-}" ] && ! aws configure get aws_access_key_id ${AW
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 fi
 export AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=10
-S3=(aws s3 sync --region "$DC" --endpoint-url "$EP" --cli-read-timeout 7200 --exclude ".DS_Store" --exclude "*/__pycache__/*" "$@")
+S3=(aws s3 sync --region "$DC" --endpoint-url "$EP" --cli-read-timeout 7200 --exclude "*.DS_Store" --exclude "*/__pycache__/*" "$@")
 
 # the read-only copies the image used to bake in (matte model, textures, HUB, face model)
 [ -x deploy/runpod/stage_assets.sh ] && deploy/runpod/stage_assets.sh || echo "stage_assets.sh skipped/failed: build-assets/ may be incomplete"
