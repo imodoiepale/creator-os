@@ -1,0 +1,169 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Creator OS Modules</title><style>
+@page { size: A4; margin: 0; }
+:root { --ink:#0b0b0c; --panel:#151517; --line:#2a2a2e; --y:#ffd400; --txt:#ececec; --mute:#9a9aa2; }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--ink); color:var(--txt); font:11pt/1.5 "Segoe UI", Inter, Arial, sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.page { width:210mm; min-height:297mm; padding:18mm 16mm; page-break-after:always; position:relative; background:var(--ink); }
+.page:last-child { page-break-after:auto; }
+h1 { font-size:44pt; line-height:1.02; margin:0 0 8mm; letter-spacing:-1px; }
+h2 { font-size:22pt; margin:0 0 5mm; }
+h2 small { display:block; font-size:9pt; color:var(--y); letter-spacing:3px; text-transform:uppercase; margin-bottom:2mm; }
+h3 { font-size:12pt; margin:5mm 0 2mm; color:var(--y); }
+p { margin:0 0 3mm; } .mute { color:var(--mute); } .y { color:var(--y); }
+.bar { height:3px; width:40mm; background:var(--y); margin:6mm 0; }
+.cover { display:flex; flex-direction:column; justify-content:space-between; }
+.tag { display:inline-block; border:1px solid var(--y); color:var(--y); padding:1mm 3mm; border-radius:20px; font-size:9pt; letter-spacing:2px; text-transform:uppercase; }
+.grid { display:grid; gap:4mm; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:repeat(3,1fr); } .g4 { grid-template-columns:repeat(4,1fr); }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:3mm; padding:4mm; }
+.kpi b { display:block; font-size:22pt; color:var(--y); line-height:1.1; } .kpi span { font-size:9pt; color:var(--mute); }
+img.dia { width:100%; border:1px solid var(--line); border-radius:3mm; margin:3mm 0; }
+table { width:100%; border-collapse:collapse; font-size:9.5pt; margin:2mm 0 4mm; }
+th, td { text-align:left; padding:2mm 2.5mm; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--y); font-weight:600; font-size:8.5pt; text-transform:uppercase; letter-spacing:1px; }
+.price { border-top:3px solid var(--y); } .price b.amt { font-size:20pt; color:var(--txt); } .price.hot { background:var(--y); color:var(--ink); } .price.hot b.amt, .price.hot h3 { color:var(--ink); }
+ul { margin:0; padding-left:5mm; } li { margin-bottom:1mm; }
+.foot { position:absolute; bottom:8mm; left:16mm; right:16mm; font-size:8pt; color:var(--mute); display:flex; justify-content:space-between; }
+.src { font-size:8.5pt; color:var(--mute); } .src a { color:var(--mute); }
+</style></head><body>
+<section class="page cover">
+ <div><span class="tag">System walkthrough · December 2026</span></div>
+ <div><h1>Creator OS<br><span class="y">every module,</span><br>one daily slate.</h1><div class="bar"></div>
+ <p style="font-size:14pt;max-width:150mm">A tour of each part of the factory, and how they work together to ship <b class="y">10 pieces a day in different formats</b> per brand, and more on days with more source material.</p></div>
+ <div class="grid g4">
+  <div class="card kpi"><b>10+</b><span>pieces/day per brand, mixed formats</span></div>
+  <div class="card kpi"><b>12</b><span>formats in the library</span></div>
+  <div class="card kpi"><b>14</b><span>modules, one dashboard</span></div>
+  <div class="card kpi"><b>0</b><span>posts without human approval</span></div></div>
+</section>
+
+<section class="page">
+ <h2><small>Map</small>How the modules fit</h2>
+ <img class="dia" style="width:78%;display:block;margin:2mm auto" src="diagrams/architecture.svg" alt="architecture">
+ <table>
+  <tr><th>#</th><th>Module</th><th>Job</th><th>Lives in</th></tr>
+  <tr><td>1</td><td>Intake</td><td>Watches each brand's Drive inbox, registers new sources</td><td><code>deploy/watcher</code>, drive-intake</td></tr>
+  <tr><td>2</td><td>Orchestrator</td><td>Job queue, state machine, retries, budgets</td><td><code>deploy/vps/orchestrator</code></td></tr>
+  <tr><td>3</td><td>GPU workers</td><td>Transcribe, render, UGC, LoRA training</td><td><code>deploy/runpod</code></td></tr>
+  <tr><td>4</td><td>Planner</td><td>Claude Opus picks moments, formats, hooks for the day's slate</td><td><code>claude_runner.py</code></td></tr>
+  <tr><td>5</td><td>Format library</td><td>Recipes and templates for every content format</td><td><code>.claude/skills</code>, <code>tools/</code></td></tr>
+  <tr><td>6</td><td>Copy writers</td><td>Captions, titles, hashtags per platform</td><td><code>copywriter.py</code></td></tr>
+  <tr><td>7</td><td>QA gate</td><td>Glitch, cut, caption, safe-zone and claims checks</td><td><code>tools/*_check.py</code></td></tr>
+  <tr><td>8</td><td>App: Queue + Swipe</td><td>Approve, bin or fix each piece from the phone</td><td><code>deploy/app</code></td></tr>
+  <tr><td>9</td><td>App: Studio</td><td>Edit, regenerate, record, thumbnails</td><td><code>deploy/app</code></td></tr>
+  <tr><td>10</td><td>App: Factory + Reports</td><td>Live pipeline, output vs target, cost, views</td><td><code>deploy/app</code></td></tr>
+  <tr><td>11</td><td>Publishing</td><td>Postiz slots for TikTok, IG, YT, FB, X, LinkedIn</td><td>postiz-publish</td></tr>
+  <tr><td>12</td><td>WhatsApp + Hermes</td><td>Status posting, notifications, chat commands</td><td><code>wa-bridge</code>, <code>hermes</code></td></tr>
+  <tr><td>13</td><td>Insights + AttentionOS</td><td>Measure, learn, feed winners back into planning</td><td><code>modules/attentionos</code></td></tr>
+  <tr><td>14</td><td>Security + deploy</td><td>Edge protection, audit, one-command install</td><td><code>deploy/vps</code></td></tr>
+ </table>
+ <div class="foot"><span>Creator OS · modules</span><span>2</span></div>
+</section>
+
+<section class="page">
+ <h2><small>Modules 1–4</small>From footage to a plan</h2>
+ <img class="dia" src="diagrams/pipeline.svg" alt="pipeline">
+ <div class="grid g2">
+  <div class="card"><h3>1 · Intake</h3><p class="mute">Drop raw clips, long videos, voice-overs, product photos or a script into the brand's Drive folder. The watcher registers each file as a source with brand, type and length. Nothing else to do.</p></div>
+  <div class="card"><h3>2 · Orchestrator</h3><p class="mute">The conductor. Every source and piece moves through statuses (new → transcribed → planned → rendered → QA → ready → approved → scheduled → posted). Failed steps retry; spend is checked against each brand's budget.</p></div>
+  <div class="card"><h3>3 · GPU workers</h3><p class="mute">Serverless RunPod jobs: transcription (~4 min median, ~$0.05), renders (~$0.17/piece), talking-character UGC and LoRA training (~$24 once per character). Pay only while a job runs.</p></div>
+  <div class="card"><h3>4 · Planner</h3><p class="mute">Claude Opus reads the transcript, the brand's rules, past winners and today's empty slots, then writes the day's slate: which moments, which format for each, the hook and the target platform.</p></div>
+ </div>
+ <div class="foot"><span>Creator OS · modules</span><span>3</span></div>
+</section>
+
+<section class="page">
+ <h2><small>Module 5</small>The format library</h2>
+ <p>Each format is a saved recipe: structure, length, hook pattern, look and the template that renders it. The planner picks from these; a new winner can be saved as a format with one click.</p>
+ <table>
+  <tr><th>Format</th><th>Shape</th><th>Length</th><th>Best source</th></tr>
+  <tr><td>Short chopped from long video</td><td>9×16</td><td>20–60 s</td><td>Interview, podcast, talk</td></tr>
+  <tr><td>Hook + captions talking head</td><td>9×16</td><td>15–45 s</td><td>Any to-camera clip</td></tr>
+  <tr><td>Carousel</td><td>4×5, 5–8 slides</td><td>swipe</td><td>Lists, lessons, prompts</td></tr>
+  <tr><td>Signs / list video</td><td>9×16</td><td>15–25 s</td><td>Script only (faceless)</td></tr>
+  <tr><td>Affirmation / claim it</td><td>9×16</td><td>20–40 s</td><td>Voice-over</td></tr>
+  <tr><td>Journal prompt / question</td><td>9×16</td><td>10–20 s</td><td>Script only</td></tr>
+  <tr><td>Character UGC ad</td><td>9×16</td><td>15–30 s</td><td>Product + trained character</td></tr>
+  <tr><td>One-image talking video</td><td>9×16</td><td>10–30 s</td><td>A single photo</td></tr>
+  <tr><td>360 travel vlog cut</td><td>9×16 / 16×9</td><td>30 s–12 min</td><td>Insta360 footage</td></tr>
+  <tr><td>Cinematic long-form</td><td>16×9</td><td>8–40 min</td><td>Interviews, conversations</td></tr>
+  <tr><td>Guided meditation</td><td>16×9 + Shorts</td><td>5–20 min</td><td>Voice + ambient footage</td></tr>
+  <tr><td>Faceless book documentary</td><td>16×9</td><td>10–20 min</td><td>Book script + voice-over</td></tr>
+  <tr><td>WhatsApp Status</td><td>9×16 / image</td><td>≤ 30 s</td><td>Cut-downs of any piece</td></tr>
+ </table>
+ <p class="mute">Brand callouts (logos and app names) are placed inside each platform's safe zone automatically; thumbnails are generated per long-form piece.</p>
+ <div class="foot"><span>Creator OS · modules</span><span>4</span></div>
+</section>
+
+<section class="page">
+ <h2><small>The daily target</small>10 pieces, 10 different jobs</h2>
+ <p>Every brand gets a <b class="y">daily slate of 10 slots</b>. Each slot has a format, a purpose and a platform, so the day never becomes ten copies of one idea. Example slate (persona / wellness brand):</p>
+ <table>
+  <tr><th>Slot</th><th>Format</th><th>Purpose</th><th>Platforms</th><th>Time</th></tr>
+  <tr><td>1</td><td>Affirmation / claim it</td><td>Morning ritual, comments</td><td>TikTok, YT</td><td>07:00</td></tr>
+  <tr><td>2</td><td>Carousel: prompts</td><td>Saves</td><td>Instagram</td><td>08:30</td></tr>
+  <tr><td>3</td><td>Signs / list video</td><td>Reach, shares</td><td>TikTok, YT</td><td>12:00</td></tr>
+  <tr><td>4</td><td>Short chopped from long video</td><td>Authority</td><td>Instagram, YT</td><td>13:30</td></tr>
+  <tr><td>5</td><td>Carousel: lesson</td><td>Saves, follows</td><td>TikTok, IG</td><td>15:00</td></tr>
+  <tr><td>6</td><td>Journal prompt video (series)</td><td>Habit, return visits</td><td>TikTok, YT</td><td>16:30</td></tr>
+  <tr><td>7</td><td>Character UGC / product demo</td><td>Conversion</td><td>Instagram</td><td>18:00</td></tr>
+  <tr><td>8</td><td>Carousel: signs</td><td>Shares</td><td>Instagram</td><td>19:30</td></tr>
+  <tr><td>9</td><td>Hook + captions talking head</td><td>Night ritual</td><td>IG, YT</td><td>21:00</td></tr>
+  <tr><td>10</td><td>WhatsApp Status cut-down</td><td>Warm audience</td><td>WhatsApp</td><td>21:30</td></tr>
+ </table>
+ <h3>Rules the slate follows</h3>
+ <ul><li>Hook on screen at frame 0, voice from 0.0 s; short sentences, one idea.</li>
+ <li>Every piece asks for one reply (claim, score, answer, send to a friend).</li>
+ <li>Spread across platforms: never 10 on one account; ≤ 3–5 per account per day.</li>
+ <li>A 7-day topic rotation; never two pieces on the same thought the same day.</li></ul>
+ <div class="foot"><span>Creator OS · modules</span><span>5</span></div>
+</section>
+
+<section class="page">
+ <h2><small>Scaling the target</small>10 is the floor, the content sets the ceiling</h2>
+ <p>The planner scores what came in today and raises the count when the material supports it. Quality decides, not a quota.</p>
+ <table>
+  <tr><th>Today's input</th><th>Extra pieces</th><th>Typical day</th></tr>
+  <tr><td>No new footage (scripts, voice, carousels, characters only)</td><td>0</td><td><b>10</b></td></tr>
+  <tr><td>One 10–20 min talking video</td><td>+3–6 Shorts + 1 Status</td><td><b>14–17</b></td></tr>
+  <tr><td>One 60 min podcast / interview</td><td>+10–20 Shorts, 1 long-form, 2 carousels</td><td><b>20–30</b></td></tr>
+  <tr><td>A travel day of 360 footage</td><td>+1 vlog, 5–10 Shorts</td><td><b>15–20</b></td></tr>
+  <tr><td>New product launch</td><td>+5–10 character UGC variants</td><td><b>15–20</b></td></tr>
+ </table>
+ <h3>How it decides</h3>
+ <ul><li>Each candidate moment gets a score (hook strength, standalone sense, energy, clean cuts). Only moments above the bar become pieces.</li>
+ <li>Posting caps per account (TikTok/IG ~3, YT ~3, WA Status ≤ 8) set the daily maximum; overflow is banked for quiet days, so the 10 stays filled.</li>
+ <li>Platform slots move with results: a platform whose per-post median falls two weeks running loses a slot to the one rising.</li>
+ <li>Budget guard: daily spend per brand is capped; at ~$0.25 compute per edited piece, 30 pieces cost under $10.</li></ul>
+ <div class="grid g3" style="margin-top:4mm">
+  <div class="card kpi"><b>10</b><span>per brand, every day</span></div>
+  <div class="card kpi"><b>30</b><span>per brand on a rich day</span></div>
+  <div class="card kpi"><b>300</b><span>across 10–30 brands at Scale</span></div></div>
+ <div class="foot"><span>Creator OS · modules</span><span>6</span></div>
+</section>
+
+<section class="page">
+ <h2><small>Modules 6–10</small>Words, checks and the app</h2>
+ <div class="grid g2">
+  <div class="card"><h3>6 · Copy writers</h3><p class="mute">Several writer models draft captions, titles and hashtags per platform; you pick or let the best-scoring one win. One line with the search word plus 3–5 hashtags.</p></div>
+  <div class="card"><h3>7 · QA gate</h3><p class="mute">Automatic checks for glitch frames, jerky cuts, caption timing, quiet gaps, safe zones and allowed claims. Failures are fixed or flagged before you ever see them.</p></div>
+  <div class="card"><h3>8 · Queue + Swipe</h3><p class="mute">Ready pieces show as a feed on your phone. Swipe right to approve, left to bin, or type a fix (“shorter hook”) to send it back for a remake.</p></div>
+  <div class="card"><h3>9 · Studio</h3><p class="mute">Edit a piece, pick captions, regenerate a version, record a voice-over or to-camera clip in the browser, choose thumbnails.</p></div>
+  <div class="card"><h3>10 · Factory + Reports</h3><p class="mute">Factory shows the live pipeline: every station, queue and job. Reports show output vs the daily 10, posted, views, cost per piece and cost per 1k views.</p></div>
+  <div class="card"><h3>Calendar + Daily slate</h3><p class="mute">The 10 slots for each brand laid out by time and platform, with what fills each and what is still empty.</p></div>
+ </div>
+ <div class="foot"><span>Creator OS · modules</span><span>7</span></div>
+</section>
+
+<section class="page">
+ <h2><small>Modules 11–14</small>Publishing, learning and safety</h2>
+ <div class="grid g2">
+  <div class="card"><h3>11 · Publishing</h3><p class="mute">Approved pieces drop into Postiz slots for TikTok, Instagram, YouTube, Facebook, X and LinkedIn at the slate's times.</p></div>
+  <div class="card"><h3>12 · WhatsApp + Hermes</h3><p class="mute">WhatsApp Status on owned numbers (≤ 8/day, 10 min apart). Batch-ready, failure and budget alerts on WhatsApp; reply <code>ok 3</code>, <code>bin 4</code> or <code>fix 5 shorter</code>. Hermes answers questions about the factory in chat.</p></div>
+  <div class="card"><h3>13 · Insights + AttentionOS</h3><p class="mute">Nightly scoring of hooks, formats, lengths and post times against each account's own median. Findings become recommendations you apply with one tap; winners become saved formats; the next slate uses them.</p></div>
+  <div class="card"><h3>14 · Security + deploy</h3><p class="mute">Edge bans, injection guard, audit log, file-integrity watch, CI secret scans, self-heal with WhatsApp reports. One-command install on your own VPS and a green /setup checklist.</p></div>
+ </div>
+ <img class="dia" src="diagrams/ugc.svg" alt="character UGC">
+ <p class="mute">Character UGC (module 3 + 5): consented references → LoRA → scripted, voiced, captioned ads, always labelled AI-generated.</p>
+ <div class="foot"><span>Creator OS · Nothing is posted without approval.</span><span>8</span></div>
+</section>
+</body></html>
