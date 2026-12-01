@@ -21,6 +21,7 @@ export function Profile() {
   const [sub, setSub] = useState<Sub>('grid');
   const [grid, setGrid] = useState<Piece[] | null>(null);
   const [followers, setFollowers] = useState<number | null>(null);
+  useEffect(() => { if (nav.insightsAt) setSub('insights'); }, [nav.insightsAt]); // Factory -> Reports link
 
   useEffect(() => {
     setGrid(null);
@@ -61,7 +62,7 @@ export function Profile() {
       </div>
       <div className="prof-btns">
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
-        <button className="prof-btn" onClick={() => nav.setTab('queue')}>Queue{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
+        <button className="prof-btn" onClick={() => nav.setTab('queue')}>Factory{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
         <button className="prof-btn" onClick={() => nav.push({ kind: 'rules' })}>Rules</button>
         <InstallApp />
       </div>

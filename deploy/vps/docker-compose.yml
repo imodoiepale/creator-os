@@ -213,6 +213,8 @@ services:
       HERMES_API_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY in deploy/.env}
       # WhatsApp alerts from the app (publish failed, platform rejected, carousel QA failed)
       WA_NOTIFY_URL: http://wa-bridge:8090/notify
+      # least-privilege app role (was misplaced under labels:, which leaked it via docker inspect / Traefik)
+      DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
     labels:
       traefik.enable: "true"
       traefik.docker.network: dan-autopilot_web
@@ -220,7 +222,6 @@ services:
       traefik.http.routers.creator-app.entrypoints: websecure
       traefik.http.routers.creator-app.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
       traefik.http.services.creator-app.loadbalancer.server.port: ${APP_PORT:-3000}
-      DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
     volumes:
       # the publisher stages each approved video here before the Postiz upload (GBs for 4K)
       - app-tmp:/tmp
