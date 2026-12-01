@@ -440,6 +440,12 @@ class Orchestrator:
                             "WHERE status='running' AND kind IN ('plan','refix')").rowcount
         if n:
             log.info("re-queued %d interrupted Claude job(s)", n)
+        # UGC refreshes run in this process: one cut short by a restart goes back to the queue
+        self.db.execute("DELETE FROM pieces WHERE recipe='ugc-refresh' AND status='rendering'")
+        n = self.db.execute("UPDATE sources SET status='uploaded', updated_at=now() "
+                            "WHERE track='ugc' AND status='rendering'").rowcount
+        if n:
+            log.info("re-queued %d interrupted UGC refresh(es)", n)
 
     # ------------------------------------------------------------ progress helpers
     def stamp(self, table: str, oid, stage: str) -> None:
