@@ -14,7 +14,8 @@ import { Factory } from './Factory';
 import { DetailSheet } from './DetailSheet';
 import { dur } from './JobsView';
 import { applyEvent, setSnapshot, setState, useWorld } from './world/store';
-import { buildSpec, LANDMARKS, STATIONS, WHERE_COLOR } from './world/spec';
+import { buildSpec, LANDMARKS, ROOMS, roomOf, STATIONS, WHERE_COLOR } from './world/spec';
+import { useNav } from './nav';
 import type { Preset } from './world/CameraRig';
 
 const World3D = dynamic(() => import('./world/World3D'), { ssr: false, loading: () => <div className="cc-world cc-loading">Building the world…</div> });
@@ -50,7 +51,17 @@ export function CommandCenter({ active }: { active: boolean }) {
   const [reduced, setReduced] = useState(false);
   const [gl, setGl] = useState(true);
   const [tv, setTv] = useState(false);
-  const [preset, setPreset] = useState<Preset>('focus'); // Follow: overview until something is picked, then fly to it
+  const [preset, setPreset] = useState<Preset>('focus');
+  const [room, setRoom] = useState<string | null>(null);
+  const [touring, setTouring] = useState(false);
+  // Tour: walk the floor stop by stop (the camera flies, the panel opens); any manual pick ends it
+  useEffect(() => {
+    if (!touring || reduced) return;
+    let i = Math.max(0, TOUR.indexOf(room || ''));
+    if (!room) setRoom(TOUR[0]);
+    const t = setInterval(() => { i = (i + 1) % TOUR.length; setRoom(TOUR[i]); }, 7000);
+    return () => clearInterval(t);
+  }, [touring, reduced]); // eslint-disable-line react-hooks/exhaustive-deps // Follow: overview until something is picked, then fly to it
   const busy = useRef(false);
   const again = useRef(false);
 
@@ -153,7 +164,9 @@ export function CommandCenter({ active }: { active: boolean }) {
                 {(['focus', 'overview', 'top'] as Preset[]).map((p) => <button key={p} className={preset === p ? 'on' : ''} onClick={() => setPreset(p)}>{p === 'focus' ? 'Follow' : p === 'overview' ? 'Overview' : 'Top'}</button>)}
                 <button className={tv ? 'on' : ''} onClick={() => setTv((x) => !x)} title="Wall screen: slow tour, bigger numbers">TV</button>
               </div>
-              <World3D spec={spec} selected={d} onPick={open} reduced={reduced} tv={tv} preset={preset} onFail={() => setGl(false)} perf={typeof location !== 'undefined' && location.search.includes('perf=1')} />
+              <World3D spec={spec} snap={snap} room={room} onRoom={setRoom} onPick={open} reduced={reduced} tv={tv} preset={preset} onFail={() => setGl(false)} perf={typeof location !== 'undefined' && location.search.includes('perf=1')} />
+              {room && <RoomPanel c={snap} room={room} onRoom={setRoom} onPick={open} />}
+              <TourBar room={room} onRoom={setRoom} touring={touring} onTour={() => setTouring((x) => !x)} />
               {reduced && <p className="jobs-foot">Reduced motion is on: a still scene, no moving packets.</p>}
             </>
           ) : (
@@ -169,6 +182,90 @@ export function CommandCenter({ active }: { active: boolean }) {
 
       <AnimatePresence>{d && <DetailSheet key={d} d={d} brand={b} onOpen={open} onClose={() => open('')} />}</AnimatePresence>
     </div>
+  );
+}
+
+const TOUR = ['brain', ...ROOMS.map((r) => r.id), 'growth', 'calendar'];
+const STOP_NAME: Record<string, string> = { brain: 'Brain', ...Object.fromEntries(ROOMS.map((r) => [r.id, r.name.replace(' Studio', '').replace(' Dock', '')])), growth: 'Growth', calendar: 'Calendar' };
+
+/** Bottom bar over the 3D floor: Overview, Tour, then every stop (as in a studio walkthrough). */
+function TourBar({ room, onRoom, touring, onTour }: { room: string | null; onRoom: (r: string | null) => void; touring: boolean; onTour: () => void }) {
+  return (
+    <nav className="cc-tour" data-hud-panel aria-label="Floor stops">
+      <button className={!room ? 'on' : ''} onClick={() => onRoom(null)}>Overview</button>
+      <button className={touring ? 'on' : ''} onClick={onTour} aria-pressed={touring}>{touring ? 'Stop tour' : 'Tour'}</button>
+      <i aria-hidden="true" />
+      {TOUR.map((id) => <button key={id} className={room === id ? 'on' : ''} onClick={() => onRoom(id)}>{STOP_NAME[id]}</button>)}
+    </nav>
+  );
+}
+
+/** The panel for the room in focus: step, what it does, its agents, live numbers per station, next step. */
+function RoomPanel({ c, room, onRoom, onPick }: { c: Command; room: string; onRoom: (r: string | null) => void; onPick: (d: string) => void }) {
+  const nav = useNav();
+  const r = roomOf(room);
+  const st = (id: string) => c.factory.stations.find((s) => s.id === id);
+  const next = r ? ROOMS[ROOMS.indexOf(r) + 1] : ROOMS[0];
+  let body;
+  if (r) {
+    body = (
+      <>
+        <span className="cc-room-step">Step {r.n}</span>
+        <h3>{r.name}</h3>
+        <p className="cc-room-what">{r.what}</p>
+        <ul className="cc-room-agents">{r.agents.map((a) => <li key={a}>{a}</li>)}</ul>
+        <ul className="cc-room-st">{r.stations.map((id) => {
+          const s = st(id);
+          return (
+            <li key={id}><button onClick={() => onPick(`station:${id}`)}>
+              <b>{STATIONS.find((x) => x.id === id)?.name}</b>
+              <span>{s?.count ?? 0} here{s?.running ? ` · ${s.running} running` : ''}{s?.failed ? ` · ${s.failed} failed` : ''}{s?.median_s != null ? ` · median ${dur(s.median_s)}` : ''}</span>
+            </button></li>
+          );
+        })}</ul>
+        {r.id === 'review' && <button className="cc-room-go" onClick={() => nav.setTab('home')}>Open the feed to swipe ›</button>}
+        {r.id === 'shipping' && <button className="cc-room-go" onClick={() => nav.setTab('calendar')}>Open the calendar ›</button>}
+        {next && <button className="cc-room-next" onClick={() => onRoom(next.id)}>Next step: {next.name} ›</button>}
+      </>
+    );
+  } else if (room === 'brain') {
+    body = (
+      <>
+        <span className="cc-room-step">Brand Brain</span>
+        <h3>What every agent reads first</h3>
+        <p className="cc-room-what">Brand voices, the approved lessons and the rules. {c.world.lessons} lesson{c.world.lessons === 1 ? '' : 's'} learned so far.</p>
+        <button className="cc-room-go" onClick={() => nav.setTab('profile')}>Open Rules and lessons ›</button>
+        <button className="cc-room-next" onClick={() => onRoom(ROOMS[0].id)}>Start at step 1: {ROOMS[0].name} ›</button>
+      </>
+    );
+  } else if (room === 'growth') {
+    const w = c.world.views_weekly;
+    const best = Math.max(0, ...w.map((x) => x.views));
+    const max = Math.max(1, best);
+    body = (
+      <>
+        <span className="cc-room-step">Growth</span>
+        <h3>Views on posts made each week</h3>
+        <div className="cc-room-bars">{w.map((x) => <i key={x.week} style={{ height: `${Math.max(4, (x.views / max) * 100)}%` }} title={`${x.week}: ${Math.round(x.views).toLocaleString()} views · ${x.posts} posts`} />)}</div>
+        <p className="cc-room-what">{best ? `Best week: ${Math.round(best).toLocaleString()} views.` : 'No views synced yet: they arrive with the analytics sync.'}</p>
+        <button className="cc-room-go" onClick={() => nav.setTab('profile', { insights: true })}>Open Insights ›</button>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <span className="cc-room-step">Calendar</span>
+        <h3>What goes out when</h3>
+        <p className="cc-room-what">{st('scheduled')?.count ?? 0} booked · {c.kpis.posted_today} posted today.</p>
+        <button className="cc-room-go" onClick={() => nav.setTab('calendar')}>Open the calendar ›</button>
+      </>
+    );
+  }
+  return (
+    <aside className="cc-room" data-hud-panel aria-label="Room">
+      <button className="cc-room-x" aria-label="Close" onClick={() => onRoom(null)}>✕</button>
+      {body}
+    </aside>
   );
 }
 

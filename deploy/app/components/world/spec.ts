@@ -109,22 +109,21 @@ export function buildSpec(c: Command, brands: { id: string; name: string }[]): W
 }
 
 // ------------------------------------------------------------------ layout (world units, y up)
-/** Stations snake across the middle (two rows of five), landmarks on an inner ring, brands on the outer ring. */
+/** A station sits in its room (ROOMS below); services on an outer ring; brands as banners along the front edge. */
 export function stationPos(i: number): [number, number] {
-  const row = i < 5 ? 0 : 1;
-  const col = row === 0 ? i : 9 - i;
-  return [(col - 2) * 7, row === 0 ? -4.5 : 4.5];
+  const id = STATIONS[i]?.id;
+  const r = ROOMS.find((x) => x.stations.includes(id));
+  return r ? r.pos : [0, 0];
 }
 export function futurePos(i: number): [number, number] {
-  return [(i - 2) * 7, 13];
+  return [(i - 2) * 9, 34];
 }
 export function landmarkPos(i: number, n: number): [number, number] {
-  const a = Math.PI * 0.08 + (i / n) * Math.PI * 2;
-  return [Math.cos(a) * 26, Math.sin(a) * 21];
+  const a = Math.PI * 1.08 + (i / Math.max(1, n - 1)) * Math.PI * 0.84; // an arc behind the floor
+  return [Math.cos(a) * 74, Math.sin(a) * 30 - 30];
 }
 export function districtPos(i: number, n: number): [number, number] {
-  const a = -Math.PI / 2 + (i / Math.max(1, n)) * Math.PI * 2 + 0.4;
-  return [Math.cos(a) * 40, Math.sin(a) * 33];
+  return [(i - (n - 1) / 2) * 14, 18];
 }
 
 /** Where an entity id ("inbox", "landmark:runpod", "brand:dan") sits. */
@@ -174,3 +173,29 @@ export function hopFor(e: WorldEvent): { from: string; to: string; ok: boolean }
   }
   return null;
 }
+
+// ------------------------------------------------------------------ rooms (the 3D floor, in pipeline order)
+// The reference look: numbered rooms around a Brand Brain, agents at desks, a video wall, a shipping dock.
+// Our order differs from a scripted-content shop: filming comes first (Drive / the app), then the machines.
+export type RoomId = 'film' | 'research' | 'writers' | 'edit' | 'review' | 'shipping';
+export interface Room {
+  id: RoomId; n: number; name: string; what: string;
+  stations: StationId[]; // whose counts the room shows; each opens its DetailSheet
+  agents: string[]; // who works here (bots at the desks)
+  prop: 'studio' | 'screens' | 'board' | 'timeline' | 'phones' | 'dock';
+  pos: [number, number]; // floor centre; the room faces the middle of the floor
+}
+export const ROOMS: Room[] = [
+  { id: 'film', n: 1, name: 'Film Studio', what: 'You film; Drive and the app bring it in', stations: ['inbox', 'intake'], agents: ['Watcher', 'Pairer'], prop: 'studio', pos: [-41, 0] },
+  { id: 'research', n: 2, name: 'Research', what: 'Transcripts, niche research, what scaled', stations: ['transcribe'], agents: ['Whisper', 'Niche scout'], prop: 'screens', pos: [-24.5, -9] },
+  { id: 'writers', n: 3, name: "Writers' Room", what: 'Opus plans the cuts; two writers do the copy', stations: ['plan', 'copy'], agents: ['Opus planner', 'Opus writer', 'Free writer'], prop: 'board', pos: [-8.2, -13] },
+  { id: 'edit', n: 4, name: 'Edit Bay', what: 'GPU edits, voice, captions, then QA', stations: ['render', 'qa'], agents: ['Renderer', 'Voice', 'QA'], prop: 'timeline', pos: [8.2, -13] },
+  { id: 'review', n: 5, name: 'Review', what: 'You swipe: approve, bin or fix', stations: ['ready'], agents: ['You'], prop: 'phones', pos: [24.5, -9] },
+  { id: 'shipping', n: 6, name: 'Shipping Dock', what: 'Postiz books and posts to every platform', stations: ['scheduled', 'posted'], agents: ['Publisher', 'Hermes'], prop: 'dock', pos: [41, 0] },
+];
+export const roomOf = (id: string) => ROOMS.find((r) => r.id === id);
+/** Extra stops on the tour bar (not pipeline rooms). */
+export const PLACES = { brain: { name: 'Brand Brain', pos: [0, -27] as [number, number] }, growth: { name: 'Growth', pos: [-54, -22] as [number, number] }, calendar: { name: 'Calendar', pos: [54, -22] as [number, number] } };
+/** Rooms open towards the viewer (a stage), not the middle: this point sits in front of the floor. */
+export const VIEWER: [number, number] = [0, 46];
+export const facing = (x: number, z: number) => Math.atan2(VIEWER[0] - x, VIEWER[1] - z);

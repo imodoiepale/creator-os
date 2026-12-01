@@ -86,6 +86,11 @@ assert.ok(ids.includes('job:20000000-0000-0000-0000-000000000002'));
 assert.ok(ids.includes('piece:10000000-0000-0000-0000-000000000002'));
 assert.ok(c.alerts.some((a) => a.level === 'warn' && a.text.includes('past its ETA')));
 
+assert.equal(c.world.views_weekly.length, 8); // 8 weeks, empty ones included
+assert.deepEqual(c.world.posted_7d, []);
+assert.equal(c.world.thumbs.length, 0); // no thumb_key yet
+assert.equal(c.world.lessons, 0);
+
 const st = await detail('station:plan', null);
 assert.equal(st.items.rows.length, 1);
 assert.equal(st.items.d[0], 'job:20000000-0000-0000-0000-000000000002');

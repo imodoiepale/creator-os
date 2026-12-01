@@ -10,7 +10,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 
 const DEG = Math.PI / 180;
 export type Preset = 'overview' | 'top' | 'focus';
-export interface CamGoal { x: number; z: number; preset: Preset }
+export interface CamGoal { x: number; z: number; preset: Preset; azimuth?: number; y?: number; zoom?: number }
 const IDLE_TOUR_AFTER = 45_000;
 
 export function CameraRig({ goal, tv, still }: { goal: CamGoal; tv: boolean; still: boolean }) {
@@ -21,13 +21,13 @@ export function CameraRig({ goal, tv, still }: { goal: CamGoal; tv: boolean; sti
 
   useEffect(() => {
     const c = controls.current;
-    const pitch = goal.preset === 'top' ? 80 * DEG : goal.preset === 'focus' ? 32 * DEG : 38 * DEG;
+    const pitch = goal.preset === 'top' ? 80 * DEG : goal.preset === 'focus' ? 26 * DEG : 27 * DEG;
     // phones (portrait) need more distance to fit the ring of landmarks across the narrow width
     const narrow = typeof window !== 'undefined' && window.innerWidth < 700 ? 1.45 : 1;
-    const dist = (goal.preset === 'focus' ? 26 : goal.preset === 'top' ? 95 : 88) * narrow;
+    const dist = (goal.preset === 'focus' ? 34 : goal.preset === 'top' ? 120 : 86) * narrow * (goal.zoom ?? 1);
     const cur = camera.position.clone().sub(c ? c.target : new THREE.Vector3());
-    const az = goal.preset === 'top' ? 0 : Math.atan2(cur.x, cur.z) || 0.5;
-    const target = new THREE.Vector3(goal.x, 0, goal.z);
+    const az = goal.azimuth ?? (goal.preset === 'top' ? 0 : Math.atan2(cur.x, cur.z) || 0.5);
+    const target = new THREE.Vector3(goal.x, goal.y ?? (goal.preset === 'focus' ? 3 : 6), goal.z);
     const dir = new THREE.Vector3(Math.cos(pitch) * Math.sin(az), Math.sin(pitch), Math.cos(pitch) * Math.cos(az));
     glide.current = { target, pos: target.clone().add(dir.multiplyScalar(dist)) };
     if (still && c) { c.target.copy(target); camera.position.copy(glide.current.pos); glide.current = null; c.update(); }

@@ -10,7 +10,14 @@ import type { Brand } from './brands';
 
 export interface Kpis { made_today: number; target_today: number | null; ready: number; posted_today: number; usd_today: number; error_rate: number | null }
 export interface Alert { id: string; level: 'bad' | 'warn'; text: string; at: string | null; d: string }
-export interface Command { factory: Factory; meter: Meter; kpis: Kpis; alerts: Alert[]; at: string }
+/** Extras the 3D world shows: shipping screens, the video wall, the growth tower, the Brand Brain. */
+export interface WorldData {
+  posted_7d: { platform: string; n: number }[];
+  thumbs: { id: string; title: string | null }[];
+  views_weekly: { week: string; views: number; posts: number }[];
+  lessons: number;
+}
+export interface Command { factory: Factory; meter: Meter; kpis: Kpis; alerts: Alert[]; world: WorldData; at: string }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -30,7 +37,26 @@ export async function command(brand: Brand | null): Promise<Command> {
     made_today: k.made_today, target_today: k.target_today, ready, posted_today: k.posted_today, usd_today: m.usd_today,
     error_rate: k.jobs_24h ? k.failed_24h / k.jobs_24h : null,
   };
-  return { factory: f, meter: m, kpis, alerts: await alerts(brand, m), at: new Date().toISOString() };
+  return { factory: f, meter: m, kpis, alerts: await alerts(brand, m), world: await worldData(brand), at: new Date().toISOString() };
+}
+
+async function worldData(brand: Brand | null): Promise<WorldData> {
+  const [posted_7d, thumbs, views_weekly, [l]] = await Promise.all([
+    q<{ platform: string; n: number }>(
+      `SELECT pl AS platform, count(*)::int AS n FROM pieces p, unnest(p.platforms) pl
+       WHERE p.status = 'posted' AND p.updated_at > now() - interval '7 days' AND ($1::text IS NULL OR p.brand = $1) GROUP BY 1 ORDER BY 2 DESC`, [brand]),
+    q<{ id: string; title: string | null }>(
+      `SELECT id, title FROM pieces p WHERE thumb_key IS NOT NULL AND status IN ('ready','approved','scheduled','posted')
+       AND ($1::text IS NULL OR p.brand = $1) ORDER BY updated_at DESC LIMIT 12`, [brand]),
+    q<{ week: string; views: number; posts: number }>(
+      `WITH w AS (SELECT generate_series(date_trunc('week', now()) - interval '7 weeks', date_trunc('week', now()), interval '1 week') AS week),
+            v AS (SELECT m.piece_id, max(m.value) AS views FROM post_metrics m WHERE m.metric = 'views' GROUP BY 1)
+       SELECT to_char(w.week, 'YYYY-MM-DD') AS week, coalesce(sum(v.views), 0)::float8 AS views, count(p.id)::int AS posts
+       FROM w LEFT JOIN pieces p ON date_trunc('week', p.created_at) = w.week AND p.status = 'posted' AND ($1::text IS NULL OR p.brand = $1)
+       LEFT JOIN v ON v.piece_id = p.id GROUP BY w.week ORDER BY w.week`, [brand]),
+    q<{ n: number }>(`SELECT count(*)::int AS n FROM lesson_proposals WHERE status IN ('approved','committed') AND ($1::text IS NULL OR brand = $1)`, [brand]),
+  ]);
+  return { posted_7d, thumbs, views_weekly, lessons: l?.n ?? 0 };
 }
 
 /** What needs a look: failed jobs (24 h), QA failures, jobs running far past their ETA, budgets at 80 / 100 %. */
