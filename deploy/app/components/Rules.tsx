@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNav } from './nav';
 import { useReview } from './review';
 import { api, timeAgo, withBrand } from './api';
-import { BRAND_IDS, BRANDS, DEFAULT_BRAND, brandName } from '@/lib/brands';
+import { BRANDS, DEFAULT_BRAND, brandName } from '@/lib/brands';
+import { useMyBrands } from './me';
 import { IconChevron } from './Icons';
 import type { LessonProposal } from '@/app/api/lessons/route';
 
@@ -14,7 +15,9 @@ export function Rules() {
   const { brand } = useReview();
   const [list, setList] = useState<LessonProposal[] | null>(null);
   const [text, setText] = useState('');
+  const mine = useMyBrands();
   const [to, setTo] = useState(brand === 'all' ? DEFAULT_BRAND : brand);
+  useEffect(() => { if (mine.length && !mine.includes(to)) setTo(mine[0]); }, [mine, to]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -53,7 +56,7 @@ export function Rules() {
         <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="A rule every edit should follow…" rows={3} maxLength={1000} />
         <div className="rule-row">
           <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Brand">
-            {BRAND_IDS.map((b) => <option key={b} value={b}>{BRANDS[b].name}</option>)}
+            {mine.map((b) => <option key={b} value={b}>{BRANDS[b].name}</option>)}
           </select>
           <button className="prof-btn" disabled={busy || !text.trim()}>Propose</button>
         </div>

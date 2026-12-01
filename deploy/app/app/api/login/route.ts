@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { checkPassword, SESSION_COOKIE, SESSION_DAYS, signSession } from '@/lib/auth';
+import { checkPassword, SESSION_COOKIE, SESSION_DAYS, signSession, SOLO_USER, users } from '@/lib/auth';
 import { BodyTooLarge, clientIp, rateClear, rateCount, rateLimit, readJsonLimited, sameOrigin } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +33,6 @@ export async function POST(req: Request) {
   rateClear('login:' + ip);
   const res = NextResponse.json({ ok: true });
   const secure = (req.headers.get('x-forwarded-proto') || new URL(req.url).protocol.replace(':', '')) === 'https';
-  res.cookies.set(SESSION_COOKIE, signSession(), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_DAYS * 86400 });
+  res.cookies.set(SESSION_COOKIE, signSession(users().size ? username : SOLO_USER), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_DAYS * 86400 });
   return res;
 }

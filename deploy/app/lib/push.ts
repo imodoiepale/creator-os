@@ -1,5 +1,7 @@
 import webpush from 'web-push';
 import { q } from './db';
+import { SOLO_USER } from './auth';
+import { userBrands } from './scope';
 import { notify } from './notify';
 import { isBrand, type Brand } from './brands';
 
@@ -26,13 +28,14 @@ export async function pushTable(): Promise<boolean> {
   return r.ok;
 }
 
-export async function subscribe(sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }, brand: string, ua: string): Promise<void> {
+export async function subscribe(sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }, brand: string, ua: string, user: string): Promise<void> {
   if (!sub.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error('bad subscription');
   if (sub.endpoint.length > 1000) throw new Error('bad subscription');
   await q(
-    `INSERT INTO push_subscriptions (endpoint, keys, brand, user_agent) VALUES ($1,$2,$3,$4)
-     ON CONFLICT (endpoint) DO UPDATE SET keys = EXCLUDED.keys, brand = EXCLUDED.brand, user_agent = EXCLUDED.user_agent, failures = 0`,
-    [sub.endpoint, JSON.stringify({ p256dh: sub.keys.p256dh, auth: sub.keys.auth }), isBrand(brand) ? brand : 'all', ua.slice(0, 300)],
+    `INSERT INTO push_subscriptions (endpoint, keys, brand, user_agent, app_user) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (endpoint) DO UPDATE SET keys = EXCLUDED.keys, brand = EXCLUDED.brand, user_agent = EXCLUDED.user_agent,
+       app_user = EXCLUDED.app_user, failures = 0`,
+    [sub.endpoint, JSON.stringify({ p256dh: sub.keys.p256dh, auth: sub.keys.auth }), isBrand(brand) ? brand : 'all', ua.slice(0, 300), user],
   );
 }
 export async function unsubscribe(endpoint: string): Promise<void> {
@@ -43,11 +46,20 @@ export async function hasSubscription(endpoint: string): Promise<boolean> {
   return (await q(`SELECT 1 FROM push_subscriptions WHERE endpoint=$1`, [endpoint])).length > 0;
 }
 
-/** Push to every device that follows this brand (or all). Returns how many devices took it. */
-export async function pushAll(p: PushPayload, brand: Brand | null = null): Promise<number> {
+/**
+ * Push to every device that follows this brand (or 'all') AND whose signed-in user may see the brand (lib/scope.ts):
+ * a phone subscribed to "all" by James never gets Dan's pieces. brand null = a system notice for every device;
+ * onlyUser narrows to one person's devices (the test push). Returns how many devices took it.
+ */
+export async function pushAll(p: PushPayload, brand: Brand | null = null, onlyUser: string | null = null): Promise<number> {
   if (!pushConfigured() || !(await pushTable())) return 0;
   init();
-  const subs = await q<SubRow>(`SELECT endpoint, keys, brand FROM push_subscriptions WHERE failures < 5 AND ($1::text IS NULL OR brand IN ('all', $1))`, [brand]);
+  const rows = await q<SubRow & { app_user: string | null }>(
+    `SELECT endpoint, keys, brand, to_jsonb(s)->>'app_user' AS app_user FROM push_subscriptions s
+     WHERE failures < 5 AND ($1::text IS NULL OR brand IN ('all', $1))`, [brand]);
+  // a subscription from before per-user sessions has no user: it only counts in single-password mode
+  const who = (r: { app_user: string | null }) => r.app_user || (process.env.APP_USERS ? null : SOLO_USER);
+  const subs = rows.filter((r) => (!onlyUser || who(r) === onlyUser) && (!brand || userBrands(who(r)).includes(brand)));
   let ok = 0;
   await Promise.all(subs.map(async (s) => {
     try {

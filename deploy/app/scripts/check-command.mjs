@@ -62,7 +62,8 @@ const { meter } = await import(new URL('../.local/check-command/usage.mjs', impo
 const { command, detail } = await import(new URL('../.local/check-command/command.mjs', import.meta.url));
 const { pool } = await import(new URL('../.local/check-command/db.mjs', import.meta.url));
 
-const m = await meter(null);
+const ALL = ['dan', 'depthme', 'james'];
+const m = await meter(ALL);
 const p = Object.fromEntries(m.providers.map((x) => [x.provider, x]));
 assert.equal(m.usd_today, 17.645); // the 2-day-old openrouter row is not today
 assert.equal(p.claude.usd, 17.5);
@@ -72,9 +73,9 @@ assert.equal(p.runpod.gpu_s, 240);
 assert.equal(p.openrouter.calls, 0); // budget row only
 assert.equal(p.hermes.usd, 0);
 assert.equal(m.tokens_per_min, 150);
-assert.equal((await meter('depthme')).usd_today, 0.015);
+assert.equal((await meter(['depthme'])).usd_today, 0.015);
 
-const c = await command(null);
+const c = await command(ALL);
 assert.equal(c.kpis.made_today, 1);
 assert.equal(c.kpis.ready, 1);
 assert.equal(c.kpis.target_today, null); // no brand_slots
@@ -91,25 +92,38 @@ assert.deepEqual(c.world.posted_7d, []);
 assert.equal(c.world.thumbs.length, 0); // no thumb_key yet
 assert.equal(c.world.lessons, 0);
 
-const st = await detail('station:plan', null);
+const st = await detail('station:plan', ALL);
 assert.equal(st.items.rows.length, 1);
 assert.equal(st.items.d[0], 'job:20000000-0000-0000-0000-000000000002');
 assert.equal(st.logs[0].text, 'claude timed out');
-const br = await detail('brand:dan', null);
+const br = await detail('brand:dan', ALL);
 assert.equal(br.items.rows.length, 2);
 assert.equal(br.cost.reduce((a, x) => a + x.usd, 0), 17.63);
-const lm = await detail('landmark:runpod', null);
+const lm = await detail('landmark:runpod', ALL);
 assert.equal(lm.items.rows.length, 1);
 assert.equal(lm.overview[0][1], '$0.13');
-const pc = await detail('piece:10000000-0000-0000-0000-000000000001', null);
+const pc = await detail('piece:10000000-0000-0000-0000-000000000001', ALL);
 assert.equal(pc.cost[0].usd, 17.5);
 assert.ok(pc.timeline.some((t) => t.text === 'entered ready'));
-const sc = await detail('source:00000000-0000-0000-0000-000000000001', null);
+const sc = await detail('source:00000000-0000-0000-0000-000000000001', ALL);
 assert.equal(sc.items.rows.length, 2);
 assert.equal(sc.cost[0].label, 'runpod'); // via its transcribe job
-assert.equal(await detail('piece:not-a-uuid', null), null);
-assert.equal(await detail("brand:x'; drop table pieces;--", null), null);
-assert.equal(await detail('nope:1', null), null);
+assert.equal(await detail('piece:not-a-uuid', ALL), null);
+assert.equal(await detail("brand:x'; drop table pieces;--", ALL), null);
+assert.equal(await detail('nope:1', ALL), null);
+
+// per-user scope: James's session sees none of Dan's rows, by list or by id
+const j = await command(['james']);
+assert.equal(j.kpis.ready, 0);
+assert.equal(j.meter.usd_today, 0);
+assert.equal(j.alerts.filter((a) => !a.id.startsWith('budget:')).length, 0);
+assert.equal(await detail('piece:10000000-0000-0000-0000-000000000001', ['james']), null);
+assert.equal(await detail('source:00000000-0000-0000-0000-000000000001', ['james']), null);
+assert.equal(await detail('job:20000000-0000-0000-0000-000000000002', ['james']), null);
+assert.equal(await detail('brand:dan', ['james']), null);
+assert.equal((await detail('station:plan', ['james'])).items.rows.length, 0);
+assert.equal((await detail('landmark:runpod', ['james'])).items.rows.length, 0);
+assert.equal((await command([])).kpis.ready, 0); // owns nothing -> sees nothing
 
 await pool().end();
 await server.stop();

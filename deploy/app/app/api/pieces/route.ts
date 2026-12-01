@@ -1,4 +1,4 @@
-import { brandParam } from '@/lib/brands';
+import { ownBrand, scope } from '@/lib/scope';
 import { readyFeed } from '@/lib/pieces';
 
 export const dynamic = 'force-dynamic';
@@ -9,5 +9,5 @@ export async function GET(req: Request) {
   const f = u.searchParams.get('format');
   const format = f === '16x9' || f === '9x16' || f === '4x5' ? f : null;
   const src = u.searchParams.get('source');
-  return Response.json({ pieces: await readyFeed(format, src && src.length <= 200 ? src : null, brandParam(u.searchParams.get('brand'))) });
+  return Response.json({ pieces: await readyFeed(format, src && src.length <= 200 ? src : null, scope(req, u.searchParams.get('brand'))) });
 }

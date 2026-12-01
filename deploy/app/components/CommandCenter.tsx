@@ -8,7 +8,8 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import type { Command } from '@/lib/command';
-import { BRANDS, BRAND_IDS } from '@/lib/brands';
+import { BRANDS } from '@/lib/brands';
+import { useMyBrands } from './me';
 import { useReview } from './review';
 import { Factory } from './Factory';
 import { DetailSheet } from './DetailSheet';
@@ -115,7 +116,8 @@ export function CommandCenter({ active }: { active: boolean }) {
     return () => { es.close(); clearTimeout(t); clearInterval(poll); document.removeEventListener('visibilitychange', vis); setState({ connected: false }); };
   }, [active, b, load]);
 
-  const brands = useMemo(() => (b ? [b] : BRAND_IDS).map((id) => ({ id, name: BRANDS[id]?.name || id })), [b]);
+  const mine = useMyBrands();
+  const brands = useMemo(() => (b ? [b] : mine).map((id) => ({ id, name: BRANDS[id]?.name || id })), [b, mine]);
   const spec = useMemo(() => (snap ? buildSpec(snap, brands) : null), [snap, brands]);
 
   if (err && !snap) return <div className="empty small">Could not load the factory: {err}</div>;

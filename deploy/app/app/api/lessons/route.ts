@@ -1,5 +1,6 @@
+import { ownBrand, scope } from '@/lib/scope';
 import { q } from '@/lib/db';
-import { BRANDS, brandName, brandParam, isBrand } from '@/lib/brands';
+import { BRANDS, brandName, isBrand } from '@/lib/brands';
 import { notify } from '@/lib/notify';
 import { clientIp, rateLimit, readJsonLimited } from '@/lib/security';
 
@@ -14,9 +15,9 @@ export interface LessonProposal {
 }
 
 export async function GET(req: Request) {
-  const brand = brandParam(new URL(req.url).searchParams.get('brand'));
+  const brand = scope(req, new URL(req.url).searchParams.get('brand'));
   const lessons = await q<LessonProposal>(
-    `SELECT * FROM lesson_proposals WHERE ($1::text IS NULL OR brand = $1) ORDER BY (status = 'proposed') DESC, id DESC LIMIT 200`, [brand]);
+    `SELECT * FROM lesson_proposals WHERE (brand = ANY($1::text[])) ORDER BY (status = 'proposed') DESC, id DESC LIMIT 200`, [brand]);
   return Response.json({ lessons });
 }
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
   if (b.action === 'propose') {
     const text = String(b.text || '').split(/\s+/).join(' ').trim().slice(0, 1000);
     if (!isBrand(b.brand)) return Response.json({ error: 'pick a brand' }, { status: 400 });
+    if (!ownBrand(req, b.brand)) return Response.json({ error: 'not your brand' }, { status: 403 });
     if (!text) return Response.json({ error: 'write the rule' }, { status: 400 });
     const [row] = await q<LessonProposal>(`INSERT INTO lesson_proposals (brand, text, source) VALUES ($1,$2,'app') RETURNING *`, [b.brand, text]);
     void notify(`Lesson #${row.id} proposed for ${BRANDS[b.brand].name} (app): ${text}. Reply approve ${row.id} or reject ${row.id}.`);
@@ -36,7 +38,7 @@ export async function POST(req: Request) {
     if (!Number.isInteger(id) || id <= 0) return Response.json({ error: 'bad id' }, { status: 400 });
     const status = b.action === 'approve' ? 'approved' : 'rejected';
     const [row] = await q<LessonProposal>(
-      `UPDATE lesson_proposals SET status = $1, decided_by = 'app', decided_at = now() WHERE id = $2 AND status = 'proposed' RETURNING *`, [status, id]);
+      `UPDATE lesson_proposals SET status = $1, decided_by = 'app', decided_at = now() WHERE id = $2 AND status = 'proposed' AND brand = ANY($3::text[]) RETURNING *`, [status, id, scope(req)]);
     if (!row) return Response.json({ error: `lesson #${id} is not waiting for a decision` }, { status: 409 });
     void notify(`Lesson #${id} ${status} in the app for ${brandName(row.brand)}: ${row.text.slice(0, 200)}`);
     return Response.json({ lesson: row });

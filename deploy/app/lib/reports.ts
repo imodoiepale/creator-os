@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { q } from './db';
 import type { Brand } from './brands';
 
@@ -11,7 +12,7 @@ const JOB_SECS = `extract(epoch FROM coalesce((to_jsonb(j)->>'finished_at')::tim
   - coalesce((to_jsonb(j)->>'started_at')::timestamptz, j.created_at))::float8`;
 /** jobs j joined to its piece p and source s, so a job has a brand and a format. */
 const JOB_FROM = `jobs j LEFT JOIN pieces p ON p.id = j.piece_id LEFT JOIN sources s ON s.id = coalesce(j.source_id, p.source_id)`;
-const JOB_BRAND = `($1::text IS NULL OR coalesce(p.brand, s.brand) = $1)`;
+const JOB_BRAND = `(coalesce(p.brand, s.brand) = ANY($1::text[]))`;
 /** A number from a jsonb text field, or null when it is missing or not numeric (never throws). */
 const num = (expr: string) => `CASE WHEN (${expr}) ~ '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$' THEN (${expr})::float8 END`;
 /** UGC creator: the piece's meta.creator, else the creator folder in the source title ("Creator / file.mp4"). */
@@ -38,7 +39,7 @@ export interface Factory {
 
 type JobAgg = { k: string; queued: number; running: number; failed: number; med: number | null; last_s: number | null; last_at: string | null };
 
-export async function factory(brand: Brand | null): Promise<Factory> {
+export async function factory(brand: Scope): Promise<Factory> {
   // jobs per station: live counts, failures (7 d), median + last run time of finished jobs (30 d)
   const jobs = await q<JobAgg>(
     `WITH j AS (
@@ -64,8 +65,8 @@ export async function factory(brand: Brand | null): Promise<Factory> {
     qa_failed: number; ugc_med: number | null; ugc_last: number | null; ugc_last_at: string | null;
     copy_med: number | null; ready_med: number | null; sched_med: number | null; last_ready_at: string | null; last_posted_at: string | null;
   }>(
-    `WITH s AS (SELECT * FROM sources s WHERE ($1::text IS NULL OR s.brand = $1) AND coalesce(s.kind,'') <> 'studio'),
-          p AS (SELECT * FROM pieces p WHERE ($1::text IS NULL OR p.brand = $1)),
+    `WITH s AS (SELECT * FROM sources s WHERE (s.brand = ANY($1::text[])) AND coalesce(s.kind,'') <> 'studio'),
+          p AS (SELECT * FROM pieces p WHERE (p.brand = ANY($1::text[]))),
           ugc AS (  -- one UGC refresh = queued (stage_times) -> ready (updated_at of a piece still 'ready')
             SELECT extract(epoch FROM p.updated_at - (p.stage_times->>'queued')::timestamptz)::float8 AS secs, p.updated_at
             FROM p WHERE p.recipe = 'ugc-refresh' AND p.status = 'ready' AND p.stage_times ? 'queued'
@@ -155,7 +156,7 @@ export interface Reports {
   at: string;
 }
 
-export async function reports(brand: Brand | null, days = 30): Promise<Reports> {
+export async function reports(brand: Scope, days = 30): Promise<Reports> {
   const timings = await q<TimingRow>(
     `SELECT j.kind, coalesce(p.format, j.payload->>'format', '') AS format,
             count(*) FILTER (WHERE j.status = 'done')::int AS runs,
@@ -184,13 +185,13 @@ export async function reports(brand: Brand | null, days = 30): Promise<Reports> 
   spend.claude_usd = Math.round(spend.claude_usd * 100) / 100;
 
   const by_brand = await q<BrandStatusRow>(
-    `SELECT brand, status, count(*)::int AS n FROM pieces WHERE ($1::text IS NULL OR brand = $1) GROUP BY 1, 2 ORDER BY 1, 2`,
+    `SELECT brand, status, count(*)::int AS n FROM pieces WHERE (brand = ANY($1::text[])) GROUP BY 1, 2 ORDER BY 1, 2`,
     [brand],
   );
   // weekly output (last 8 weeks): pieces that reached ready, and pieces posted (by their post time)
   const weekly = await q<WeekRow>(
     `WITH w AS (SELECT generate_series(date_trunc('week', now()) - interval '7 weeks', date_trunc('week', now()), interval '1 week') AS week),
-          p AS (SELECT * FROM pieces WHERE ($1::text IS NULL OR brand = $1)),
+          p AS (SELECT * FROM pieces WHERE (brand = ANY($1::text[]))),
           made AS (SELECT brand, date_trunc('week', coalesce((stage_times->>'ready')::timestamptz, created_at)) AS week, count(*)::int AS n
                    FROM p WHERE status IN ('ready','approved','scheduled','posted') GROUP BY 1, 2),
           posted AS (SELECT brand, date_trunc('week', coalesce(scheduled_at, updated_at)) AS week, count(*)::int AS n
@@ -219,14 +220,14 @@ export async function reports(brand: Brand | null, days = 30): Promise<Reports> 
               FILTER (WHERE p.status IN ('approved','scheduled','posted')))[1:60], '{}') AS used,
             max(greatest(s.updated_at, coalesce(p.updated_at, s.updated_at)))::text AS last_at
      FROM sources s LEFT JOIN pieces p ON p.source_id = s.id
-     WHERE s.track = 'ugc' AND ($1::text IS NULL OR s.brand = $1)
+     WHERE s.track = 'ugc' AND (s.brand = ANY($1::text[]))
      GROUP BY 1, 2
      ORDER BY count(DISTINCT s.id) DESC, 2`,
     [brand],
   );
   // writer comparison: pieces.meta.copy = {opus:{titles,captions,ms,ok,error?}, free:{...}, picked:{title:{writer,i}, caption:{writer,i}}}
   const writers = await q<WriterRow>(
-    `WITH c AS (SELECT p.meta->'copy' AS c FROM pieces p WHERE p.meta ? 'copy' AND ($1::text IS NULL OR p.brand = $1)),
+    `WITH c AS (SELECT p.meta->'copy' AS c FROM pieces p WHERE p.meta ? 'copy' AND (p.brand = ANY($1::text[]))),
           w AS (SELECT x.writer, c.c FROM c CROSS JOIN (VALUES ('opus'), ('free')) AS x(writer))
      SELECT writer,
             count(*) FILTER (WHERE c ? writer)::int AS pieces,
@@ -241,7 +242,7 @@ export async function reports(brand: Brand | null, days = 30): Promise<Reports> 
   );
   const [wc] = await q<{ with_copy: number; picked: number }>(
     `SELECT count(*)::int AS with_copy, count(*) FILTER (WHERE p.meta->'copy' ? 'picked')::int AS picked
-     FROM pieces p WHERE p.meta ? 'copy' AND ($1::text IS NULL OR p.brand = $1)`,
+     FROM pieces p WHERE p.meta ? 'copy' AND (p.brand = ANY($1::text[]))`,
     [brand],
   );
   return { days, timings, spend, by_brand, weekly, ugc, writers: { rows: writers, ...wc }, at: new Date().toISOString() };

@@ -1,3 +1,4 @@
+import { forbidden, scope } from '@/lib/scope';
 import { ActionError, approve, reject, requestFix, retryPublish, undo } from '@/lib/pieces';
 import type { ApproveBody, UndoToken } from '@/lib/types';
 import { FIELDS, pickCopy, recopy, saveText, type Field } from '@/lib/regen';
@@ -9,11 +10,18 @@ const UUID = /^[0-9a-f-]{36}$/i;
 //                              {action:'fix', note} | {action:'undo', token} | {action:'retry'} | {action:'text', field, value}
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as { action?: string } & Record<string, unknown>;
   try {
     switch (body.action) {
-      case 'approve':
+      case 'approve': {
+        // cross-posting is only to channels of brands this user owns ("<brand>:<platform>")
+        const mine = scope(req);
+        const ch = (body.channels as unknown[] | undefined) || [];
+        if (ch.some((c) => !mine.includes(String(c).split(':')[0]))) return Response.json({ error: 'not your channel' }, { status: 403 });
+      }
         return Response.json({ ok: true, undo: await approve(id, body as unknown as ApproveBody) });
       case 'reject':
         return Response.json({ ok: true, undo: await reject(id, String(body.reason || '')) });

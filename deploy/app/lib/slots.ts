@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { brandName } from './brands';
 import { q } from './db';
 import { BRANDS, type Brand } from './brands';
@@ -176,8 +177,8 @@ export async function planDate(o: { pieceId: string; brand: Brand; slot: number 
 export const describeRoll = (r: Plan['rolled'], date: Date, tz: string) => (r ? `${r.reason}: moved to ${short(date, tz)}` : '');
 
 /** The "x/10 approved for tomorrow" strip, one per brand with active slots. */
-export async function dailySlates(brand: Brand | null): Promise<DailySlate[]> {
-  const slots = (await brandSlots()).filter((s) => s.active && (!brand || s.brand === brand));
+export async function dailySlates(brand: Scope): Promise<DailySlate[]> {
+  const slots = (await brandSlots()).filter((s) => s.active && brand.includes(s.brand));
   const brands = [...new Set(slots.map((s) => s.brand))];
   const out: DailySlate[] = [];
   for (const b of brands) {
@@ -204,8 +205,8 @@ export async function dailySlates(brand: Brand | null): Promise<DailySlate[]> {
 }
 
 /** platform_caps with what is booked today and tomorrow, per brand account. */
-export async function capUse(brand: Brand | null): Promise<CapUse[]> {
-  const caps = (await platformCaps()).filter((c) => !brand || c.brand === brand);
+export async function capUse(brand: Scope): Promise<CapUse[]> {
+  const caps = (await platformCaps()).filter((c) => brand.includes(c.brand));
   const out: CapUse[] = [];
   for (const c of caps) {
     const tz = await brandTz(c.brand);

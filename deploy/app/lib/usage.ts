@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { q } from './db';
 
 // Usage meter (schema.sql usage_events + usage_budgets). recordUsage() is called after every paid call the app
@@ -35,9 +36,9 @@ export interface MeterProvider { provider: string; usd: number; budget: number |
 export interface Meter { providers: MeterProvider[]; usd_today: number; tokens_per_min: number; gpu_s_today: number; at: string }
 
 /** Today (UTC day) per provider vs its daily budget, plus tokens in the last 10 minutes as a rate. */
-export async function meter(brand: string | null): Promise<Meter> {
+export async function meter(brand: Scope): Promise<Meter> {
   const rows = await q<MeterProvider>(
-    `WITH u AS (SELECT * FROM usage_events WHERE ts >= date_trunc('day', now()) AND ($1::text IS NULL OR brand = $1))
+    `WITH u AS (SELECT * FROM usage_events WHERE ts >= date_trunc('day', now()) AND (brand = ANY($1::text[])))
      SELECT coalesce(u.provider, b.provider) AS provider, coalesce(sum(u.usd), 0)::float8 AS usd, max(b.daily_usd)::float8 AS budget,
             coalesce(sum(u.tokens_in + u.tokens_out), 0)::float8 AS tokens, coalesce(sum(u.gpu_s), 0)::float8 AS gpu_s,
             coalesce(sum(u.chars), 0)::float8 AS chars, count(u.id)::int AS calls
@@ -47,7 +48,7 @@ export async function meter(brand: string | null): Promise<Meter> {
   );
   const [r] = await q<{ t: number }>(
     `SELECT coalesce(sum(tokens_in + tokens_out), 0)::float8 / 10 AS t FROM usage_events
-     WHERE ts > now() - interval '10 minutes' AND ($1::text IS NULL OR brand = $1)`, [brand]);
+     WHERE ts > now() - interval '10 minutes' AND (brand = ANY($1::text[]))`, [brand]);
   return {
     providers: rows,
     usd_today: rows.reduce((a, p) => a + p.usd, 0),

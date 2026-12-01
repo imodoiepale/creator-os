@@ -1,5 +1,6 @@
 'use client';
-import { BRAND_IDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
+import { DEFAULT_BRAND, isBrand } from '@/lib/brands';
+import { useMyBrands } from './me';
 import { useNav } from './nav';
 import { useEffect, useState } from 'react';
 import type { Storyline } from '@/lib/storylines';
@@ -54,7 +55,9 @@ export function StudioHome() {
     const t = setInterval(load, 20_000);
     return () => clearInterval(t);
   }, [notify, current]);
+  const mine = useMyBrands();
   useEffect(() => { setBrand(isBrand(current) ? current : DEFAULT_BRAND); }, [current]);
+  useEffect(() => { if (mine.length && !mine.includes(brand)) setBrand(mine[0]); }, [mine, brand]);
 
   const create = async (ai: boolean) => {
     setBusy(ai ? 'ai' : 'blank');
@@ -114,7 +117,7 @@ export function StudioHome() {
         <h2 className="card-h"><IconCarousel size={22} /> New carousel</h2>
         <label className="lbl">For</label>
         <div className="brand-pick">
-          {BRAND_IDS.map((b) => (
+          {mine.map((b) => (
             <button key={b} className={`brand-opt ${brand === b ? 'on' : ''}`} onClick={() => { setBrand(b); const own = data?.storylines.find((s) => s.brand === b); if (own) setStoryline(own.id); }}>
               <BrandAvatar brand={b} size={30} />
               <span><b>{BRANDS[b].name}</b><i>{BRANDS[b].handle}</i></span>

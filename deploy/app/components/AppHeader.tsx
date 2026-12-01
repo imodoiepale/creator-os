@@ -1,5 +1,5 @@
 'use client';
-import { BRAND_IDS } from '@/lib/brands';
+import { useMyBrands } from './me';
 import { useRef, useState, type ReactNode } from 'react';
 import { useNav } from './nav';
 import { AnimatePresence } from 'motion/react';
@@ -43,9 +43,10 @@ export function AppHeader({ title, sub, right }: { title?: string; sub?: ReactNo
 }
 
 export function AccountSheet({ current, onPick, onClose }: { current: BrandFilter; onPick: (b: BrandFilter) => void; onClose: () => void }) {
+  const mine = useMyBrands();
   const rows: { id: BrandFilter; name: string; sub: string }[] = [
     { id: 'all', name: 'All accounts', sub: 'Everything from every brand' },
-    ...BRAND_IDS.map((b) => ({ id: b, name: BRANDS[b].name, sub: `${BRANDS[b].handle} · ${BRANDS[b].tagline}` })),
+    ...mine.map((b) => ({ id: b, name: BRANDS[b].name, sub: `${BRANDS[b].handle} · ${BRANDS[b].tagline}` })),
   ];
   return (
     <Sheet title="Accounts" onClose={onClose}>

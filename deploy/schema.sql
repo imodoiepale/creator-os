@@ -270,3 +270,12 @@ DROP TRIGGER IF EXISTS creator_notify ON jobs;
 CREATE TRIGGER creator_notify AFTER INSERT OR UPDATE OF status ON jobs FOR EACH ROW EXECUTE FUNCTION creator_notify();
 DROP TRIGGER IF EXISTS creator_notify ON usage_events;
 CREATE TRIGGER creator_notify AFTER INSERT ON usage_events FOR EACH ROW EXECUTE FUNCTION creator_notify();
+
+-- Per-user sessions (app/lib/scope.ts): which signed-in user a push subscription belongs to, so a brand's
+-- notifications only reach people who own that brand (brands.json owners / APP_ADMINS). Re-runnable.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint text PRIMARY KEY, keys jsonb NOT NULL,
+  brand text DEFAULT 'all' CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'), user_agent text,
+  created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0
+);
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS app_user text;

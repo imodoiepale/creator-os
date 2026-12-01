@@ -20,6 +20,7 @@ export interface BrandInfo {
   drafterNote?: string; // extra drafter system text; {handle} is replaced
   voice?: string; // who the brand is, for regenerated copy (lib/regen.ts)
   tracks?: ('camera' | 'screen')[]; // sources come as paired camera + screen recordings (watcher inboxes, Recorder, uploads)
+  owners?: string[]; // APP_USERS names who see this brand in the app (lib/scope.ts); admins: APP_ADMINS
 }
 
 // NEXT_PUBLIC_* must be read literally to be inlined client-side.

@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { q } from '@/lib/db';
 import { getObject } from '@/lib/storage';
 
@@ -6,8 +7,10 @@ import { getObject } from '@/lib/storage';
 export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return new Response('bad id', { status: 400 });
   const [p] = await q<{ thumb_key: string | null }>('SELECT thumb_key FROM pieces WHERE id = $1', [id]);
   if (!p?.thumb_key) return new Response('not found', { status: 404 });

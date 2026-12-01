@@ -1,7 +1,6 @@
-import { DEFAULT_BRAND } from '@/lib/brands';
+import { ownBrand, scope } from '@/lib/scope';
 import { createDraft, listStudio } from '@/lib/studio';
 import { STORYLINES } from '@/lib/storylines';
-import { brandParam } from '@/lib/brands';
 import { draftCarousel, draftToSlides, drafterAvailable } from '@/lib/drafter';
 
 export const dynamic = 'force-dynamic';
@@ -9,12 +8,13 @@ export const maxDuration = 300;
 
 // GET: storylines + drafts. POST {storyline, topic, brief?, ai?: boolean} -> new draft (Claude-written if ai).
 export async function GET(req: Request) {
-  return Response.json({ storylines: STORYLINES, drafts: await listStudio(brandParam(new URL(req.url).searchParams.get('brand'))), ai: drafterAvailable() });
+  return Response.json({ storylines: STORYLINES, drafts: await listStudio(scope(req, new URL(req.url).searchParams.get('brand'))), ai: drafterAvailable() });
 }
 
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { storyline?: string; topic?: string; brief?: string; ai?: boolean; brand?: string };
-  const brand = brandParam(b.brand) || DEFAULT_BRAND;
+  const brand = ownBrand(req, b.brand || scope(req)[0]);
+  if (!brand) return Response.json({ error: 'not your brand' }, { status: 403 });
   const storyline = b.storyline || STORYLINES[0].id;
   const topic = (b.topic || '').trim().slice(0, 200);
   try {

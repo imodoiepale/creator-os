@@ -15,6 +15,7 @@
     "prebuild": "node -e \"try{require('fs').copyFileSync('../brands.json','brands.json')}catch{}\"",
     "check:brands": "node scripts/check-brands.mjs",
     "check:command": "node scripts/check-command.mjs",
+    "check:scope": "node scripts/check-scope.mjs",
     "check:postiz-keys": "node scripts/check-postiz-keys.mjs"
   },
   "dependencies": {

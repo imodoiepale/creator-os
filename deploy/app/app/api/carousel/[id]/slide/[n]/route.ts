@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { q } from '@/lib/db';
 import { normalizeSlides, renderOne } from '@/lib/carousel';
 import { isSlideKey } from '@/lib/security';
@@ -10,6 +11,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string; n: string }> }) {
   const { id, n } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response('bad id', { status: 400 });
   const [row] = await q<{ slides: Slides | null; brand: string }>(`SELECT slides, brand FROM pieces WHERE id=$1`, [id]);
   const slides = row?.slides ? normalizeSlides(row.slides) : null;

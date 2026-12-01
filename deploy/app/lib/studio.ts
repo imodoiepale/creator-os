@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { DEFAULT_BRAND } from '@/lib/brands';
 import { q } from './db';
 import { mediaUrl } from './storage';
@@ -30,10 +31,10 @@ const COLS = `p.id, p.brand, p.title, p.hook, p.caption, coalesce(p.hashtags,'{}
   coalesce(p.qa->>'studio_draft','false') = 'true' AS draft, p.qa->>'render_error' AS render_error, s.title AS source_title,
   CASE WHEN p.status = 'qa_failed' THEN p.qa->'issues' END AS qa_issues, CASE WHEN p.status = 'qa_failed' THEN p.qa->'slides' END AS qa_slides`;
 
-export async function listStudio(brand: Brand | null = null): Promise<StudioPiece[]> {
+export async function listStudio(brand: Scope): Promise<StudioPiece[]> {
   const rows = await q<StudioPiece & { thumb_key: string | null }>(
     `SELECT ${COLS} FROM pieces p JOIN sources s ON s.id = p.source_id
-     WHERE p.format='4x5' AND p.status IN ('planned','fix_requested','qa_failed') AND ($1::text IS NULL OR p.brand = $1)
+     WHERE p.format='4x5' AND p.status IN ('planned','fix_requested','qa_failed') AND (p.brand = ANY($1::text[]))
      ORDER BY p.updated_at DESC LIMIT 100`,
     [brand],
   );

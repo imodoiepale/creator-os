@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { q } from './db';
 import { factory, type Factory, type StationId } from './reports';
 import { meter, type Meter } from './usage';
@@ -21,13 +22,13 @@ export interface Command { factory: Factory; meter: Meter; kpis: Kpis; alerts: A
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function command(brand: Brand | null): Promise<Command> {
+export async function command(brand: Scope): Promise<Command> {
   const [f, m] = await Promise.all([factory(brand), meter(brand)]);
   const [k] = await q<Omit<Kpis, 'ready' | 'usd_today'> & { jobs_24h: number; failed_24h: number }>(
     `SELECT
-       (SELECT count(*) FROM pieces p WHERE ($1::text IS NULL OR p.brand = $1) AND (p.stage_times->>'ready')::timestamptz >= date_trunc('day', now()))::int AS made_today,
-       (SELECT nullif(count(*), 0) FROM brand_slots b WHERE b.active AND ($1::text IS NULL OR b.brand = $1))::int AS target_today,
-       (SELECT count(*) FROM pieces p WHERE ($1::text IS NULL OR p.brand = $1) AND p.status = 'posted' AND p.updated_at >= date_trunc('day', now()))::int AS posted_today,
+       (SELECT count(*) FROM pieces p WHERE (p.brand = ANY($1::text[])) AND (p.stage_times->>'ready')::timestamptz >= date_trunc('day', now()))::int AS made_today,
+       (SELECT nullif(count(*), 0) FROM brand_slots b WHERE b.active AND (b.brand = ANY($1::text[])))::int AS target_today,
+       (SELECT count(*) FROM pieces p WHERE (p.brand = ANY($1::text[])) AND p.status = 'posted' AND p.updated_at >= date_trunc('day', now()))::int AS posted_today,
        (SELECT count(*) FROM jobs j WHERE j.updated_at > now() - interval '24 hours' AND j.status IN ('done','failed'))::int AS jobs_24h,
        (SELECT count(*) FROM jobs j WHERE j.updated_at > now() - interval '24 hours' AND j.status = 'failed')::int AS failed_24h`,
     [brand],
@@ -40,39 +41,39 @@ export async function command(brand: Brand | null): Promise<Command> {
   return { factory: f, meter: m, kpis, alerts: await alerts(brand, m), world: await worldData(brand), at: new Date().toISOString() };
 }
 
-async function worldData(brand: Brand | null): Promise<WorldData> {
+async function worldData(brand: Scope): Promise<WorldData> {
   const [posted_7d, thumbs, views_weekly, [l]] = await Promise.all([
     q<{ platform: string; n: number }>(
       `SELECT pl AS platform, count(*)::int AS n FROM pieces p, unnest(p.platforms) pl
-       WHERE p.status = 'posted' AND p.updated_at > now() - interval '7 days' AND ($1::text IS NULL OR p.brand = $1) GROUP BY 1 ORDER BY 2 DESC`, [brand]),
+       WHERE p.status = 'posted' AND p.updated_at > now() - interval '7 days' AND (p.brand = ANY($1::text[])) GROUP BY 1 ORDER BY 2 DESC`, [brand]),
     q<{ id: string; title: string | null }>(
       `SELECT id, title FROM pieces p WHERE thumb_key IS NOT NULL AND status IN ('ready','approved','scheduled','posted')
-       AND ($1::text IS NULL OR p.brand = $1) ORDER BY updated_at DESC LIMIT 12`, [brand]),
+       AND (p.brand = ANY($1::text[])) ORDER BY updated_at DESC LIMIT 12`, [brand]),
     q<{ week: string; views: number; posts: number }>(
       `WITH w AS (SELECT generate_series(date_trunc('week', now()) - interval '7 weeks', date_trunc('week', now()), interval '1 week') AS week),
             v AS (SELECT m.piece_id, max(m.value) AS views FROM post_metrics m WHERE m.metric = 'views' GROUP BY 1)
        SELECT to_char(w.week, 'YYYY-MM-DD') AS week, coalesce(sum(v.views), 0)::float8 AS views, count(p.id)::int AS posts
-       FROM w LEFT JOIN pieces p ON date_trunc('week', p.created_at) = w.week AND p.status = 'posted' AND ($1::text IS NULL OR p.brand = $1)
+       FROM w LEFT JOIN pieces p ON date_trunc('week', p.created_at) = w.week AND p.status = 'posted' AND (p.brand = ANY($1::text[]))
        LEFT JOIN v ON v.piece_id = p.id GROUP BY w.week ORDER BY w.week`, [brand]),
-    q<{ n: number }>(`SELECT count(*)::int AS n FROM lesson_proposals WHERE status IN ('approved','committed') AND ($1::text IS NULL OR brand = $1)`, [brand]),
+    q<{ n: number }>(`SELECT count(*)::int AS n FROM lesson_proposals WHERE status IN ('approved','committed') AND (brand = ANY($1::text[]))`, [brand]),
   ]);
   return { posted_7d, thumbs, views_weekly, lessons: l?.n ?? 0 };
 }
 
 /** What needs a look: failed jobs (24 h), QA failures, jobs running far past their ETA, budgets at 80 / 100 %. */
-async function alerts(brand: Brand | null, m: Meter): Promise<Alert[]> {
+async function alerts(brand: Scope, m: Meter): Promise<Alert[]> {
   const rows = await q<{ id: string; kind: string; what: string; at: string | null; level: 'bad' | 'warn' }>(
     `SELECT * FROM (
        SELECT 'job:' || j.id AS id, j.kind, coalesce(left(j.result->>'error', 140), 'failed') AS what, j.updated_at::text AS at, 'bad' AS level
        FROM jobs j LEFT JOIN pieces p ON p.id = j.piece_id LEFT JOIN sources s ON s.id = coalesce(j.source_id, p.source_id)
-       WHERE j.status = 'failed' AND j.updated_at > now() - interval '24 hours' AND ($1::text IS NULL OR coalesce(p.brand, s.brand) = $1)
+       WHERE j.status = 'failed' AND j.updated_at > now() - interval '24 hours' AND (coalesce(p.brand, s.brand) = ANY($1::text[]))
        UNION ALL
        SELECT 'piece:' || p.id, 'qa', coalesce(p.title, p.recipe) || ' failed QA', p.updated_at::text, 'bad'
-       FROM pieces p WHERE p.status = 'qa_failed' AND p.updated_at > now() - interval '7 days' AND ($1::text IS NULL OR p.brand = $1)
+       FROM pieces p WHERE p.status = 'qa_failed' AND p.updated_at > now() - interval '7 days' AND (p.brand = ANY($1::text[]))
        UNION ALL
        SELECT 'job:' || j.id, j.kind, 'running ' || round(extract(epoch FROM now() - j.started_at) / 60) || ' min, past its ETA', j.started_at::text, 'warn'
        FROM jobs j LEFT JOIN pieces p ON p.id = j.piece_id LEFT JOIN sources s ON s.id = coalesce(j.source_id, p.source_id)
-       WHERE j.status = 'running' AND j.eta_at < now() - interval '15 minutes' AND ($1::text IS NULL OR coalesce(p.brand, s.brand) = $1)
+       WHERE j.status = 'running' AND j.eta_at < now() - interval '15 minutes' AND (coalesce(p.brand, s.brand) = ANY($1::text[]))
      ) a ORDER BY at DESC NULLS LAST LIMIT 30`,
     [brand],
   );
@@ -119,15 +120,15 @@ const usageCost = (where: string, params: unknown[], group = `provider || coales
      FROM usage_events WHERE ${where} GROUP BY 1 ORDER BY 2 DESC LIMIT 40`, params);
 const fmtErr = (r: { result?: { error?: string; log_tail?: string } | null }) => String(r.result?.error || r.result?.log_tail || '').slice(-600);
 
-export async function detail(d: string, brand: Brand | null): Promise<Detail | null> {
+export async function detail(d: string, brand: Scope): Promise<Detail | null> {
   const [kind, id = ''] = d.split(/:(.*)/s);
   const base = { d, overview: [] as [string, string][], items: { cols: [] as string[], rows: [] as (string | number | null)[][] }, timeline: [] as Detail['timeline'], cost: [] as Detail['cost'], logs: [] as Detail['logs'] };
 
   if (kind === 'station' && id in STATION_SQL) {
     const st = STATION_SQL[id as StationId];
     const bw = st.from === 'jobs'
-      ? `($1::text IS NULL OR coalesce((SELECT brand FROM pieces WHERE id = x.piece_id), (SELECT brand FROM sources WHERE id = x.source_id)) = $1)`
-      : `($1::text IS NULL OR x.brand = $1)`;
+      ? `(coalesce((SELECT brand FROM pieces WHERE id = x.piece_id), (SELECT brand FROM sources WHERE id = x.source_id)) = ANY($1::text[]))`
+      : `(x.brand = ANY($1::text[]))`;
     const live = st.from === 'jobs' ? ` AND (x.status IN ('queued','running') OR x.updated_at > now() - interval '24 hours')` : '';
     const rows = await q<{ id: string; label: string; status: string; at: string; result: { error?: string; log_tail?: string } | null }>(
       `SELECT x.id, ${st.from === 'jobs' ? `x.kind` : st.from === 'sources' ? `x.title` : `coalesce(x.title, x.recipe)`} AS label, x.status,
@@ -140,12 +141,12 @@ export async function detail(d: string, brand: Brand | null): Promise<Detail | n
       overview: [['Items here', String(rows.filter((r) => !['done', 'failed'].includes(r.status)).length)], ['Failed (shown)', String(rows.filter((r) => r.status === 'failed').length)]],
       items: { cols: ['Item', 'Status', 'Updated'], rows: rows.map((r) => [r.label, r.status, r.at]), d: rows.map((r) => `${ref}:${r.id}`) },
       timeline: rows.slice(0, 40).map((r) => ({ at: r.at, text: `${r.label} → ${r.status}` })),
-      cost: kinds.length ? await usageCost(`kind = ANY($1) AND ts > now() - interval '7 days' AND ($2::text IS NULL OR brand = $2)`, [kinds, brand]) : [],
+      cost: kinds.length ? await usageCost(`kind = ANY($1) AND ts > now() - interval '7 days' AND (brand = ANY($2::text[]))`, [kinds, brand]) : [],
       logs: rows.filter((r) => r.status === 'failed').map((r) => ({ at: r.at, text: fmtErr(r) })),
     };
   }
 
-  if (kind === 'brand' && /^[a-z0-9-]{1,32}$/.test(id)) {
+  if (kind === 'brand' && brand.includes(id)) {
     const rows = await q<{ id: string; title: string | null; recipe: string; status: string; format: string; at: string }>(
       `SELECT id, title, recipe, status, format, updated_at::text AS at FROM pieces WHERE brand = $1 ORDER BY updated_at DESC LIMIT 200`, [id]);
     const by = await q<{ status: string; n: number }>(`SELECT status, count(*)::int AS n FROM pieces WHERE brand = $1 GROUP BY 1 ORDER BY 2 DESC`, [id]);
@@ -165,7 +166,7 @@ export async function detail(d: string, brand: Brand | null): Promise<Detail | n
   if (kind === 'landmark' && /^[a-z0-9-]{1,32}$/.test(id)) {
     const uses = await q<{ ts: string; kind: string; model: string | null; brand: string | null; tokens: number; gpu_s: number; chars: number; usd: number; est: boolean }>(
       `SELECT ts::text, kind, model, brand, (tokens_in + tokens_out)::float8 AS tokens, gpu_s::float8, chars, usd::float8, est
-       FROM usage_events WHERE provider = $1 AND ($2::text IS NULL OR brand = $2) ORDER BY ts DESC LIMIT 200`, [id, brand]);
+       FROM usage_events WHERE provider = $1 AND (brand = ANY($2::text[])) ORDER BY ts DESC LIMIT 200`, [id, brand]);
     const [b] = await q<{ daily_usd: number }>(`SELECT daily_usd::float8 FROM usage_budgets WHERE provider = $1`, [id]);
     const kinds = PROVIDER_KINDS[id] || [];
     const today = uses.filter((u) => u.ts >= new Date().toISOString().slice(0, 10)).reduce((a, u) => a + u.usd, 0);
@@ -174,15 +175,19 @@ export async function detail(d: string, brand: Brand | null): Promise<Detail | n
       overview: [['Spend today', `$${today.toFixed(2)}`], ['Daily budget', b ? `$${b.daily_usd.toFixed(2)}` : '—'], ['Calls (shown)', String(uses.length)]],
       items: { cols: ['When', 'Kind', 'Model', 'Brand', 'Tokens', 'GPU s', 'USD'], rows: uses.map((u) => [u.ts, u.kind, u.model, u.brand, u.tokens, u.gpu_s, Number(u.usd.toFixed(4))]) },
       timeline: uses.slice(0, 40).map((u) => ({ at: u.ts, text: `${u.kind}${u.model ? ` · ${u.model}` : ''} · $${u.usd.toFixed(4)}${u.est ? ' (est.)' : ''}` })),
-      cost: await usageCost(`provider = $1 AND ts > now() - interval '14 days' AND ($2::text IS NULL OR brand = $2)`, [id, brand], `to_char(ts, 'YYYY-MM-DD')`),
+      cost: await usageCost(`provider = $1 AND ts > now() - interval '14 days' AND (brand = ANY($2::text[]))`, [id, brand], `to_char(ts, 'YYYY-MM-DD')`),
       logs: kinds.length ? (await q<{ at: string; result: { error?: string } | null }>(
-        `SELECT updated_at::text AS at, result FROM jobs WHERE status = 'failed' AND kind = ANY($1) ORDER BY updated_at DESC LIMIT 30`, [kinds])).map((r) => ({ at: r.at, text: fmtErr(r) })) : [],
+        `SELECT j.updated_at::text AS at, j.result FROM jobs j LEFT JOIN pieces p ON p.id = j.piece_id LEFT JOIN sources s ON s.id = coalesce(j.source_id, p.source_id)
+         WHERE j.status = 'failed' AND j.kind = ANY($1) AND coalesce(p.brand, s.brand) = ANY($2::text[]) ORDER BY j.updated_at DESC LIMIT 30`, [kinds, brand])).map((r) => ({ at: r.at, text: fmtErr(r) })) : [],
     };
   }
 
   if ((kind === 'piece' || kind === 'source' || kind === 'job') && UUID.test(id)) {
     const table = kind === 'piece' ? 'pieces' : kind === 'source' ? 'sources' : 'jobs';
-    const [row] = await q<Record<string, unknown>>(`SELECT to_jsonb(x) AS r FROM ${table} x WHERE id = $1`, [id]);
+    // only inside the user's brands (a job's brand is its piece's or source's)
+    const owner = kind === 'job'
+      ? `coalesce((SELECT brand FROM pieces WHERE id = x.piece_id), (SELECT brand FROM sources WHERE id = x.source_id))` : 'x.brand';
+    const [row] = await q<Record<string, unknown>>(`SELECT to_jsonb(x) AS r FROM ${table} x WHERE id = $1 AND ${owner} = ANY($2::text[])`, [id, brand]);
     if (!row) return null;
     const r = row.r as Record<string, unknown>;
     const keep = ['status', 'brand', 'kind', 'format', 'recipe', 'title', 'attempts', 'created_at', 'updated_at', 'eta_at', 'runpod_id', 'source_id', 'piece_id'];

@@ -1,4 +1,4 @@
-import { brandParam } from '@/lib/brands';
+import { ownBrand, scope } from '@/lib/scope';
 import { command } from '@/lib/command';
 
 // GET /api/command[?brand=..] -> Factory -> Live snapshot: stations, usage meter, KPIs, alerts. Read-only; auth by middleware.
@@ -6,5 +6,5 @@ import { command } from '@/lib/command';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  return Response.json(await command(brandParam(new URL(req.url).searchParams.get('brand'))));
+  return Response.json(await command(scope(req, new URL(req.url).searchParams.get('brand'))));
 }

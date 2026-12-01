@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { hermesConfigured } from '@/lib/hermes';
 import { ActionError } from '@/lib/pieces';
 import { thumbVariations, useThumb } from '@/lib/thumbs';
@@ -13,6 +14,8 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const b = (await req.json().catch(() => ({}))) as { mode?: string; quote?: boolean; confirm_credits?: number; use?: string; hint?: string };
   try {
