@@ -249,8 +249,20 @@ class Watcher:
             "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()", (key, value))
 
     # one pass --------------------------------------------------------------
+    def ugc_subfolders(self) -> None:
+        """A UGC inbox holds one folder per creator: each becomes an inbox too, labelled with the creator."""
+        self.creator = getattr(self, "creator", {})
+        for folder, label in list(self.inboxes.items()):
+            if not label.endswith(":ugc") or folder in self.creator:
+                continue
+            for f in self.drive.list_folder(folder):
+                if f.get("mimeType") == "application/vnd.google-apps.folder" and f["id"] not in self.inboxes:
+                    self.inboxes[f["id"]] = label
+                    self.creator[f["id"]] = f.get("name") or ""
+
     def poll(self) -> int:
         n = 0
+        self.ugc_subfolders()
         if self.state("drive_page_token") is None:
             # first run ever: remember where "now" is; the backfill below catches what is already there
             self.set_state("drive_page_token", self.drive.start_page_token())
@@ -280,6 +292,9 @@ class Watcher:
     def ingest(self, f: dict, label: str, resume: bool = False) -> int:
         brand, _, track = label.partition(":")   # "dan" | "depthme" | "james:camera" | "james:screen"
         fid, name = f["id"], f.get("name") or f["id"]
+        who = next((getattr(self, "creator", {}).get(p) for p in f.get("parents") or [] if getattr(self, "creator", {}).get(p)), None)
+        if who and track == "ugc" and not name.startswith(who + " / "):
+            name = f"{who} / {name}"
         ext = Path(name).suffix.lower() or ".mp4"
         dur = None
         if f.get("videoMediaMetadata", {}).get("durationMillis"):
