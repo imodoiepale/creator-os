@@ -116,7 +116,7 @@ COPY deploy/runpod/handler.py /opt/dan-engine/deploy/runpod/handler.py
 # Compatibility: the engine's tools hard-code Mac paths (ffmpeg in ~/.local/bin, the repo, the HUB, the editor venv).
 # The same paths exist here as links, so tools and bundle scripts run unchanged. library/<x> -> /assets/<x>.
 ARG MAC_HOME=/Users/aktorking
-RUN for d in /assets/*; do ln -sfn "$d" /opt/dan-engine/library/; done \
+RUN mkdir -p /opt/dan-engine/library && for d in /assets/*; do [ -e "$d" ] && ln -sfn "$d" /opt/dan-engine/library/; done; true \
  && for h in /root "$MAC_HOME"; do mkdir -p "$h/.local/bin" \
       && ln -sf /usr/local/bin/ffmpeg "$h/.local/bin/ffmpeg" && ln -sf /usr/local/bin/ffprobe "$h/.local/bin/ffprobe" \
       && mkdir -p "$h/.ai-video-editor/venv/bin" && ln -sf /opt/venv/bin/python "$h/.ai-video-editor/venv/bin/python" \
