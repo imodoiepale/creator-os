@@ -129,8 +129,10 @@ export async function pickCopy(id: string, field: 'title' | 'caption', writer: '
   if (!Number.isInteger(i) || !opts[i]) throw new ActionError('that option does not exist', 400);
   const out = await saveText(id, field, opts[i]);
   if (field === 'caption' && copy[writer]?.hashtags?.length) await saveText(id, 'hashtags', copy[writer]!.hashtags!.map((h) => h.replace(/^#/, '')));
-  await q(`UPDATE pieces SET meta = jsonb_set(coalesce(meta,'{}'), '{copy,picked,${field}}', $2::jsonb, true) WHERE id = $1`,
-    [id, JSON.stringify({ writer, i, at: new Date().toISOString() })]);
+  await q(
+    `UPDATE pieces SET meta = coalesce(meta,'{}') || jsonb_build_object('copy', coalesce(meta->'copy','{}')
+       || jsonb_build_object('picked', coalesce(meta->'copy'->'picked','{}') || jsonb_build_object($3::text, $2::jsonb))) WHERE id = $1`,
+    [id, JSON.stringify({ writer, i, at: new Date().toISOString() }), field]);
   return out;
 }
 
