@@ -278,19 +278,21 @@ def cmd_slots(a, db, st):
 
 
 def cmd_submit_tts(a, db, st):
-    """CONTRACTS "DepthMe 10-a-day": a `tts` GPU job renders DepthMe's chosen ElevenLabs voice (never a user's
-    cloned voice) with word timings. The worker reads ELEVENLABS_API_KEY / DEPTHME_VOICE_ID from its own secrets."""
+    """CONTRACTS "DepthMe 10-a-day": a `tts` GPU job narrates with the brand's Fish Audio voice (brands.json fishVoiceId,
+    model drama-3; never a DepthMe app user's cloned voice) with word timings. Keys live in the worker's own secrets."""
     piece = db.execute("SELECT * FROM pieces WHERE id=%s", (a.piece,)).fetchone()
     if not piece:
         die(f"no piece {a.piece}")
-    if piece["brand"] != "depthme":
-        die("tts is DepthMe's voice only; Dan's pieces use his own recorded voice")
+    brand = _load_brands().get(piece["brand"], {})
+    voice = a.voice_id or brand.get("fishVoiceId")  # Fish Audio voice (drama-3); DepthMe falls back to the worker default
+    if piece["brand"] != "depthme" and not voice:
+        die(f"no narration voice for brand {piece['brand']}: set fishVoiceId in deploy/brands.json")
     text = " ".join(Path(a.text_file).read_text().split())
     if not text:
         die("empty voice text")
     pid, job_id = str(piece["id"]), str(uuid.uuid4())
     job = {"job_id": job_id, "kind": "tts", "piece_id": pid, "source_id": str(piece["source_id"]),
-           "inputs": [], "entry": None, "tts": {"text": text, **({"voice_id": a.voice_id} if a.voice_id else {})},
+           "inputs": [], "entry": None, "tts": {"text": text, **({"voice_id": voice} if voice else {})},
            "outputs": [{"path": f"out/{f}", "r2_key": f"pieces/{pid}/{f}"} for f in TTS_FILES],
            "env": {}, "timeout_s": 600}
     payload = {**job, "bundle_key": None, "plan_job_id": os.environ.get("DAN_JOB_ID")}
