@@ -14,15 +14,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WEIGHTS = HERE / "weights.json"
 DEFAULTS = {"strategies": {s: {"weight": 1.0, "approved": 0, "rejected": 0} for s in
-                           ("hook-first", "talking-head-hold", "broll-on-silence", "walk-and-talk", "screen-split")},
+                           ("hook-first", "talking-head-hold", "broll-on-silence", "walk-and-talk", "screen-split", "face-opinion")},
             "params": {"win_min": 70, "win_max": 100, "cut_gap": 0.8, "max_pieces": 30, "min_score": 1.5,
-                       "hook_w": 1.0, "broll_n": 2},
+                       "hook_w": 1.0, "broll_n": 2, "dur_min": 60, "dur_max": 90, "outro_s": 3.73},
             "updated": None, "seen": 0}
 BANNED = re.compile(r"\b(mit|ait|meditation instructor training|luang pi duke)\b", re.I)
 HOOK = re.compile(r"\b(why|how|what|you|your|never|always|secret|truth|stop|nobody|most people|real|problem|mistake)\b", re.I)
 CLOSE = re.compile(r"(so yeah|thank you|remember|that's why|that is why|the key is|just try|in the end|this is how)", re.I)
 FILLER = re.compile(r"^(um+|uh+|erm|like|you know)$", re.I)
 OUTRO_S = 3.73
+# per-brand overrides of DEFAULTS["params"] (james-shorts: 20-60 s stretches, 2.6 s EPALE end card, 3-10 pieces)
+BRAND_PARAMS = {"james": {"win_min": 20, "win_max": 60, "dur_min": 20, "dur_max": 62.6, "outro_s": 2.6,
+                          "max_pieces": 10, "cut_gap": 0.6, "broll_n": 0}}
+UI = re.compile(r"\b(tap|click|open|press|select|scroll|type|swipe|settings|button|menu|app|screen|search|toggle|"
+                r"install|download|link|tab|chrome|extension|page|go to|here)\b", re.I)
+UI_BOTTOM = re.compile(r"\b(keyboard|save|send|done|bottom|submit)\b", re.I)
 # a thought never starts on a continuation word or ends on a dangling one (unpunctuated whisper text)
 BAD_START = re.compile(r"^(but|and|or|so|because|that's|that|which|then|might|it|this|also)\b", re.I)
 BAD_END = re.compile(r"\b(but|and|or|the|a|to|of|because|so|that|if|is|your|my|it|with|for|in|like)$", re.I)
@@ -114,7 +120,14 @@ def pick_strategy(sig, pause_share, hook_pulled, paired=False):
     return "talking-head-hold", f"face {sig['skin']}, motion {sig['motion']}"
 
 
-def plan(words, fr, W, brand="dan", paired=False):
+def plan(words, fr, W, brand="dan", paired=False, pair=None):
+    """pair: james-intake pair.json (lag_s, span.camera_in/out, camera_only). Windows stay inside the shared span."""
+    pair = pair or {}
+    span = pair.get("span") or {}
+    if pair and not pair.get("camera_only"):
+        paired = True
+        lo, hi = span.get("camera_in", 0), span.get("camera_out", 1e9)
+        words = [w for w in words if lo <= w[0] and w[1] <= hi]
     P, S = W["params"], W["strategies"]
     sents = sentences(words)
     cands = []
@@ -135,7 +148,7 @@ def plan(words, fr, W, brand="dan", paired=False):
             ws = [w for w in words if s0[0] <= w[0] < sents[j][1]]
             spoken = sum(w[1] - w[0] for w in ws)
             cut_s = sum(y[0] - x[1] - 0.3 for x, y in zip(ws, ws[1:]) if y[0] - x[1] > P["cut_gap"])
-            if not 60 <= dur - cut_s + OUTRO_S <= 90:   # hard gate: 60-90 s with the outro
+            if not P["dur_min"] <= dur - cut_s + P["outro_s"] <= P["dur_max"]:   # hard gate, outro/end card included
                 continue
             pause_share = 1 - spoken / dur
             wpm = len(ws) / dur * 60
@@ -149,7 +162,12 @@ def plan(words, fr, W, brand="dan", paired=False):
             density = max(0, 1.5 - abs(wpm - 150) / 60) - filler * 5
             sig = window_signals(fr, s0[0], sents[j][1])
             visual = (0.5 if sig["skin"] >= 0.08 else 0) + (0.5 if 60 <= sig["luma"] <= 200 else 0)
-            strat, why = pick_strategy(sig, pause_share, pulled, paired)
+            if paired:
+                ui = sum(bool(UI.search(x[2])) for x in body) / len(body)
+                strat, why = ("screen-split", f"UI words in {ui:.0%} of sentences") if ui >= 0.25 else \
+                    ("face-opinion", f"UI words in {ui:.0%} of sentences")
+            else:
+                strat, why = pick_strategy(sig, pause_share, pulled, paired)
             score = S[strat]["weight"] * (hook + close + density + visual)
             cands.append({"a": s0[0], "b": sents[j][1], "score": round(score, 2), "strategy": strat, "why": why,
                           "hook": body[best] if pulled else s0, "pulled": pulled, "sig": sig, "end": sents[j][2],
@@ -162,10 +180,29 @@ def plan(words, fr, W, brand="dan", paired=False):
         if all(c["b"] <= o["a"] or c["a"] >= o["b"] for o in chosen):
             chosen.append(c)
     chosen.sort(key=lambda c: c["a"])
-    return [piece(c, words, P, brand) for c in chosen]
+    return [piece(c, words, P, brand, pair if paired else None) for c in chosen]
 
 
-def piece(c, words, P, brand):
+def layout(words, a, b, lag):
+    """James' four states per sentence (james-shorts): hook on face, UI talk on a split, silent >= 2 s on screen
+    (max 5 s), the rest on face. Returns [{camera_in, camera_out, screen_in, screen_out, state}]."""
+    out = []
+    for k, s in enumerate(x for x in sentences([w for w in words if a <= w[0] < b])):
+        st = "face" if k == 0 else ("split_bottom" if UI_BOTTOM.search(s[2]) else "split_top") if UI.search(s[2]) else "face"
+        out.append([s[0], s[1], st])
+        if s[4] >= 2.0:
+            out.append([s[1], min(s[1] + s[4], s[1] + 5.0), "screen"])
+    merged = []
+    for x in out:   # a face flash under 1.2 s between two screen steps is absorbed
+        if merged and (merged[-1][2] == x[2] or (x[2] == "face" and x[1] - x[0] < 1.2 and merged[-1][2] != "face")):
+            merged[-1][1] = x[1]
+        else:
+            merged.append(x)
+    return [{"camera_in": round(x, 2), "camera_out": round(y, 2), "screen_in": round(x - lag, 2),
+             "screen_out": round(y - lag, 2), "state": st} for x, y, st in merged]
+
+
+def piece(c, words, P, brand, pair=None):
     a, b = c["a"], c["b"]
     spans = [[a, b]]
     if c["pulled"]:
@@ -184,23 +221,37 @@ def piece(c, words, P, brand):
              for g in gaps] or [{"at": round(a + 5.5, 2), "dur": 4.0, "query_from": ""}]
     params = {"hook-first": {"hook_max_s": 8}, "talking-head-hold": {"scales": [1.0, 1.12], "hold_s": [3, 6]},
               "broll-on-silence": {"broll_s": [3.5, 5], "first_broll_s": 5.5}, "walk-and-talk": {"framing": "whole-body"},
-              "screen-split": {"layout": "camera-top/screen-bottom"}}[c["strategy"]]
+              "screen-split": {"layout": "camera-top/screen-bottom"}, "face-opinion": {"punch": [1.0, 1.1], "hold_s": 3}}[c["strategy"]]
     hook_text = c["hook"][2].strip()
-    dur = round(b - a - cut_s + OUTRO_S, 1)
+    dur = round(b - a - cut_s + P["outro_s"], 1)
     return {"format": "9x16", "recipe": "james-shorts" if brand == "james" else "dan-shorts-chop",
             "title": " ".join(hook_text.split()[:9]).rstrip(",.").capitalize(), "hook": hook_text,
             "caption": c["end"].strip(), "hashtags": [], "duration_s": dur,
             "meta": {"strategy": c["strategy"], "why": c["why"], "score": c["score"], "planner": "fastedit",
                      "spans": [[round(x, 2), round(y, 2)] for x, y in spans], "cuts": cuts, "broll": broll,
                      "params": params, "signals": {**c["sig"], "wpm": c["wpm"], "pause_share": c["pause_share"]},
-                     "captions": "monk" if c["sig"]["saffron"] >= 0.08 else "civilian-v5"}}
+                     "captions": "james" if brand == "james" else "monk" if c["sig"]["saffron"] >= 0.08 else "civilian-v5",
+                     **({"lag_s": pair.get("lag_s", 0), "camera_spans": [[round(x, 2), round(y, 2)] for x, y in spans],
+                         "layout": layout(words, a, b, pair.get("lag_s", 0))} if pair else {})}}
 
 
 # ------------------------------------------------------------------ learning
-def load_weights():
+def weights_path(brand="dan"):
+    """weights.json for dan; weights-<brand>.json for every other brand (each learns from its own pieces)."""
+    return WEIGHTS if brand == "dan" else WEIGHTS.with_name(f"weights-{brand}.json")
+
+
+def defaults(brand="dan"):
     W = json.loads(json.dumps(DEFAULTS))
-    if WEIGHTS.exists():
-        got = json.loads(WEIGHTS.read_text())
+    W["params"].update(BRAND_PARAMS.get(brand, {}))
+    W["brand"] = brand
+    return W
+
+
+def load_weights(brand="dan"):
+    W, f = defaults(brand), weights_path(brand)
+    if f.exists():
+        got = json.loads(f.read_text())
         W["strategies"].update(got.get("strategies", {})); W["params"].update(got.get("params", {}))
         W["updated"], W["seen"] = got.get("updated"), got.get("seen", 0)
     return W
@@ -209,10 +260,13 @@ def load_weights():
 GOOD, BAD = {"approved", "scheduled", "posted"}, {"rejected", "fix_requested"}
 
 
-def learn(rows, W=None):
-    """rows: [{status, meta, reject_reason, fix_note}]. Recomputes counts from scratch (idempotent)."""
-    W = W or load_weights()
-    P = {**DEFAULTS["params"], **{k: W["params"][k] for k in ("max_pieces", "min_score")}}
+def learn(rows, W=None, brand=None):
+    """rows: [{status, meta, reject_reason, fix_note, brand?}]. Only rows of this brand (rows without one count as dan).
+    Recomputes counts from scratch (idempotent)."""
+    brand = brand or (W or {}).get("brand") or "dan"
+    W = W or load_weights(brand)
+    rows = [r for r in rows if (r.get("brand") or "dan") == brand]
+    P = {**defaults(brand)["params"], **{k: W["params"][k] for k in ("max_pieces", "min_score")}}
     for s in W["strategies"].values():
         s["approved"] = s["rejected"] = 0
     seen = 0
@@ -239,7 +293,7 @@ def learn(rows, W=None):
 
 def db_rows():
     sql = ("SELECT coalesce(json_agg(json_build_object('status',status,'meta',meta,'reject_reason',reject_reason,"
-           "'fix_note',fix_note)),'[]') FROM pieces WHERE format='9x16'")
+           "'fix_note',fix_note,'brand',brand)),'[]') FROM pieces WHERE format='9x16'")
     url = os.environ.get("DATABASE_URL")
     if url:
         import psycopg  # already in the orchestrator image
@@ -279,8 +333,34 @@ def check():
     spans = sorted((p["meta"]["spans"][0][0], max(s[1] for s in p["meta"]["spans"])) for p in pcs)
     assert all(x[1] <= y[0] for x, y in zip(spans, spans[1:])), "overlap"
     assert any(p["meta"]["strategy"] == "hook-first" and p["hook"].startswith("why") for p in pcs), "hook not pulled"
-    print(f"check ok: {len(pcs)} pieces in {time.time() - t0:.2f}s, strategies "
+    check_james(words)
+    print(f"check ok: {len(pcs)} dan pieces in {time.time() - t0:.2f}s, strategies "
           f"{sorted({p['meta']['strategy'] for p in pcs})}")
+
+
+def check_james(words):
+    """James: paired source -> 20-60 s pieces inside the shared span, a layout with screen times = camera - lag,
+    and weights learned only from james rows."""
+    ui = []
+    for k in range(60):   # a how-to: every other sentence names something on screen
+        txt = "open settings and tap the extensions button" if k % 2 else "this one trick blocks every ad you see"
+        t = k * 5.0
+        ui += [(t + i * 0.4, t + i * 0.4 + 0.35, w) for i, w in enumerate(txt.split())]
+    pair = {"ok": True, "lag_s": 2.5, "span": {"camera_in": 10.0, "camera_out": 280.0}}
+    W = learn([{"status": "approved", "brand": "james", "meta": {"strategy": "screen-split"}},
+               {"status": "rejected", "brand": "dan", "meta": {"strategy": "screen-split"}, "reject_reason": "no"}],
+              defaults("james"))
+    assert W["strategies"]["screen-split"]["approved"] == 1 and W["strategies"]["screen-split"]["rejected"] == 0, W
+    assert W["params"]["win_max"] == 60 and weights_path("james").name == "weights-james.json"
+    pcs = plan(ui, [], W, "james", pair=pair)
+    assert pcs and len(pcs) <= 10
+    for p in pcs:
+        m = p["meta"]
+        assert p["recipe"] == "james-shorts" and 20 <= p["duration_s"] <= 62.6, p["duration_s"]
+        assert m["strategy"] == "screen-split" and m["layout"][0]["state"] == "face", m["layout"][:2]
+        assert all(10.0 <= x["camera_in"] and x["camera_out"] <= 280.0 for x in m["layout"])
+        assert all(abs(x["camera_in"] - x["screen_in"] - 2.5) < 1e-6 for x in m["layout"])
+        assert {x["state"] for x in m["layout"]} & {"split_top", "split_bottom"}
 
 
 def main():
@@ -289,17 +369,18 @@ def main():
     p = sp.add_parser("plan"); p.add_argument("--transcript", required=True); p.add_argument("--video")
     p.add_argument("--frames"); p.add_argument("--every", type=float, default=2.0); p.add_argument("--out", default="slate.json")
     p.add_argument("--brand", default="dan"); p.add_argument("--paired", action="store_true")
+    p.add_argument("--pair", help="james-intake pair.json: windows inside the shared span, screen times via lag_s")
     f = sp.add_parser("frames"); f.add_argument("--video", required=True); f.add_argument("--every", type=float, default=2.0)
     f.add_argument("--out", required=True)
-    l = sp.add_parser("learn"); l.add_argument("--export")
+    l = sp.add_parser("learn"); l.add_argument("--export"); l.add_argument("--brand", default="dan")
     sp.add_parser("check")
     a = ap.parse_args()
     if a.cmd == "check":
         return check()
     if a.cmd == "learn":
         rows = json.loads(Path(a.export).read_text()) if a.export else db_rows()
-        W = learn(rows)
-        WEIGHTS.write_text(json.dumps(W, indent=1) + "\n")
+        W = learn(rows, load_weights(a.brand), a.brand)
+        weights_path(a.brand).write_text(json.dumps(W, indent=1) + "\n")
         return print(json.dumps({"ok": True, "seen": W["seen"], "weights": {k: v["weight"] for k, v in W["strategies"].items()}}))
     if a.cmd == "frames":
         t0 = time.time(); fr = frames(a.video, a.every)
@@ -308,7 +389,8 @@ def main():
     t0 = time.time()
     fr = json.loads(Path(a.frames).read_text()) if a.frames else frames(a.video, a.every) if a.video else []
     t1 = time.time()
-    pcs = plan(load_words(a.transcript), fr, load_weights(), a.brand, a.paired)
+    pair = json.loads(Path(a.pair).read_text()) if a.pair else None
+    pcs = plan(load_words(a.transcript), fr, load_weights(a.brand), a.brand, a.paired, pair)
     Path(a.out).write_text(json.dumps(pcs, indent=1))
     print(json.dumps({"ok": True, "pieces": len(pcs), "frames_s": round(t1 - t0, 1), "plan_s": round(time.time() - t1, 2),
                       "strategies": {s: sum(p["meta"]["strategy"] == s for p in pcs) for s in DEFAULTS["strategies"]}}))

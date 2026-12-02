@@ -51,3 +51,14 @@ Per strategy: `weight = 0.5 + (approved + 1) / (approved + rejected + 2)` (Lapla
 Rejects whose reason says "superseded" are ignored (re-plans, not taste). Notes nudge params:
 "too long / shorter" -> window max -3 s, "too short / longer" -> min +3 s, "hook" -> hook weight +0.1,
 "b-roll" -> broll count +-1. Everything lands in `tools/fastedit/weights.json`; the planner reads it each run.
+
+## James (brand `james`)
+
+Same planner with `BRAND_PARAMS["james"]`: 20-60 s stretches plus the 2.6 s EPALE end card, at most 10 pieces,
+pauses over 0.6 s cut, no B-roll. With a paired source (`sources.pair` from james-intake `pair.py`) windows stay
+inside `span.camera_in..camera_out` of the camera transcript and each piece gets `meta.camera_spans`
+(for `build_plan.py --spans`), `meta.lag_s` and `meta.layout`: per stretch `face` (hook, opinion),
+`split_top` (names or taps something on screen), `split_bottom` (keyboard, Save, Send, bottom bar) or `screen`
+(silent 2 s or more, max 5 s), with screen times = camera time - lag_s. Strategy: `screen-split` when 25 % or
+more of the sentences name UI, else `face-opinion`. A camera-only source plans like a Dan talking head.
+Weights are learned per brand: `weights.json` (dan), `weights-<brand>.json` (others), from that brand's pieces only.
