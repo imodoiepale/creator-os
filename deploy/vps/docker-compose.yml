@@ -48,7 +48,7 @@ services:
 
   # ---------------------------------------------------------------- our database
   postgres:
-    image: postgres:16.16-bookworm
+    image: postgres:19.0-bookworm
     <<: [*restart, *logging]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -376,7 +376,7 @@ services:
     networks: [web, postiz, temporal]
 
   postiz-postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     <<: [*restart, *logging]
     environment:
       POSTGRES_PASSWORD: ${POSTIZ_DB_PASSWORD}
@@ -428,7 +428,7 @@ services:
     networks: [temporal]
 
   temporal-postgresql:
-    image: postgres:16.16-bookworm
+    image: postgres:19.0-bookworm
     <<: [*restart, *logging]
     environment:
       POSTGRES_PASSWORD: temporal
