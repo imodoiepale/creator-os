@@ -426,7 +426,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         else:
             y = C.look["callouts"]["y"] + 112 + 40
             ev.append(f"Dialogue: 3,{ass_time(b['t0'] + 0.1)},{ass_time(b['t1'])},Set,,0,0,0,,{{\\pos(476,{y})\\fs38\\fad(0,200)}}" + cascade(name.upper()))
-    if C.style == "studio":
+    if True:   # running captions in both styles (handheld used to get none; Dan's Shorts always carry them)
         groups = []
         for g in C.plan.get("captions", []):
             ws = g["words"]
