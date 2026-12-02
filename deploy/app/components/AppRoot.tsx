@@ -14,6 +14,7 @@ import { StudioEditor } from './StudioEditor';
 import { Recorder } from './Recorder';
 import { Assistant } from './Assistant';
 import { Rules } from './Rules';
+import { Characters } from './Characters';
 import { AccountSheet } from './AppHeader';
 import { recheckAutoplay } from './VideoPlayer';
 import { BrandAvatar } from './BrandAvatar';
@@ -77,6 +78,7 @@ function Root() {
             {s.kind === 'record' && <Recorder from={s.from} />}
             {s.kind === 'assistant' && <Assistant />}
             {s.kind === 'rules' && <Rules />}
+            {s.kind === 'characters' && <Characters />}
           </m.div>
         ))}
       </AnimatePresence>

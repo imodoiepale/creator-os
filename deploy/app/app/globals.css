@@ -1068,3 +1068,13 @@ button.fx-hit:active { background: rgba(255, 255, 255, 0.04); }
 @media (prefers-reduced-motion: reduce) and (min-width: 1024px) {
   .out-r .fx-tok, .out-l .fx-tok { top: 50%; left: calc(20% + var(--k) * 30%); }
 }
+
+/* P5 Studio -> Characters */
+.chars .char { display: grid; gap: 8px; }
+.chars .char-refs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.chars .char-refs img, .chars .char-add { width: 64px; height: 80px; flex: 0 0 auto; border-radius: 10px; object-fit: cover; }
+.chars .char-add { display: grid; place-items: center; border: 1.5px dashed currentColor; opacity: .6; cursor: pointer; }
+.chars .quote, .sheet .quote { padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,.12); }
+.sheet .chk, .chars .chk { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+.sheet .btn-secondary.on { outline: 2px solid currentColor; }
+.quick-create { grid-template-columns: repeat(4, 1fr); }

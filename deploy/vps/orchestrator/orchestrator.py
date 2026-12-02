@@ -54,6 +54,7 @@ import tarfile
 import tempfile
 import threading
 
+import characters
 import claude_runner
 from agent_env import validate_gpu_payload
 import drive_out
@@ -445,6 +446,7 @@ class Orchestrator:
         self.est_cache: dict[str, float] = {}
         self.last_eta = 0.0
         self.last_disk = 0.0   # source id -> when its R2 files were last seen
+        self.p5 = characters.Lane(self)   # lora_train + ugc_gen (characters.py)
         self.recover()
         try:   # Storyblocks for the planner without its keys (localhost only; storyblocks_broker.py)
             import storyblocks_broker
@@ -644,7 +646,8 @@ class Orchestrator:
     def spent_today(self) -> float:
         return float(self.db.execute(
             "SELECT coalesce(sum((result->>'cost_usd')::numeric), 0) c FROM jobs WHERE kind = ANY(%s) "
-            "AND result ? 'cost_usd' AND updated_at >= date_trunc('day', now())", (list(GPU_KINDS),)).fetchone()["c"])
+            "AND result ? 'cost_usd' AND updated_at >= date_trunc('day', now())",
+            (list(GPU_KINDS) + ["lora_train", "ugc_gen"],)).fetchone()["c"])
 
     def deps_done(self, j: dict) -> bool:
         """A render that needs a voice waits for its `tts` job(s) (payload.after). If one failed for good,
@@ -1205,7 +1208,7 @@ class Orchestrator:
         # transcripts (R2 deletes sources/ after 7 days; a late refix needs them)
         for s in self.db.execute(
                 "SELECT s.id, s.title, s.brand, s.created_at created FROM sources s "
-                "WHERE s.status IN ('planning','rendering','done') AND s.kind IS DISTINCT FROM 'daily' AND NOT EXISTS "
+                "WHERE s.status IN ('planning','rendering','done') AND coalesce(s.kind, '') NOT IN ('daily','ugc_gen') AND NOT EXISTS "
                 "(SELECT 1 FROM autopilot_state a WHERE a.key='transcript_drive:' || s.id::text)").fetchall():
             if self._drive_due(f"transcript:{s['id']}"):
                 self._drive_submit(f"transcript:{s['id']}", task_transcript_to_drive, dict(s))
@@ -1493,6 +1496,7 @@ class Orchestrator:
         self.intake_uploaded()
         self.daily_sources()
         self.sweep_fix_requests()
+        self.p5.tick()
         self.dispatch_gpu()
         self.poll_gpu()
         self.hard_stop()
@@ -1524,7 +1528,7 @@ class Orchestrator:
         if DRIVE_OUT:
             self.drive_sync()
         return (busy == 0 and not self.claude and open_src == 0 and fix == 0 and quiet and not self.drive_tasks
-                and not self.pair_tasks and not getattr(self, "lesson_task", None))
+                and not self.pair_tasks and not self.p5.scripts and not getattr(self, "lesson_task", None))
 
     def _workers_down(self) -> bool:
         try:
