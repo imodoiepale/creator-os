@@ -359,3 +359,31 @@ export function VideoPlayer({ src, poster, duration, aspect = '16 / 9', autoplay
     </div>
   );
 }
+
+/** Drag (or tap) anywhere on the bar to seek the video; pauses while dragging like Instagram/TikTok. */
+export function Scrubber({ video, className = 'scrub' }: { video: RefObject<HTMLVideoElement | null>; className?: string }) {
+  const [p, setP] = useState(0);
+  const [drag, setDrag] = useState(false);
+  const was = useRef(false);
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => { const el = video.current; if (el?.duration && !drag) setP(el.currentTime / el.duration); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [video, drag]);
+  const seek = (e: { currentTarget: HTMLDivElement; clientX: number }) => {
+    const el = video.current; const r = e.currentTarget.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    setP(x);
+    if (el?.duration) el.currentTime = x * el.duration;
+  };
+  return (
+    <div className={`${className} ${drag ? 'on' : ''}`} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); was.current = !!video.current && !video.current.paused; video.current?.pause(); seek(e); }}
+      onPointerMove={(e) => { if (drag) { e.stopPropagation(); seek(e); } }}
+      onPointerUp={(e) => { e.stopPropagation(); setDrag(false); if (was.current) void video.current?.play().catch(() => {}); }}>
+      <i style={{ width: `${p * 100}%` }} />
+    </div>
+  );
+}

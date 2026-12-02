@@ -1323,3 +1323,10 @@ button.fx-hit:active { background: rgba(255, 255, 255, 0.04); }
 .pair-slot span i { font-style: normal; font-size: 12px; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pair-slot .btn-secondary { flex: 1; text-align: center; cursor: pointer; }
 .post-focus { scroll-margin-top: 64px; } .post-focus > * { box-shadow: 0 0 0 2px var(--accent, #FFD400); border-radius: 12px; }
+
+/* drag-to-seek bar (Shorts, story viewer) */
+.scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; z-index: 5; display: flex; align-items: flex-end; cursor: pointer; touch-action: none; }
+.scrub::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.25); transition: height .15s; }
+.scrub i { position: relative; display: block; height: 3px; background: #fff; transition: height .15s; }
+.scrub.on::before, .scrub.on i, .scrub:hover::before, .scrub:hover i { height: 6px; }
+.sv-scrub { bottom: 0; }
