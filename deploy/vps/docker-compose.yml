@@ -120,7 +120,9 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/drive.json
       MAX_CLAUDE: ${MAX_CLAUDE:-1}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
-      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-low}
+      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-high}
+      # the GPU's asset library mirrored here (sync-assets.sh): plan and test-render with the real fonts/music/SFX
+      DAN_ASSETS: /assets
       # Claude Code runs on your Claude account (Pro/Max), not API credits:
       # CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or a /login kept in the claude-home volume.
       CLAUDE_AUTH: ${CLAUDE_AUTH:-subscription}
@@ -145,6 +147,7 @@ services:
       - ${ENGINE_DEPLOY_KEY_FILE:-./secrets/engine_deploy_key}:/secrets/engine_deploy_key:ro
       - ../brands.json:/config/brands.json:ro
       - ${DRIVE_CREDENTIALS_FILE:-./secrets/drive.json}:/secrets/drive.json:ro
+      - ${ASSETS_DIR:-/opt/creator-os/assets}:/assets:ro
     depends_on:
       postgres: { condition: service_healthy }
     networks: [core]
