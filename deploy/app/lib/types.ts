@@ -128,6 +128,8 @@ export interface ApproveBody {
   /** 'publish' (default) | 'postiz' = a Postiz draft, nothing reaches a platform | 'platform' = TikTok inbox draft,
    *  YouTube private upload, Instagram as a Postiz draft (Instagram has no drafts API). */
   draft?: 'publish' | 'postiz' | 'platform';
+  /** Instagram for a video: 'post' (default, a Reel), 'story', or 'both' (a Reel and a Story). */
+  instagram_as?: 'post' | 'story' | 'both';
 }
 
 export interface UndoToken {

@@ -70,6 +70,7 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
   const [yt, setYt] = useState<ApproveBody['youtube_visibility']>('public');
   const [tt, setTt] = useState<ApproveBody['tiktok_privacy']>('PUBLIC_TO_EVERYONE');
   const [draft, setDraft] = useState<NonNullable<ApproveBody['draft']>>('publish');
+  const [igAs, setIgAs] = useState<NonNullable<ApproveBody['instagram_as']>>('post');
   const [channels, setChannels] = useState<Record<string, Record<string, { name: string }>> | null>(null);
   const [chErr, setChErr] = useState<string | null>(null);
   const [ttInfo, setTtInfo] = useState<{ locked_privacy: string | null; method: string } | null>(null);
@@ -166,6 +167,17 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
         {platforms.includes('instagram') && normTags(tags).length > 5 && <p className="warn">Instagram allows 5 hashtags: the first 5 are used there.</p>}
       </div>
 
+      {platforms.includes('instagram') && piece.format !== '4x5' && (
+        <div className="field">
+          <label>Instagram as</label>
+          <div className="seg">
+            {([['post', 'Reel'], ['story', 'Story'], ['both', 'Reel + Story']] as const).map(([v, l]) => (
+              <button key={v} className={igAs === v ? 'on' : ''} onClick={() => setIgAs(v)}>{l}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {platforms.includes('tiktok') && (
         <div className="field">
           <label>TikTok visibility</label>
@@ -183,7 +195,7 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
       <button
         className="btn-primary big"
         disabled={!ok}
-        onClick={() => onSubmit({ platforms, channels: chosen, when, title: title.trim(), caption, hashtags: normTags(tags), youtube_visibility: yt, tiktok_privacy: tt, draft })}
+        onClick={() => onSubmit({ platforms, channels: chosen, when, title: title.trim(), caption, hashtags: normTags(tags), youtube_visibility: yt, tiktok_privacy: tt, draft, instagram_as: igAs })}
       >
         {draft === 'postiz' ? 'Approve & save as Postiz draft' : draft === 'platform' ? 'Approve & send as drafts' : when === 'now' ? 'Approve & post now' : 'Approve & schedule'}
       </button>

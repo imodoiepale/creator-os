@@ -144,7 +144,7 @@ export async function approve(id: string, b: ApproveBody, by: string | null = nu
       youtube: { type: b.youtube_visibility || 'public' },
       tiktok: { privacy_level: b.tiktok_privacy || 'PUBLIC_TO_EVERYONE' },
       draft: b.draft === 'postiz' || b.draft === 'platform' ? b.draft : 'publish',
-      instagram: { post_type: 'post' },
+      instagram: b.instagram_as === 'story' ? { post_type: 'story' } : b.instagram_as === 'both' ? { post_type: 'post', story: true } : { post_type: 'post' },
       not_before: new Date(Date.now() + PUBLISH_GRACE_S * 1000).toISOString(),
       ...(plan?.rolled ? { rolled: plan.rolled } : {}),
     };

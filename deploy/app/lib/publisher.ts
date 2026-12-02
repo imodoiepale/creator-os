@@ -37,6 +37,7 @@ type JobRow = {
     when: 'now' | 'slot';
     youtube?: { type: 'public' | 'unlisted' | 'private' };
     tiktok?: { privacy_level: TikTokPrivacy };
+    instagram?: { post_type?: 'post' | 'story'; story?: boolean };
     draft?: 'publish' | 'postiz' | 'platform';
     next_try_at?: string;
     not_before?: string;
@@ -128,16 +129,22 @@ export function buildPosts(
         },
       });
     } else if (p === 'instagram') {
-      posts.push({
-        integration: { id: i.id },
-        value: [{ content: clip([caption, hashLine(tags.slice(0, 5))].filter(Boolean).join('\n\n'), 2200), image: imgs }], // Instagram caps hashtags at 5; 2-10 images = carousel post
-        settings: {
-          __type: i.identifier === 'instagram-standalone' ? 'instagram-standalone' : 'instagram',
-          post_type: 'post', // single video + "post" = Reel
-          is_trial_reel: false,
-          collaborators: [],
-        },
-      });
+      // 'post' = a Reel (single video) or a carousel (2-10 images); 'story' = a Story. Approve sheet: Reel / Story / Both.
+      // Stories take one video, so a carousel always goes as a post.
+      const ig = job.payload.instagram || {};
+      const types: ('post' | 'story')[] = piece.format === '4x5' ? ['post'] : ig.story ? ['post', 'story'] : [ig.post_type === 'story' ? 'story' : 'post'];
+      for (const post_type of types) {
+        posts.push({
+          integration: { id: i.id },
+          value: [{ content: clip([caption, hashLine(tags.slice(0, 5))].filter(Boolean).join('\n\n'), 2200), image: imgs }], // Instagram caps hashtags at 5; 2-10 images = carousel post
+          settings: {
+            __type: i.identifier === 'instagram-standalone' ? 'instagram-standalone' : 'instagram',
+            post_type,
+            is_trial_reel: false,
+            collaborators: [],
+          },
+        });
+      }
     } else if (p === 'tiktok') {
       posts.push({
         integration: { id: i.id },
