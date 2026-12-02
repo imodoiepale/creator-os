@@ -206,6 +206,14 @@ def cmd_submit_bundle(a, db, st):
             if MAC_PATH.search(f.read_text(errors="ignore")):
                 warnings.append(f"{f.relative_to(d)} mentions a Mac path; the worker only has /assets and the bundle")
     script = (d / "render.sh").read_text(errors="ignore")
+    # Dan's Shorts must be built by the skill's own builders (the look Dan approved: fonts, giant word cut-out,
+    # zooms, SFX, B-roll, outro), never a hand-written replacement script (2026-12-02: a new build.py lost all of it)
+    BUILDERS = {"dan-shorts-chop": ("sb.py", "shorts_render.py", "shorts_build.py")}
+    need = BUILDERS.get(piece["recipe"])
+    if need and not any(f.name in need for f in d.rglob("*.py")) and os.environ.get("DAN_ALLOW_CUSTOM_BUILDER") != "1":
+        die(f"{piece['recipe']} bundles must run the skill's builder ({' / '.join(need)} copied from "
+            f".claude/skills/{piece['recipe']}/scripts, see references/server-mode.md and routes.md). Adapt only its "
+            "inputs (base crop / scale for this source's geometry); do not write a new render script.")
     if "ffmpeg" in script and "DAN_VENC" not in script and "venc" not in script:
         warnings.append("render.sh calls ffmpeg without $DAN_VENC / tools/venc.py: GPU encode will be skipped")
 
@@ -262,6 +270,33 @@ def cmd_submit_bundle(a, db, st):
         db.execute("INSERT INTO jobs (id, kind, source_id, piece_id, payload, status) "
                    "VALUES (%s,'render',%s,%s,%s,'queued')", (job_id, src["id"], pid, Jsonb(payload)))
     out({"ok": True, "job_id": job_id, "bundle_key": bundle_key, "after": after, "warnings": warnings})
+
+
+def _broker(path: str, **q) -> dict:
+    """Storyblocks through the orchestrator's localhost broker: the keys never reach this process."""
+    import urllib.parse, urllib.request
+    url = f"http://127.0.0.1:{os.environ.get('STORYBLOCKS_BROKER_PORT', '8765')}{path}?{urllib.parse.urlencode(q)}"
+    try:
+        with urllib.request.urlopen(url, timeout=600) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}") or {"ok": False, "error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"broker unreachable: {e}"}
+
+
+def cmd_sb_search(a, db, st):
+    """Free search. Pick by title/duration/preview, then sb-fetch the ids you use (each fetch licenses one item)."""
+    out(_broker("/search", kind=a.kind, q=a.query, orientation=a.orientation or "", n=a.n))
+
+
+def cmd_sb_fetch(a, db, st):
+    """License + store one item in R2; add the returned r2_key to the bundle's inputs, e.g.
+    --input storyblocks/video/123.mp4=in/sb/123.mp4 (make_bundle.py) or job.json "inputs"."""
+    r = _broker("/fetch", kind=a.kind, id=a.id)
+    if r.get("ok"):
+        r["input"] = {"r2_key": r["r2_key"], "path": f"in/sb/{Path(r['r2_key']).name}"}
+    out(r)
 
 
 def cmd_slots(a, db, st):
@@ -414,6 +449,8 @@ def main() -> None:
     s = sub.add_parser("submit-bundle"); s.add_argument("--piece", required=True); s.add_argument("--dir", required=True)
     s.add_argument("--after", action="append", help="job id this render waits for (tts jobs are added on their own)")
     s = sub.add_parser("slots"); s.add_argument("--source")
+    s = sub.add_parser("sb-search"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--query", required=True); s.add_argument("--orientation", choices=["portrait", "landscape", ""], default=""); s.add_argument("--n", type=int, default=12)
+    s = sub.add_parser("sb-fetch"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--id", required=True)
     s = sub.add_parser("archived-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("remake"); s.add_argument("--piece", required=True); s.add_argument("--job")
     s = sub.add_parser("seo"); s.add_argument("--piece", required=True); s.add_argument("--draft", required=True)
@@ -429,7 +466,7 @@ def main() -> None:
     a = ap.parse_args()
     db, st = connect(), Storage()
     {"context": cmd_context, "set-kind": cmd_set_kind, "slate": cmd_slate,
-     "submit-bundle": cmd_submit_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts,
+     "submit-bundle": cmd_submit_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts, "sb-search": cmd_sb_search, "sb-fetch": cmd_sb_fetch,
      "archived-bundle": cmd_archived_bundle, "remake": cmd_remake, "seo": cmd_seo, "set-slides": cmd_set_slides, "piece": cmd_piece, "get": cmd_get,
      "feedback": cmd_feedback}[a.cmd](a, db, st)
 

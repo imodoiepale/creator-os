@@ -444,6 +444,11 @@ class Orchestrator:
         self.last_eta = 0.0
         self.last_disk = 0.0   # source id -> when its R2 files were last seen
         self.recover()
+        try:   # Storyblocks for the planner without its keys (localhost only; storyblocks_broker.py)
+            import storyblocks_broker
+            storyblocks_broker.serve(self.store)
+        except Exception as e:  # noqa: BLE001 - planning still works, just without Storyblocks
+            log.warning("storyblocks broker not started: %s", e)
 
     def state(self, key: str) -> str | None:
         r = self.db.execute("SELECT value FROM autopilot_state WHERE key=%s", (key,)).fetchone()
