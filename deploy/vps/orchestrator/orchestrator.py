@@ -673,8 +673,17 @@ class Orchestrator:
         return True
 
     def dispatch_gpu(self) -> None:
-        if self.state("gpu_paused"):   # circuit breaker (gpu_error): nothing goes to RunPod until it is cleared
-            return
+        paused = self.state("gpu_paused")
+        if paused:   # circuit breaker (gpu_error): nothing goes to RunPod until it is cleared
+            # a "N failed in a row" pause lifts itself once a NEW bundle arrives after it (Opus repaired the edit);
+            # the per-plan canary below still sends only one render first. Missing assets stay paused (manual).
+            fresh = "in a row" in paused and self.db.execute(
+                "SELECT 1 FROM jobs j, autopilot_state s WHERE s.key='gpu_paused' AND j.kind='render' "
+                "AND j.status='queued' AND j.created_at > s.updated_at LIMIT 1").fetchone()
+            if not fresh:
+                return
+            self.db.execute("DELETE FROM autopilot_state WHERE key='gpu_paused'")
+            log.info("GPU pause lifted: a repaired bundle arrived after it (%s)", paused[:120])
         limit = None
         if MAX_IN_FLIGHT > 0:
             running = self.db.execute("SELECT count(*) n FROM jobs WHERE status='running' AND kind = ANY(%s)",
