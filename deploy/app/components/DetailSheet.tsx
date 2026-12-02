@@ -14,13 +14,17 @@ const secs = (s: number | null) => (s == null ? '—' : s < 1 ? '<1s' : dur(Math
 
 function HowItWasMade({ p, onOpen }: { p: Process; onOpen: (d: string) => void }) {
   const max = Math.max(1, ...p.stages.map((s) => s.secs || 0));
-  const usd = p.steps.reduce((a, s) => a + (s.usd || 0), 0);
+  // GPU jobs are real spend; Claude reports an API-equivalent figure that the subscription covers
+  const isClaude = (k: string) => k === 'plan' || k === 'refix';
+  const usd = p.steps.reduce((a, s) => a + (isClaude(s.kind) ? 0 : s.usd || 0), 0);
+  const claudeUsd = p.steps.reduce((a, s) => a + (isClaude(s.kind) ? s.usd || 0 : 0), 0);
   return (
     <div className="how">
       <p className="how-total">
         {p.total_s != null ? <>Start to ready: <b>{dur(p.total_s)}</b></> : 'Still in progress'}
-        {usd > 0 && <> · jobs cost <b>${usd.toFixed(2)}</b></>}
+        {usd > 0 && <> · GPU <b>${usd.toFixed(2)}</b></>}
       </p>
+      {claudeUsd > 0 && <p className="muted small">Claude: ${claudeUsd.toFixed(2)} at API prices, covered by the subscription (not billed per piece).</p>}
       <h3 className="how-h">Stages</h3>
       {p.stages.length ? (
         <ol className="how-stages">{p.stages.map((s, i) => (
@@ -41,7 +45,7 @@ function HowItWasMade({ p, onOpen }: { p: Process; onOpen: (d: string) => void }
                 onKeyDown={s.d ? (e) => e.key === 'Enter' && onOpen(s.d!) : undefined}>
                 <td>{s.kind}</td><td className={s.status === 'failed' ? 'bad' : ''}>{s.status}</td>
                 <td>{secs(s.wait_s)}</td><td>{secs(s.run_s)}</td><td className="how">{s.how || '—'}</td>
-                <td>{s.usd != null ? `$${s.usd.toFixed(3)}` : '—'}</td>
+                <td>{s.usd != null ? `$${s.usd.toFixed(3)}${isClaude(s.kind) ? '*' : ''}` : '—'}</td>
               </tr>
             ))}</tbody>
           </table>

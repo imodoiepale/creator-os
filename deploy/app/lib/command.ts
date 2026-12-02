@@ -156,8 +156,11 @@ async function processOf(kind: 'piece' | 'source', r: Record<string, unknown>): 
      ORDER BY created_at LIMIT 300`, kind === 'piece' ? [id, srcId] : [id]);
   const src = kind === 'piece' && srcId
     ? (await q<{ st: Stamps }>(`SELECT stage_times AS st FROM sources WHERE id::text = $1`, [srcId]))[0]?.st : null;
+  // carousels and other pieces the plan makes finished get no 'ready' stamp: they were ready when created
+  const pst = { ...((r.stage_times as Stamps) || {}) };
+  if (!pst.ready && ['ready', 'approved', 'scheduled', 'posted'].includes(String(r.status)) && r.created_at) pst.ready = String(r.created_at);
   const run = kind === 'piece'
-    ? stageRun([['Source · ', src, ['queued', 'paired', 'transcribing', 'planning']], ['', r.stage_times as Stamps]])
+    ? stageRun([['Source · ', src, ['queued', 'paired', 'transcribing', 'planning']], ['', pst]])
     : stageRun([['', r.stage_times as Stamps]]);
   const steps: Process['steps'] = jobs.map((j) => ({
     kind: j.kind, status: j.status, at: j.at, wait_s: j.wait_s, run_s: j.run_s, how: howJob(j),
