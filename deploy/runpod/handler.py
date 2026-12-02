@@ -430,8 +430,20 @@ def _has_cuda():
 def transcribe(src, out, language=None, log=print):
     wav = out.with_suffix(".16k.wav")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", str(wav)], check=True)
-    segs, info = whisper().transcribe(str(wav), word_timestamps=True, vad_filter=True, language=language,
-                                      beam_size=5, condition_on_previous_text=False)
+    try:   # batched inference: same large-v3 weights, several times faster on the GPU (falls back below)
+        if not _has_cuda() or os.environ.get("WHISPER_BATCHED", "1") != "1":
+            raise RuntimeError("batched off")
+        from faster_whisper import BatchedInferencePipeline
+        segs, info = BatchedInferencePipeline(model=whisper()).transcribe(
+            str(wav), word_timestamps=True, vad_filter=True, language=language, beam_size=5,
+            batch_size=int(os.environ.get("WHISPER_BATCH", "16")))
+        segs = list(segs)
+        log("transcribe: batched")
+    except Exception as e:  # noqa: BLE001 - the proven sequential path
+        if str(e) != "batched off":
+            log(f"transcribe: batched failed ({e}); sequential")
+        segs, info = whisper().transcribe(str(wav), word_timestamps=True, vad_filter=True, language=language,
+                                          beam_size=5, condition_on_previous_text=False)
     res = []
     for s in segs:
         res.append({"s": round(s.start, 3), "e": round(s.end, 3), "t": s.text.strip(),

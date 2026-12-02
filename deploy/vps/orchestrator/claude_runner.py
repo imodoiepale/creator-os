@@ -53,6 +53,37 @@ def lesson_prompt(job: dict) -> str:
             '"<path from the engine root>", "skills": ["<skill dirs you linked>"]}.')
 
 
+BRAND_FORMATS = {"dan": {"dan", "shorts", "longform", "meditation", "book-doc", "vlog360", "carousel", "thumbnail"},
+                 "depthme": {"depthme", "carousel"}, "james": {"james"}}
+
+
+def lessons_for(brand: str) -> str:
+    """Python picks the lessons for this brand from library/lessons/INDEX.md, so Claude opens only those."""
+    idx = Path(ENGINE, "library/lessons/INDEX.md")
+    if not idx.is_file():
+        return ""
+    want = BRAND_FORMATS.get(brand or "dan", set())
+    picked = []
+    for line in idx.read_text(errors="ignore").splitlines():
+        if not line.startswith("- [") or "|" not in line:
+            continue
+        fmts = {f.strip() for f in line.split("|")[1].split(",")}
+        if "all" in fmts or fmts & want:
+            picked.append(line.split("](")[1].split(")")[0])
+    return ("Lessons for this brand (open these, and only these, in library/lessons/): " + ", ".join(picked) + ". "
+            if picked else "")
+
+
+def _brand(job: dict) -> str:
+    import psycopg
+    try:
+        with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+            r = db.execute("SELECT brand FROM sources WHERE id=%s", (job["source_id"],)).fetchone()
+            return r[0] if r else "dan"
+    except Exception:  # noqa: BLE001
+        return "dan"
+
+
 def prompt_for(job: dict) -> str:
     if job["kind"] == "lesson":
         return lesson_prompt(job)
@@ -66,6 +97,7 @@ def prompt_for(job: dict) -> str:
                 "JSON line the skill asks for.")
     if job["kind"] == "plan":
         geo = (job["payload"] or {}).get("source_probe")
+        picked = lessons_for(_brand(job))
         if (job["payload"] or {}).get("brand") == "james":
             return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']} BRAND=james. "
                     "This is James Epale's (EPALE) session, not Dan's: follow the skill's 'Brand james' section and the "
@@ -80,8 +112,12 @@ def prompt_for(job: dict) -> str:
                 (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. Every crop, scale and camera position "
                  "must fit THIS frame after rotation (display_w x display_h); never copy an earlier edit's work/ scripts "
                  "or hard-coded crops (e.g. a 4K expand-mind crop) onto a different shoot. " if geo else "") +
-                "Plan the full slate for this source, write every piece and submit one render bundle per "
-                "piece with the skill's helper, then end with the single JSON line the skill asks for.")
+                picked +
+                "Plan the full slate for this source and write every piece (slate). Then build the bundles IN PARALLEL: "
+                "launch one Agent subagent per piece (each copies the skill's builder, writes that piece's plan, "
+                "smoke-tests any edited file and runs submit-bundle), and wait for all of them. Let the skill's Python "
+                "scripts do the measuring and cutting; you decide and pass inputs. End with the single JSON line the "
+                "skill asks for.")
     return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
             f"FIRST run: python3 {HELPER_REL} last-bundle --piece {job['piece_id']} --out $DAN_WORK_DIR/b . That is the plan "
             "that already exists: keep it. Change ONLY what the failure / fix note names (the log tail shows the exact "

@@ -84,7 +84,7 @@ APP_URL = (f"https://{os.environ.get('APP_HOST') or 'app.' + os.environ['DOMAIN'
 DRIVE_OUT = os.environ.get("DRIVE_OUTPUT_FOLDER_ID") or ""
 DAILY_PLAN_HOUR = int(os.environ.get("DAILY_PLAN_HOUR", "0"))   # brand-local hour the daily plan may start
 DAILY_SKILL = {"depthme": "depthme-daily-10"}
-PAIR_WAIT_S = float(os.environ.get("PAIR_WAIT_S", "1800"))     # a camera take waits this long for its screen
+PAIR_WAIT_S = float(os.environ.get("PAIR_WAIT_S", "120"))      # a camera take waits this long for its screen (app uploads send both together)
 PAIR_WINDOW_H = 6                                              # camera and screen recorded within 6 h
 PAIR_PY = ".claude/skills/james-intake/scripts/pair.py"
 WORK_DIR = os.environ.get("WORK_DIR", "/work")
@@ -442,7 +442,7 @@ class Orchestrator:
         self.ugc_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ugc")
         self.ugc_tasks: dict[str, tuple[dict, Future]] = {}
         self.copy_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="copy")
-        self.postfix_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postfix")
+        self.postfix_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="postfix")
         self.postfix_tasks: dict[str, Future] = {}
         self.copy_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
@@ -1445,7 +1445,7 @@ class Orchestrator:
                             "stage_times = stage_times || jsonb_build_object('ready', now()), updated_at=now() WHERE id=%s",
                             (Jsonb(qa), Jsonb({"postfix_tried": True}), ok, ok, ok, pid))
             log.info("postfix %s: %s %s", pid, "READY" if ok else "still failing", m)
-        if self.postfix_tasks:
+        if len(self.postfix_tasks) >= 2:
             return
         for r in self.db.execute("SELECT id, coalesce(video_key, 'pieces/' || id || '/video.mp4') video_key, qa FROM pieces "
                                  "WHERE status='qa_failed' "
@@ -1454,22 +1454,27 @@ class Orchestrator:
             if not fails or not fails <= postfix_encode.ENCODE_ONLY:
                 continue
             pid, key = str(r["id"]), r["video_key"]
+            if pid in self.postfix_tasks:
+                continue
             if not self.store.exists(key):
                 self.db.execute("UPDATE pieces SET meta = coalesce(meta,'{}') || %s WHERE id=%s", (Jsonb({"postfix_tried": True}), pid))
                 continue
 
-            def job(pid=pid, key=key):
+            def job(pid=pid, key=key, fails=frozenset(fails)):
                 import tempfile
                 with tempfile.TemporaryDirectory() as tmp:
                     a, b_ = os.path.join(tmp, "in.mp4"), os.path.join(tmp, "out.mp4")
                     self.store.get_file(key, a)
-                    m = postfix_encode.fix(a, b_)
+                    m = postfix_encode.fix(a, b_, fails=fails)
                     if postfix_encode.passes(m):
                         self.store.put_file(b_, key)
                     return m
+            if pid in self.postfix_tasks:
+                continue
             self.postfix_tasks[pid] = self.postfix_pool.submit(job)
             log.info("postfix %s queued (%s)", pid, sorted(fails))
-            break
+            if len(self.postfix_tasks) >= 2:
+                break
 
     # ------------------------------------------------------------ 5b. copy: two writers, 3 options each
     def copy_pieces(self) -> None:
@@ -1533,6 +1538,23 @@ class Orchestrator:
             fn = lambda w=tuple(want), text=text: {k: (copywriter.opus if k == "opus" else copywriter.free)(text) for k in w}
             self.copy_tasks[pid] = ({"want": want}, self.copy_pool.submit(fn))
 
+    # ------------------------------------------------------------ 3c. warm workers during a batch
+    def warm_workers(self) -> None:
+        """While renders of a batch are queued or running, workers idle 60 s (the next render reuses the warm worker
+        instead of a new cold start + image pull); back to 5 s when the GPU queue is empty."""
+        if not hasattr(self.gpu, "set_idle_timeout"):
+            return
+        busy = self.db.execute("SELECT count(*) n FROM jobs WHERE kind = ANY(%s) AND status IN ('queued','running')",
+                               (list(GPU_KINDS),)).fetchone()["n"]
+        want = str(int(os.environ.get("RUNPOD_BATCH_IDLE_S", "60")) if busy else int(os.environ.get("RUNPOD_IDLE_S", "5")))
+        if self.state("runpod_idle_s") == want:
+            return
+        try:
+            self.gpu.set_idle_timeout(int(want)); self.set_state("runpod_idle_s", want)
+            log.info("RunPod idle timeout -> %s s (%d GPU job(s) waiting/running)", want, busy)
+        except Exception as e:  # noqa: BLE001 - only a speed-up
+            log.warning("could not set RunPod idle timeout: %s", e)
+
     # ------------------------------------------------------------ loop
     def tick(self) -> None:
         for jid in list(getattr(self, "_clean_later", set())):
@@ -1546,6 +1568,7 @@ class Orchestrator:
         self.daily_sources()
         self.sweep_fix_requests()
         self.p5.tick()
+        self.warm_workers()
         self.dispatch_gpu()
         self.poll_gpu()
         self.hard_stop()
