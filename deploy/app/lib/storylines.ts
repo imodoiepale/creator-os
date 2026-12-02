@@ -276,6 +276,57 @@ export const STORYLINES: Storyline[] = [
     hookFormulas: ['Your perception is *lying* to you. Here\'s how.', 'Nothing is ruining your day. Your *mind* is.', 'The finish line *moves* every time you reach it.'],
     cta: 'More in the book. Link in bio.',
   },
+  // ---- James Epale (EPALE): tech, AI tools, apps, productivity. Built from the topic of his video; *word* = cobalt.
+  {
+    id: 'tech-howto',
+    brand: 'james',
+    name: 'Tech how-to in steps',
+    pitch: 'The exact steps from his screen recording, one per slide: the save-this format for a setting, a feature or a workflow.',
+    slides: [
+      { layout: 'cover', job: 'The result first: what the reader will be able to do ("Block every ad on your phone in *2 minutes*")', maxWords: 12 },
+      { layout: 'story', job: 'Why it matters / what it fixes, "you" language - slide 2 re-hooks on its own', maxWords: 25 },
+      { layout: 'point', job: 'Step 1: the exact place to tap or type, UI names as on screen (Settings > Privacy...)', maxWords: 25 },
+      { layout: 'point', job: 'Step 2', maxWords: 25 },
+      { layout: 'point', job: 'Step 3', maxWords: 25 },
+      { layout: 'point', job: 'Step 4 or the check that it worked', maxWords: 25 },
+      { layout: 'cta', job: 'Save this + follow for more tech that saves time', maxWords: 16 },
+    ],
+    hookFormulas: ['Do this to your phone *today*.', 'Stop paying for ___. Do this *instead*.', 'The setting nobody turns on: *___*'],
+    cta: 'Save this for later. Follow for more tech that saves you time.',
+  },
+  {
+    id: 'tech-list',
+    brand: 'james',
+    name: 'Tools / tips list',
+    pitch: 'N tools, apps, AI prompts or shortcuts from the video, one per slide, each with what it does for you.',
+    slides: [
+      { layout: 'cover', job: 'Number + promise ("5 free AI tools that replace a *paid* app")', maxWords: 12 },
+      { layout: 'point', job: 'Tool / tip 1: name in *cobalt*, what it does in one line', maxWords: 25 },
+      { layout: 'point', job: 'Tool / tip 2', maxWords: 25 },
+      { layout: 'point', job: 'Tool / tip 3', maxWords: 25 },
+      { layout: 'point', job: 'Tool / tip 4', maxWords: 25 },
+      { layout: 'list', job: 'Recap: every name on one slide (sub = one per line) - the screenshot slide', maxWords: 30 },
+      { layout: 'cta', job: 'Save + comment which one you will try', maxWords: 16 },
+    ],
+    hookFormulas: ['*5* tools I use every day (all free)', 'Your phone can do this and you never *knew*', 'AI tools that actually *save time*'],
+    cta: 'Save this. Comment the one you will try first.',
+  },
+  {
+    id: 'tech-fix',
+    brand: 'james',
+    name: 'Problem → fix (myth vs truth)',
+    pitch: 'A common tech problem or wrong belief from the video, why it happens, and the fix he shows.',
+    slides: [
+      { layout: 'cover', job: 'The problem as the reader feels it ("Your laptop is slow because of *this*")', maxWords: 12 },
+      { layout: 'story', job: 'What most people do / believe - re-hooks on its own', maxWords: 25 },
+      { layout: 'split', job: 'INSTEAD OF (text) the wrong move / TRY (sub) the right one', maxWords: 20 },
+      { layout: 'point', job: 'Why the fix works, one plain sentence, no jargon', maxWords: 25 },
+      { layout: 'point', job: 'How to do it, the exact steps in short', maxWords: 30 },
+      { layout: 'cta', job: 'Send this to someone who needs it + follow', maxWords: 16 },
+    ],
+    hookFormulas: ['You\'re using ___ *wrong*.', 'Stop doing this on your *phone*.', 'The real reason your ___ is *slow*'],
+    cta: 'Send this to someone who needs it. Follow for more.',
+  },
 ];
 
 export const storylineById = (id: string) => STORYLINES.find((s) => s.id === id);

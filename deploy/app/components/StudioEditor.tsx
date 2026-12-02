@@ -127,8 +127,8 @@ export function StudioEditor({ id }: { id: string }) {
 
       <div className="ed-look">
         <div className="seg sm" role="group" aria-label="Look">
-          {(['dan', 'depthme'] as const).map((th) => (
-            <button key={th} className={(slides.theme || (p.brand === 'depthme' ? 'depthme' : 'dan')) === th ? 'on' : ''} onClick={() => { const next = { ...slides, theme: th }; setSlides(next); schedule(next, meta); }}>{th === 'dan' ? 'Dan look' : 'DepthMe look'}</button>
+          {(['dan', 'depthme', 'james'] as const).map((th) => (
+            <button key={th} className={(slides.theme || (p.brand === 'depthme' || p.brand === 'james' ? p.brand : 'dan')) === th ? 'on' : ''} onClick={() => { const next = { ...slides, theme: th }; setSlides(next); schedule(next, meta); }}>{th === 'dan' ? 'Dan look' : th === 'depthme' ? 'DepthMe look' : 'EPALE look'}</button>
           ))}
         </div>
         <div className="seg sm" role="group" aria-label="Size">
@@ -174,7 +174,7 @@ export function StudioEditor({ id }: { id: string }) {
               <button key={l.id} className={cur.layout === l.id ? 'on' : ''} onClick={() => setCur({ layout: l.id })}>{l.label}</button>
             ))}
           </div>
-          <label className="lbl">{cur.layout === 'split' ? 'Instead of' : 'Text'} <span className="hint">*word* = {(slides.theme || p.brand) === 'depthme' ? 'gold' : 'yellow'}</span></label>
+          <label className="lbl">{cur.layout === 'split' ? 'Instead of' : 'Text'} <span className="hint">*word* = {(slides.theme || p.brand) === 'depthme' ? 'gold' : (slides.theme || p.brand) === 'james' ? 'cobalt' : 'yellow'}</span></label>
           <textarea rows={3} value={cur.text} onChange={(e) => setCur({ text: e.target.value })} />
           <label className="lbl">{cur.layout === 'split' ? 'Try' : cur.layout === 'list' ? 'Items (one per line)' : cur.layout === 'quote' ? 'Attribution' : 'Supporting line'}</label>
           <textarea rows={cur.layout === 'list' ? 5 : 2} value={cur.sub || ''} onChange={(e) => setCur({ sub: e.target.value })} />

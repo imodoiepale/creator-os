@@ -14,6 +14,7 @@ import { IconCamera, IconFlip, IconUpload, IconX } from './Icons';
 
 type Stage = 'camera' | 'recording' | 'review' | 'uploading' | 'done' | 'nocam';
 const CHUNK_RETRIES = 4;
+const PARALLEL = 6; // 8 MB parts in flight per file
 
 function pickMime(): string {
   const c = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
@@ -114,37 +115,41 @@ export function Recorder({ from }: { from?: 'library' }) {
   const stop = () => rec.current?.state === 'recording' && rec.current.stop();
 
   /** chunked upload of one file -> source row. Progress spans every file of this send (done0 = bytes before it). */
-  const sendFile = async (f: File, trk: 'camera' | 'screen' | undefined, name: string, done0: number, total: number, began: number) => {
+  const sendFile = async (f: File, trk: 'camera' | 'screen' | undefined, name: string, prog: { sent: number; total: number; began: number }) => {
     const start = await api.send<{ id: string; chunk: number; direct: boolean }>('/api/uploads', 'POST', {
       filename: f.name, type: f.type || 'video/mp4', size: f.size, title: name, brand, duration_s: f === file ? dur : null, track: trk,
     });
     const parts = Math.ceil(f.size / start.chunk);
     const etags: Record<string, string> = {};
-    let urls = new Map<number, string>();
+    const urls = new Map<number, string>();
     let direct = start.direct;
-    const progress = (n: number) => {
-      const done = done0 + Math.min(f.size, n * start.chunk);
-      setPct(Math.round((done / total) * 100));
-      setRate(`${(done / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} MB · ${(done / 1e6 / Math.max(1, (Date.now() - began) / 1000)).toFixed(1)} MB/s`);
+    let signing: Promise<void> | null = null;
+    const tick = (bytes: number) => {
+      prog.sent += bytes;
+      setPct(Math.round((prog.sent / prog.total) * 100));
+      setRate(`${(prog.sent / 1e6).toFixed(0)} / ${(prog.total / 1e6).toFixed(0)} MB · ${(prog.sent / 1e6 / Math.max(1, (Date.now() - prog.began) / 1000)).toFixed(1)} MB/s`);
     };
-    for (let n = 1; n <= parts; n++) {
-      if (abort.current) throw new Error('cancelled');
+    // presigned part URLs, 50 at a time, shared by the parallel senders
+    const urlFor = async (n: number): Promise<string | null> => {
+      for (let tries = 0; !urls.has(n) && tries < 3; tries++) {
+        signing ??= api.get<{ urls: { n: number; url: string }[] }>(`/api/uploads/${start.id}?from=${n}&to=${n + 49}`)
+          .then((r) => { r.urls.forEach((x) => urls.set(x.n, x.url)); }).finally(() => { signing = null; });
+        await signing;
+      }
+      return urls.get(n) || null;
+    };
+    const putPart = async (n: number) => {
       const blob = f.slice((n - 1) * start.chunk, Math.min(f.size, n * start.chunk));
       // 1) straight to R2 with a presigned part URL (needs the bucket's CORS rule: PUT + expose ETag)
-      if (direct) {
-        if (!urls.has(n)) {
-          const r = await api.get<{ urls: { n: number; url: string }[] }>(`/api/uploads/${start.id}?from=${n}&to=${n + 9}`);
-          urls = new Map(r.urls.map((x) => [x.n, x.url]));
-        }
-        let ok = false;
-        for (let a = 0; a < 3 && !ok; a++) {
-          const res = await fetch(urls.get(n)!, { method: 'PUT', body: blob }).catch(() => null);
+      const url = direct ? await urlFor(n) : null;
+      if (url) {
+        for (let a = 0; a < 3; a++) {
+          const res = await fetch(url, { method: 'PUT', body: blob }).catch(() => null);
           const tag = res?.ok ? res.headers.get('ETag') : null;
-          if (tag) { etags[n] = tag; ok = true; }
-          else if (res?.ok) break; // uploaded but ETag hidden by CORS: switch to the app path
-          else await new Promise((w) => setTimeout(w, 800 * (a + 1)));
+          if (tag) { etags[n] = tag; tick(blob.size); return; }
+          if (res?.ok) break; // uploaded but ETag hidden by CORS: switch to the app path
+          await new Promise((w) => setTimeout(w, 800 * (a + 1)));
         }
-        if (ok) { progress(n); continue; }
         direct = false; // fall back to uploading through the app for the rest
       }
       // 2) through the app (local mode, or R2 CORS not set up yet)
@@ -155,8 +160,17 @@ export function Recorder({ from }: { from?: 'library' }) {
         if (a >= CHUNK_RETRIES) throw new Error('Upload keeps failing: check the connection and try again.');
         await new Promise((ok) => setTimeout(ok, 800 * (a + 1)));
       }
-      progress(n);
-    }
+      tick(blob.size);
+    };
+    // PARALLEL parts in flight at once: one-at-a-time waited a full round trip per 8 MB part
+    let next = 1;
+    const sender = async () => {
+      while (next <= parts) {
+        if (abort.current) throw new Error('cancelled');
+        await putPart(next++);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, parts) }, sender));
     await api.send(`/api/uploads/${start.id}`, 'POST', { action: 'complete', parts, etags });
   };
 
@@ -172,13 +186,9 @@ export function Recorder({ from }: { from?: 'library' }) {
       const jobs: [File, 'camera' | 'screen' | undefined, string][] = tracks
         ? [[file, track, `${title.trim()} - ${track}`], ...(second ? [[second, other, `${title.trim()} - ${other}`] as [File, 'camera' | 'screen', string]] : [])]
         : [[file, undefined, title.trim()]];
-      const total = jobs.reduce((n, [f]) => n + f.size, 0);
-      const began = Date.now();
-      let done0 = 0;
-      for (const [f, trk, name] of jobs) {
-        await sendFile(f, trk, name, done0, total, began);
-        done0 += f.size;
-      }
+      // camera + screen go up at the same time; progress counts bytes across both
+      const prog = { sent: 0, total: jobs.reduce((n, [f]) => n + f.size, 0), began: Date.now() };
+      await Promise.all(jobs.map(([f, trk, name]) => sendFile(f, trk, name, prog)));
       setStage('done');
     } catch (e) {
       setErr((e as Error).message);
