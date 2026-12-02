@@ -222,6 +222,16 @@ def cmd_submit_bundle(a, db, st):
             die("james-shorts bundles must come from .claude/skills/james-shorts/scripts/make_bundle.py: render.sh runs "
                 "render_short.py from James' kit (job.json input in/kit.tar.gz <- kit/james-kit-<v>.tar.gz); "
                 "do not write a new render script.")
+    # code hidden in a comment (2026-12-02: "...axes([900, 125])   # Archivo axes; return f" made bm() return None)
+    hidden = []
+    for f in d.rglob("*.py"):
+        for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+            c = line.split("#", 1)[1] if "#" in line and not line.lstrip().startswith("#") and line.count('"') % 2 == 0 and line.count("'") % 2 == 0 else ""
+            if re.search(r";\s*(return|raise)\b", c):
+                hidden.append(f"{f.relative_to(d)}:{i}")
+    if hidden:
+        die("code after a # comment never runs (put it before the comment, on its own line): " + ", ".join(hidden[:8]) +
+            ". Then import the module and call the function once (lesson smoke-test-builder-edits).")
     if "ffmpeg" in script and "DAN_VENC" not in script and "venc" not in script:
         warnings.append("render.sh calls ffmpeg without $DAN_VENC / tools/venc.py: GPU encode will be skipped")
 
