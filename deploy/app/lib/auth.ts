@@ -27,26 +27,31 @@ function key(): Buffer {
   return createHash('sha256').update('dan-autopilot-session:' + secret()).digest();
 }
 
-export function signSession(now = Date.now()): string {
+// The cookie is "<expiry>.<session id>.<hmac>". The id is a row in the sessions table, so one device can be
+// logged out from the Security sheet (SECURITY.md R7) without changing any password.
+export function signSession(sid: string, now = Date.now()): string {
   const exp = Math.floor(now / 1000) + SESSION_DAYS * 86400;
-  const mac = createHmac('sha256', key()).update(String(exp)).digest('base64url');
-  return `${exp}.${mac}`;
+  const mac = createHmac('sha256', key()).update(`${exp}.${sid}`).digest('base64url');
+  return `${exp}.${sid}.${mac}`;
 }
 
-export function verifySession(token: string | undefined | null): boolean {
-  if (!token || !(process.env.APP_USERS || process.env.APP_PASSWORD_HASH)) return false;
-  const [expS, mac] = token.split('.');
+/** The session id when the cookie's signature and expiry are good (the sessions row is checked separately). */
+export function sessionId(token: string | undefined | null): string | null {
+  if (!token || !(process.env.APP_USERS || process.env.APP_PASSWORD_HASH)) return null;
+  const [expS, sid, mac] = token.split('.');
   const exp = Number(expS);
-  if (!exp || !mac || exp * 1000 < Date.now()) return false;
-  const want = createHmac('sha256', key()).update(String(exp)).digest();
+  if (!exp || !sid || !mac || !/^[0-9a-f]{32}$/.test(sid) || exp * 1000 < Date.now()) return null;
+  const want = createHmac('sha256', key()).update(`${exp}.${sid}`).digest();
   let got: Buffer;
   try {
     got = Buffer.from(mac, 'base64url');
   } catch {
-    return false;
+    return null;
   }
-  return got.length === want.length && timingSafeEqual(got, want);
+  return got.length === want.length && timingSafeEqual(got, want) ? sid : null;
 }
+
+export const verifySession = (token: string | undefined | null) => sessionId(token) !== null;
 
 export async function checkPassword(password: string, username = ''): Promise<boolean> {
   if (!password) return false;

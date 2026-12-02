@@ -21,7 +21,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!rateLimit('lessons:' + clientIp(req), 30, 60_000)) return Response.json({ error: 'slow down' }, { status: 429 });
+  if (!(await rateLimit('lessons:' + clientIp(req), 30, 60_000))) return Response.json({ error: 'slow down' }, { status: 429 });
   const b = await readJsonLimited<{ action?: string; brand?: string; text?: string; id?: number }>(req, 8 * 1024);
   if (b.action === 'propose') {
     const text = String(b.text || '').split(/\s+/).join(' ').trim().slice(0, 1000);

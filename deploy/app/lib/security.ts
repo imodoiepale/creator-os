@@ -1,3 +1,5 @@
+import { q } from '@/lib/db';
+
 // Small security helpers shared by the routes (deploy/SECURITY.md has the why for each).
 
 /** The caller's IP. Caddy appends the real client to X-Forwarded-For, so trust the LAST hop:
@@ -11,26 +13,48 @@ export function clientIp(req: Request): string {
   return req.headers.get('x-real-ip')?.slice(0, 64) || 'local';
 }
 
-/** Sliding-window counter per key, in memory (one app container). Returns true when the call is allowed. */
-const g = globalThis as unknown as { __danRl?: Map<string, number[]> };
-export function rateLimit(key: string, max: number, windowMs: number, now = Date.now()): boolean {
+/** Sliding-window rate limits shared by every app process, stored in Postgres (schema.sql "rate_limits").
+ *  If the database is down they fall back to a per-process memory counter, so limits never switch off. */
+const g = globalThis as unknown as { __danRl?: Map<string, number[]>; __danRlSweep?: number };
+function memHits(key: string, windowMs: number, now: number): number[] {
+  return ((g.__danRl ||= new Map()).get(key) || []).filter((t: number) => now - t < windowMs);
+}
+function memRecord(key: string, windowMs: number, now: number): void {
   const m = (g.__danRl ||= new Map());
-  const hits = (m.get(key) || []).filter((t: number) => now - t < windowMs);
-  if (hits.length >= max) {
-    m.set(key, hits);
-    return false;
-  }
-  hits.push(now);
-  m.set(key, hits);
+  m.set(key, [...memHits(key, windowMs, now), now]);
   if (m.size > 20_000) for (const k of m.keys()) { m.delete(k); if (m.size < 10_000) break; }
+}
+async function sweep(now: number) {
+  if (now - (g.__danRlSweep || 0) < 600_000) return;
+  g.__danRlSweep = now;
+  await q(`DELETE FROM rate_limits WHERE at < now() - interval '1 day'`).catch(() => {});
+}
+
+/** Count hits in the window without recording one (for "only failures count" limits). */
+export async function rateCount(key: string, windowMs: number, now = Date.now()): Promise<number> {
+  try {
+    const r = await q<{ n: string }>(`SELECT count(*) AS n FROM rate_limits WHERE key = $1 AND at > now() - make_interval(secs => $2)`, [key, windowMs / 1000]);
+    return Number(r[0]?.n || 0);
+  } catch {
+    return memHits(key, windowMs, now).length;
+  }
+}
+
+/** Records a hit unless `max` hits are already in the window. Returns true when the call is allowed. */
+export async function rateLimit(key: string, max: number, windowMs: number, now = Date.now()): Promise<boolean> {
+  if ((await rateCount(key, windowMs, now)) >= max) return false;
+  try {
+    await q(`INSERT INTO rate_limits (key) VALUES ($1)`, [key]);
+    await sweep(now);
+  } catch {
+    memRecord(key, windowMs, now);
+  }
   return true;
 }
-/** Count without recording (for "only failures count" limits). */
-export function rateCount(key: string, windowMs: number, now = Date.now()): number {
-  return ((g.__danRl ||= new Map()).get(key) || []).filter((t: number) => now - t < windowMs).length;
-}
-export function rateClear(key: string): void {
-  (g.__danRl ||= new Map()).delete(key);
+
+export async function rateClear(key: string): Promise<void> {
+  g.__danRl?.delete(key);
+  await q(`DELETE FROM rate_limits WHERE key = $1`, [key]).catch(() => {});
 }
 
 export class BodyTooLarge extends Error {}

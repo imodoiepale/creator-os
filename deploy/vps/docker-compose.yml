@@ -219,7 +219,15 @@ services:
       WA_NOTIFY_URL: http://wa-bridge:8090/notify
       # least-privilege app role (was misplaced under labels:, which leaked it via docker inspect / Traefik)
       DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
+    # unhealthy for 3 checks -> the autoheal container (docker-compose.security.yml) restarts it and says so on WhatsApp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     labels:
+      autoheal: "true"
       traefik.enable: "true"
       traefik.docker.network: dan-autopilot_web
       traefik.http.routers.creator-app.rule: Host(`${APP_HOST:-app.${DOMAIN}}`)
@@ -294,6 +302,16 @@ services:
       # lesson commands (hermes lesson: / approve n / reject n) write lesson_proposals as the app's role:
       # dan_app has SELECT/INSERT/UPDATE there, no DELETE, no DDL (initdb/04-least-privilege.sh)
       DATABASE_URL: postgres://dan_app:${APP_DB_PASSWORD}@postgres:5432/dan
+      # prompt-injection guard (SECURITY-DASHBOARD.md); empty = local patterns only
+      LLM_GUARD_URL: ${LLM_GUARD_URL:-}
+      LLM_GUARD_TOKEN: ${LLM_GUARD_TOKEN:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      autoheal: "true"
     volumes:
       - ../brands.json:/config/brands.json:ro
     depends_on:

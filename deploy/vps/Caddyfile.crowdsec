@@ -1,0 +1,54 @@
+# Caddyfile used by docker-compose.security.yml: the base Caddyfile + CrowdSec (ban list + AppSec) + access logs
+# that CrowdSec reads. Keep the site blocks in step with ./Caddyfile.
+{
+	order crowdsec first
+	order appsec after crowdsec
+	crowdsec {
+		api_url http://crowdsec:8080
+		api_key {$CROWDSEC_BOUNCER_KEY}
+		appsec_url http://crowdsec:7422
+		ticker_interval 15s
+	}
+}
+
+(secure_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(guarded) {
+	crowdsec
+	appsec
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 5
+		}
+		format json
+	}
+}
+
+{$APP_HOST} {
+	import guarded
+	import secure_headers
+	request_body {
+		max_size 16MB
+	}
+	encode zstd gzip
+	reverse_proxy app:{$APP_PORT}
+}
+
+{$POSTIZ_HOST} {
+	import guarded
+	import secure_headers
+	header X-Frame-Options "SAMEORIGIN"
+	request_body {
+		max_size 4GB
+	}
+	reverse_proxy postiz:5000
+}

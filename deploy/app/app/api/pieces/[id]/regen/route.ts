@@ -2,6 +2,8 @@ import { hermesConfigured } from '@/lib/hermes';
 import { ActionError } from '@/lib/pieces';
 import { FIELDS, fromSeo, regenPrompt, type Field } from '@/lib/regen';
 import { hermesStream } from '@/lib/hermes';
+import { BLOCKED_MESSAGE, guardInput } from '@/lib/promptguard';
+import { currentUser } from '@/lib/sessions';
 
 // POST /api/pieces/<id>/regen {field, hint?} -> text/plain stream of the new text, written by Hermes.
 // Nothing is saved here: the phone shows old vs new and saves with {action:'text'} (old kept for undo).
@@ -17,9 +19,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const b = (await req.json().catch(() => ({}))) as { field?: string; hint?: string };
   const field = String(b.field) as Field;
   if (!FIELDS.includes(field)) return Response.json({ error: 'unknown field' }, { status: 400 });
+  const hint = String(b.hint || '').slice(0, 2000);
+  if (hint && !(await guardInput(hint, `regen:${id}`, await currentUser())).ok) return Response.json({ error: BLOCKED_MESSAGE }, { status: 422 });
   let messages;
   try {
-    ({ messages } = await regenPrompt(id, field, String(b.hint || '')));
+    ({ messages } = await regenPrompt(id, field, hint));
   } catch (e) {
     if (e instanceof ActionError) return Response.json({ error: e.message }, { status: e.status });
     throw e;
