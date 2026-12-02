@@ -1,11 +1,11 @@
 {
   "_doc": "James' house look. Swap fonts or colours here only; render_short.py reads this file (or plan['house']). Font files go in the kit fonts/ folder; 'family' is the name inside the font file.",
-  "name": "epale-noir",
+  "name": "epale-cobalt",
   "palette": {
-    "ink": "0D0E11",
-    "stage": "15171B",
+    "ink": "060A18",
+    "stage": "0B1226",
     "bone": "F4F0E8",
-    "accent": "C9A86A",
+    "accent": "2F6BFF",
     "muted": "8A919C"
   },
   "fonts": {
@@ -16,13 +16,21 @@
     "text": {
       "family": "Inter Tight",
       "file": "InterTight-Bold.ttf"
+    },
+    "key": {
+      "_doc": "the key word of each caption group rotates through James' three display faces (03-LOCKED-LAYOUT)",
+      "families": [
+        "Gloock",
+        "Elsie Swash Caps Black",
+        "Inter Tight Black"
+      ]
     }
   },
   "captions": {
     "words_max": 3,
-    "y": 0.7,
-    "size": 84,
-    "key_size": 100
+    "y": 0.79,
+    "size": 78,
+    "key_size": 104
   },
   "graphic": {
     "max_share": 0.3,
@@ -33,9 +41,10 @@
   "grade": {
     "target_luma": 0.46,
     "max_lift": 0.35,
-    "saturation": 1.03,
-    "contrast": 1.04,
-    "bright_luma": 0.62
+    "saturation": 1.08,
+    "contrast": 1.07,
+    "bright_luma": 0.62,
+    "shadow_blue": 0.05
   },
   "style_thresholds": {
     "handheld_share": 0.5
@@ -96,5 +105,17 @@
   "end": {
     "title": "Epale",
     "line": "ijepale@gmail.com"
+  },
+  "hook": {
+    "_doc": "the piece title opens the Short like Dan's title hook: top band, letters resolve, cobalt rule",
+    "on": true,
+    "t0": 0.15,
+    "t1": 2.9,
+    "y": 300,
+    "size": 112
+  },
+  "broll": {
+    "_doc": "Storyblocks clips the planner adds (plan['broll']): full-frame over his voice, graded like the camera",
+    "max_share": 0.25
   }
 }

@@ -33,6 +33,7 @@ function fonts(): Promise<FontDef[]> {
       load('Outfit-600.ttf', 'Outfit', 600),
       load('Outfit-700.ttf', 'Outfit', 700),
       load('JetBrainsMono-Regular.ttf', 'JBMono', 400),
+      load('Gloock-Regular.ttf', 'Gloock', 400),          // James (EPALE) display face
     ]);
   }
   return fontsP;
@@ -67,12 +68,12 @@ const THEMES: Record<ThemeId, Theme> = {
     label: { family: 'JBMono', weight: 400, spacing: 3 }, swipe: 'text', soft: '#CBC3FF',
     glow: 'radial-gradient(circle at 50% 30%, rgba(139,107,255,0.38), rgba(5,8,20,0) 62%)',
   },
-  // EPALE (James): tech / AI / tools. Ink #0B0F1A, cobalt #1F5BFF family (as his Shorts' captions), mono labels
+  // EPALE (James): tech / AI / tools. Navy ink #060A18, cobalt key words, his fonts (Gloock display, Inter Tight), mono labels
   // like a terminal, white on a cobalt CTA.
   james: {
-    id: 'james', bg: '#0B0F1A', accent: '#4D86FF', ink: '#fff', shade: '11,15,26',
-    display: { family: 'Archivo', weight: 700, upper: false, tight: 1.04 },
-    head: { family: 'Archivo', weight: 700 }, body: { family: 'Inter', weight: 400 },
+    id: 'james', bg: '#060A18', accent: '#4D86FF', ink: '#fff', shade: '6,10,24',
+    display: { family: 'Gloock', weight: 400, upper: false, tight: 1.06 },
+    head: { family: 'Inter', weight: 600 }, body: { family: 'Inter', weight: 400 },
     label: { family: 'JBMono', weight: 400, spacing: 2 }, swipe: 'pill', soft: '#AFC6FF',
     glow: 'radial-gradient(circle at 80% 12%, rgba(31,91,255,0.42), rgba(11,15,26,0) 55%)',
   },

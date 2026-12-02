@@ -55,7 +55,7 @@ The contracts are `deploy/CONTRACTS.md` and `deploy/schema.sql`. Use brand `jame
 
 Given a session with `sessions/<id>/pair.json` and `transcript.json` (camera clock), do this:
 1. Read the `feedback` rows first. James' reject reasons and fix notes are his taste.
-2. Plan 3–10 pieces per session with steps 3–5 above, plus 1–2 carousels (recipe `dan-carousel`, format `4x5`, in his house palette) when a step-by-step or list in the talk carries one. Never cut a point short to fit a length. The source files are downloaded to the work folder. Save one `plan.json` per piece.
+2. Plan 3–10 pieces per session with steps 3–5 above, plus 2–3 carousels (recipe `dan-carousel`, format `4x5`, `slides.theme: "james"`, Storyblocks images on every photo slide) built from the topic he discusses, and 2–3 Storyblocks B-roll clips per Short (`plan["broll"]`, see dan-autopilot "Brand james"). Never cut a point short to fit a length. The source files are downloaded to the work folder. Save one `plan.json` per piece.
 3. Start with `python3 /app/james_helper.py context` (session, pair.json, transcript, both files, taste). Write the `pieces` rows with `james_helper.py slate --file slate.json --session <id>`, one object per piece; it returns the piece ids. Include:
    - `session_id`, `title`, `hook` (the first line on screen)
    - `caption`: in James' voice, a title line, one plain sentence on what the viewer gets, then "Follow for more phone tips"

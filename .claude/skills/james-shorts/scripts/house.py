@@ -54,8 +54,10 @@ def detect(video, start=0.0, dur=None):
     """studio = still framing (phone/camera on a stand); handheld = the frame wanders. Phase correlation of edge
     images 0.25 s apart: a fixed camera peaks at 0 (the still background outweighs the moving person), a hand-held
     one at 1-25 px nearly every step (bigger jumps are scene changes or noise and are ignored)."""
-    if np is None:
-        return {"style": "studio", "moving_share": None, "luma": None, "grade": grade(HOUSE["grade"]["target_luma"])}
+    if np is None:   # the GPU worker has no numpy: still grade, from ffmpeg's own brightness measure
+        luma = ff_luma(video, start, dur)
+        g = grade(luma if luma is not None else HOUSE["grade"]["target_luma"])
+        return {"style": "studio", "moving_share": None, "luma": luma, "grade": g}
     f = frames(video, 32, start, dur)
     s = [shift(edges(a), edges(b)) for a, b in zip(f, f[1:])]
     moving = float(np.mean([1 <= x <= 25 for x in s])) if s else 0.0
@@ -64,16 +66,31 @@ def detect(video, start=0.0, dur=None):
     return {"style": style, "moving_share": round(moving, 2), "luma": round(luma, 3), "grade": grade(luma)}
 
 
+def ff_luma(video, start=0.0, dur=None):
+    """mean brightness 0..1 from ffmpeg signalstats (YAVG of 2 fps frames, limited range 16-235); None if unreadable."""
+    args = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video)]
+    if dur:
+        args += ["-t", f"{min(dur, 60):.2f}"]
+    args += ["-vf", "fps=2,scale=160:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"]
+    try:
+        out = subprocess.run(args, capture_output=True, text=True, timeout=120).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    ys = [float(m) for m in re.findall(r"YAVG=([\d.]+)", out)]
+    return round(min(1.0, max(0.0, (sum(ys) / len(ys) - 16) / 219)), 3) if ys else None
+
+
 def grade(luma):
     """light touch-up: lift mid-tones toward target with gamma (keeps blacks and skin hue), a hair of contrast,
     saturation capped near 1. Bright sources get only the contrast/saturation polish."""
     g = HOUSE["grade"]
     lift = min(g["max_lift"], max(0.0, (g["target_luma"] - luma) * 1.6))
     if luma > g["bright_luma"]:  # over-exposed (white wall, sun): ease the mid-tones down a touch instead
-        lift = -min(0.12, (luma - g["bright_luma"]) * 1.2)
+        lift = -min(0.2, (luma - g["bright_luma"]) * 2.0)
     gamma = round(1 + lift, 3)
+    # the cobalt house tint: shadows a touch blue, highlights a touch warm so skin stays natural
     return (f"eq=gamma={gamma}:contrast={g['contrast']}:saturation={g['saturation']},"
-            f"colorbalance=rm=0.01:bm=-0.01")
+            f"colorbalance=bs={g.get('shadow_blue', 0.04)}:rs=-0.02:rh=0.02:bh=-0.02")
 
 
 NUM = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|24/7|percent)\b", re.I)

@@ -13,6 +13,7 @@ Fails if any Mac path is left in the plan.
 """
 import json
 import re
+import shutil
 import sys
 import tarfile
 import uuid
@@ -22,6 +23,8 @@ RENDER_SH = """#!/usr/bin/env bash
 # James render bundle entry. Runs in the job folder: in/camera.*, in/screen.* (if any), in/kit.tar.gz, plan.json.
 set -euo pipefail
 tar -xzf in/kit.tar.gz            # render_short.py, fonts/, mesh_v.mp4, end_v.mp4, textures/, sfx/, music/, models/
+# the repo's render code + house look ride in the bundle (repo/), so look and code fixes ship without repacking the kit
+if [ -d repo ]; then cp -f repo/* .; fi
 mkdir -p out
 echo "::stage render"
 python3 render_short.py plan.json # writes out/video.mp4 (+ out/video_no_music.mp4), out/thumb.jpg, out/qa.json; encodes via $DAN_VENC
@@ -60,6 +63,12 @@ def main():
         plan["camera_graded"] = "in/camera_graded.mp4"
     else:
         plan["camera_graded"] = None
+    # Storyblocks B-roll the planner fetched with sb-fetch: plan["broll"] = [{r2_key, t0, t1, ss?}] (output time)
+    for k, b in enumerate(plan.get("broll") or []):
+        if str(b.get("r2_key", "")).startswith("storyblocks/"):
+            ext = Path(b["r2_key"]).suffix or ".mp4"
+            inputs.append({"r2_key": b["r2_key"], "path": f"in/broll_{k}{ext}"})
+            b["path"] = f"in/broll_{k}{ext}"
     inputs.append({"r2_key": kit_key, "path": "in/kit.tar.gz"})
     plan.update(kit=".", out="out/video.mp4", piece_id=piece, session_id=session)
 
@@ -70,6 +79,10 @@ def main():
     (out / "plan.json").write_text(txt)
     (out / "render.sh").write_text(RENDER_SH)
     (out / "render.sh").chmod(0o755)
+    here = Path(__file__).resolve().parent
+    (out / "repo").mkdir(exist_ok=True)
+    for src in (here / "render_short.py", here / "house.py", here.parent / "house.json"):
+        shutil.copyfile(src, out / "repo" / src.name)
     job = {"job_id": job_id, "kind": "render", "piece_id": piece, "source_id": cam_src, "session_id": session,
            "inputs": inputs, "entry": "render.sh",
            "outputs": [{"path": "out/video.mp4", "r2_key": f"pieces/{piece}/video.mp4"},
@@ -81,7 +94,7 @@ def main():
     (out / "job.json").write_text(json.dumps(job, indent=2))
     tgz = out.parent / f"{job_id}.tar.gz"
     with tarfile.open(tgz, "w:gz") as t:
-        for f in ("job.json", "render.sh", "plan.json"):
+        for f in ("job.json", "render.sh", "plan.json", "repo"):
             t.add(out / f, arcname=f)
     print(json.dumps({"job_id": job_id, "dir": str(out), "tar": str(tgz)}))
 

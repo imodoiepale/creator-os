@@ -370,6 +370,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = []
     gr = C.graphics
     in_g = lambda a, b: any(a < g["t1"] and b > g["t0"] for g in gr + C.beats)
+    in_b = lambda a, b: False   # captions stay on over B-roll (his voice carries it)
+    # hook title (Dan-style opener): the piece title in the top band, letters resolve, a cobalt rule under it
+    hk = L.get("hook", {})
+    title = (C.plan.get("hook_text") or C.plan.get("title") or "").strip()
+    if hk.get("on") and title:
+        words = title.split()
+        lines, cur = [], ""
+        for w in words:   # two lines at most, ~18 characters each
+            if cur and len(cur) + 1 + len(w) > 16 and len(lines) < 1:
+                lines.append(cur); cur = w
+            else:
+                cur = f"{cur} {w}".strip()
+        lines.append(cur)
+        size = hk.get("size", 84) if max(len(x) for x in lines) <= 16 else int(hk.get("size", 84) * 16 / max(len(x) for x in lines))
+        t0, t1 = hk.get("t0", 0.15), min(hk.get("t1", 2.9), C.total - 0.5)
+        y0 = hk.get("y", 330)
+        for li, ln in enumerate(lines):
+            accent = li == len(lines) - 1
+            letters = "".join(f"{{\\alpha&HFF&\\blur8\\t({(li * 12 + k) * 22},{(li * 12 + k) * 22 + 200},\\alpha&H00&\\blur0)}}{ch}"
+                              for k, ch in enumerate(ln))
+            font = ((L["fonts"].get("key") or {}).get("families") or [disp])[0]
+            ev.append(f"Dialogue: 4,{ass_time(t0)},{ass_time(t1)},Cap,,0,0,0,,{{\\pos({W // 2},{y0 + li * int(size * 1.12)})\\fn{font}"
+                      f"\\fs{size}\\c{ass_color(P['accent'] if accent else P['bone'])}\\fad(0,220)}}{letters}")
+        ry = y0 + len(lines) * int(size * 1.12) - int(size * 0.35)
+        ev.append(f"Dialogue: 4,{ass_time(t0 + 0.35)},{ass_time(t1)},Cap,,0,0,0,,{{\\p1\\pos({W // 2 - 70},{ry})\\c{ass_color(P['accent'])}"
+                  f"\\bord0\\fscx0\\t(0,420,\\fscx100)\\fad(0,220)}}m 0 0 l 140 0 140 6 0 6{{\\p0}}")
 
     def cascade(txt, step=28):  # letters arrive one after another, minimal and alive
         return "".join(f"{{\\alpha&HFF&\\t({k * step},{k * step + 120},\\alpha&H00&)}}{ch}" for k, ch in enumerate(txt))
@@ -390,8 +416,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 part = ws[k:k + cap["words_max"]]
                 nxt = ws[k + cap["words_max"]]["t"] if k + cap["words_max"] < len(ws) else g["t1"]
                 groups.append((max(g["t0"], part[0]["t"] - 0.05), nxt, part))
-        for t0, t1, ws in groups:
-            if t1 - t0 < 0.05 or in_g(t0, t1):
+        # the key word rotates through his three display faces (Gloock, Elsie Swash Caps, Inter Tight Black)
+        keyf = (L["fonts"].get("key") or {}).get("families") or [disp]
+        for gi, (t0, t1, ws) in enumerate(groups):
+            if t1 - t0 < 0.05 or in_g(t0, t1) or in_b(t0, t1):
                 continue
             ki = next((k for k, w in enumerate(ws) if w.get("key")), None)
             out = []
@@ -399,7 +427,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 dt = int(max(0, (w["t"] - 0.05 - t0) * 1000))
                 tag = f"\\alpha&HFF&\\t({dt},{dt + 90},\\alpha&H00&)"
                 if k == ki and len(w["text"]) > 2:
-                    tag += f"\\fn{disp}\\fs{cap['key_size']}\\c{ass_color(P['accent'])}"
+                    tag += f"\\fn{keyf[gi % len(keyf)]}\\fs{cap['key_size']}\\c{ass_color(P['accent'])}"
                 out.append(f"{{{tag}}}{w['text']}{{\\r}}")
             ev.append(f"Dialogue: 1,{ass_time(t0)},{ass_time(t1)},Cap,,0,0,0,,{{\\pos({W // 2},{int(H * cap['y'])})"
                       f"\\blur9\\fscx104\\fscy104\\t(0,200,\\blur4\\fscx100\\fscy100)}}" + " ".join(out))
@@ -523,7 +551,8 @@ def main():
         seg0 = plan["segments"][0]
         det = house.detect(C.cam, seg0["in"], plan["segments"][-1]["out"] - seg0["in"])
         C.style = plan.get("style") if plan.get("style") in ("studio", "handheld") else det["style"]
-        C.grade = None if plan.get("grade") == "off" else plan.get("grade") or det["grade"]
+        # the house grade measured here wins; a plan's own grade string (computed at planning time) only with grade_lock
+        C.grade = None if plan.get("grade") == "off" else (plan.get("grade") if plan.get("grade_lock") else det["grade"])
         log("house look:", C.style, f"(detected {det['style']}, moving {det['moving_share']}, luma {det['luma']})", "grade:", C.grade)
     C.scr_info = probe(C.scr) if C.scr else None
     C.mesh_dur = probe(C.kit / "mesh_v.mp4")["dur"]
@@ -638,6 +667,24 @@ def main():
     # 1. body: captions + hook flare (one input or two, no concat in the graph: that combination stalled ffmpeg)
     ins = ["-i", str(work / "body.mp4")]
     fl, cur = [], "0:v"
+    # Storyblocks B-roll (plan["broll"] = [{path, t0, t1, ss?}] in output time), Dan-style: full frame over his voice,
+    # the camera's grade on it, never over a point graphic or logo beat, at most house broll.max_share of the piece
+    busy, used = C.graphics + C.beats, 0.0
+    for k, b in enumerate(plan.get("broll") or []):
+        f = rel(b.get("path"))
+        t0, t1 = float(b["t0"]), min(float(b["t1"]), C.total - 0.4)
+        if not C.house or not f or not f.exists() or t1 - t0 < 0.8 or any(t0 < g["t1"] and t1 > g["t0"] for g in busy) \
+                or used + (t1 - t0) > C.look.get("broll", {}).get("max_share", 0.25) * C.total:
+            log("broll skipped", b)
+            continue
+        used += t1 - t0
+        n = sum(1 for a in ins if a == "-i")
+        ins += ["-ss", f"{float(b.get('ss', 0)):.3f}", "-t", f"{t1 - t0:.3f}", "-i", str(f)]
+        gt = f",{C.grade}" if C.grade else ""
+        fl.append(f"[{n}:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1{gt},format=yuva420p,"
+                  f"fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={t1 - t0 - 0.12:.3f}:d=0.12:alpha=1,"
+                  f"setpts=PTS-STARTPTS+{t0:.3f}/TB[br{k}];[{cur}][br{k}]overlay=0:0:eof_action=pass[bo{k}]")
+        cur = f"bo{k}"
     # logo chips (under the captions): the tile rises 26 px and fades in on the word, fades out with the line,
     # centred on the safe column (x 476), below the top 288 px of platform UI
     cy = C.look["callouts"]["y"] if C.house else 0

@@ -108,9 +108,22 @@ paired them with `james-intake` (`pair.lag_s`: screen_t = camera_t - lag_s; `pai
   into carousels in the slate: `"format": "4x5", "recipe": "dan-carousel"`, `platforms: ["instagram","tiktok"]`,
   `slides.theme: "james"`, storylines `tech-howto` (exact steps), `tech-list` (tools / tips) or `tech-fix`
   (problem → fix), shapes in `deploy/app/lib/storylines.ts`. His words and UI names as on screen; `*word*` turns
-  cobalt; no invented features or prices. Images are optional (the EPALE look stands on its ink + cobalt
-  background); a Storyblocks image only when it shows the subject (a laptop, a phone, a desk), never people
-  meditating or nature scenes. No render bundle for 4x5 (the app renders them).
+  cobalt; no invented features or prices. **Every photo slide gets a Storyblocks image** (all but the cta), found
+  with the Storyblocks MCP (`search_images`, portrait) for the slide's subject: a laptop, phone screen, code,
+  a desk setup, servers, a creator filming; one cool blue-hour / screen-light look across the set; never people
+  meditating or nature scenes. Then `sb-fetch --kind image --id <id> --url '<link>'` and set `storyblocks_id`
+  (dan-carousel Server mode step 2). No render bundle for 4x5 (the app renders them).
+- **B-roll in every Short, like Dan's edits (2-3 clips, 1.5-3 s each, at most a quarter of the piece):** where he
+  names a concrete thing (servers, a phone, editing, a team, content, money, a dashboard), search the
+  Storyblocks MCP (`search_videos`, portrait or landscape) for it, `sb-fetch --kind video --id <id> --url
+  '<link>'`, and add to that piece's plan.json before make_bundle.py:
+  `"broll": [{"r2_key": "storyblocks/video/<id>.mp4", "t0": <output s>, "t1": <output s>, "ss": <clip start s>}]`.
+  Never over the first 2.9 s (the hook title), a point graphic or a logo beat; his voice and captions keep
+  running over it. make_bundle.py turns each into a bundle input; render_short.py grades it like the camera.
+- The look is `james-shorts/house.json` (EPALE cobalt: navy ink, cobalt accent, Gloock / Elsie Swash Caps /
+  Inter Tight Black key words, captions at 79% height, a hook title from the piece `title` (or `hook_text`)
+  in the first 2.9 s). Bundles carry the repo's render_short.py, house.py and house.json, so this file wins
+  over the kit's copy.
 - Kit: `--kit-key kit/james-kit-2.tar.gz` (staged by `deploy/vps/stage_james_kit.sh`). `submit-bundle`
   refuses a `james-shorts` bundle whose `render.sh` is not make_bundle's (`python3 render_short.py plan.json`)
   or has no `in/kit.tar.gz` input.
