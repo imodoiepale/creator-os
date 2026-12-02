@@ -235,6 +235,6 @@ export async function renderPlannedCarousels(limit = 3): Promise<number> {
 }
 
 async function onQaFailed(id: string) {
-  const [p] = await q<{ title: string | null; qa: { issues?: string[] } }>(`SELECT title, qa FROM pieces WHERE id=$1`, [id]);
-  await notify(`Carousel QA failed: "${p?.title || id}"\n${(p?.qa?.issues || []).slice(0, 4).join('\n')}\nFix it in the app: Create tab.`);
+  const [p] = await q<{ title: string | null; brand: string; qa: { issues?: string[] } }>(`SELECT title, brand, qa FROM pieces WHERE id=$1`, [id]);
+  await notify(`Carousel QA failed: "${p?.title || id}"\n${(p?.qa?.issues || []).slice(0, 4).join('\n')}\nFix it in the app: Create tab.`, { brand: p?.brand });
 }

@@ -205,8 +205,8 @@ async function fail(job: JobRow, err: unknown) {
   const note = createdMaybe ? ' (outcome unknown: check the Postiz calendar before retrying)' : '';
   log(`job ${job.id} attempt ${job.attempts} failed: ${msg}${permanent ? ' -> failed' : ` -> retry in ${delayS}s`}`);
   if (permanent) {
-    const [p] = await q<{ title: string | null; hook: string | null }>(`SELECT title, hook FROM pieces WHERE id=$1`, [job.piece_id]).catch(() => []);
-    void notify(`Publishing failed: "${p?.title || p?.hook || job.piece_id}"\n${msg}${note}\nRetry it in the app: Profile → Queue.`, { dedupeKey: `pubfail:${job.id}` });
+    const [p] = await q<{ title: string | null; hook: string | null; brand: string }>(`SELECT title, hook, brand FROM pieces WHERE id=$1`, [job.piece_id]).catch(() => []);
+    void notify(`Publishing failed: "${p?.title || p?.hook || job.piece_id}"\n${msg}${note}\nRetry it in the app: Profile → Queue.`, { dedupeKey: `pubfail:${job.id}`, brand: p?.brand });
   }
   await q(
     `UPDATE jobs SET status=$2, payload = payload || $3::jsonb, result = coalesce(result,'{}'::jsonb) || $4::jsonb, updated_at=now() WHERE id=$1`,
@@ -360,8 +360,8 @@ async function publishOne(): Promise<boolean> {
 
 /** Mirror Postiz post states back onto scheduled pieces. GET /posts is not rate-limited. */
 export async function syncStatuses(): Promise<void> {
-  const rows = await q<{ id: string; scheduled_at: string; postiz_post_ids: Record<string, PostRef> }>(
-    `SELECT id, scheduled_at, postiz_post_ids FROM pieces WHERE status='scheduled' AND postiz_post_ids IS NOT NULL ORDER BY scheduled_at LIMIT 200`,
+  const rows = await q<{ id: string; scheduled_at: string; postiz_post_ids: Record<string, PostRef>; brand: string; title: string | null }>(
+    `SELECT id, scheduled_at, postiz_post_ids, brand, title FROM pieces WHERE status='scheduled' AND postiz_post_ids IS NOT NULL ORDER BY scheduled_at LIMIT 200`,
   );
   if (!rows.length) return;
   const times = rows.map((r) => new Date(r.scheduled_at || Date.now()).getTime());
@@ -385,12 +385,13 @@ export async function syncStatuses(): Promise<void> {
     const posted = all.length > 0 && all.every((x) => x.state === 'PUBLISHED');
     for (const [plat, ref] of Object.entries(ids)) {
       if (ref.state === 'ERROR' && r.postiz_post_ids[plat]?.state !== 'ERROR') {
-        void notify(`${plat} rejected a post: ${ref.error || 'no message from the platform'}\nCheck the Postiz calendar.`, { dedupeKey: `perr:${ref.postId}` });
+        void notify(`${plat} rejected a post: ${ref.error || 'no message from the platform'}\nCheck the Postiz calendar.`, { dedupeKey: `perr:${ref.postId}`, brand: r.brand });
       }
     }
-    if (posted && process.env.NOTIFY_POSTED === 'true') {
+    // the final links go to the brand's own group (NOTIFY_POSTED=false turns it off)
+    if (posted && process.env.NOTIFY_POSTED !== 'false') {
       const links = all.map((x) => x.releaseURL).filter(Boolean).join('\n');
-      void notify(`Live now:\n${links}`, { dedupeKey: `posted:${r.id}` });
+      void notify(`🚀 Live now: "${r.title || 'Untitled'}"\n${links}`, { dedupeKey: `posted:${r.id}`, brand: r.brand });
     }
     if (changed || posted) {
       await q(`UPDATE pieces SET postiz_post_ids=$2, status = CASE WHEN $3 THEN 'posted' ELSE status END, updated_at=now() WHERE id=$1`, [r.id, JSON.stringify(ids), posted]);

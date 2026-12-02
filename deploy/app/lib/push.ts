@@ -81,7 +81,7 @@ export async function alertReady(p: PushPayload, brand: Brand | null, dedupeKey:
   const mode = process.env.NOTIFY_READY || 'push';
   const push = mode === 'whatsapp' ? 0 : await pushAll(p, brand);
   const wa = mode === 'all' || mode === 'whatsapp' || (mode === 'both' && push === 0)
-    ? await notify(`${p.title}\n${p.body}${process.env.APP_PUBLIC_URL ? `\n${process.env.APP_PUBLIC_URL.replace(/\/+$/, '')}${p.url || '/home'}` : ''}`, { dedupeKey })
+    ? await notify(`${p.title}\n${p.body}${process.env.APP_PUBLIC_URL ? `\n${process.env.APP_PUBLIC_URL.replace(/\/+$/, '')}${p.url || '/home'}` : ''}`, { dedupeKey, brand })
     : false;
   return { push, whatsapp: wa };
 }

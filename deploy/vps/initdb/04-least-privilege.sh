@@ -58,6 +58,7 @@ REVOKE UPDATE, DELETE ON audit_log FROM dan_app;
 GRANT SELECT, INSERT ON audit_log TO dan_app;
 GRANT USAGE, SELECT ON SEQUENCE audit_log_id_seq TO dan_app;
 GRANT SELECT, INSERT, UPDATE ON sessions TO dan_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON app_users, team_members TO dan_app;
 GRANT SELECT, INSERT, DELETE ON rate_limits TO dan_app;
 REVOKE INSERT, UPDATE, DELETE ON security_events FROM dan_app;
 GRANT SELECT ON security_events TO dan_app;

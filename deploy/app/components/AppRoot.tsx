@@ -15,6 +15,8 @@ import { Recorder } from './Recorder';
 import { Assistant } from './Assistant';
 import { Rules } from './Rules';
 import { Characters } from './Characters';
+import { Team } from './Team';
+import { EditorInbox } from './EditorInbox';
 import { AccountSheet } from './AppHeader';
 import { recheckAutoplay } from './VideoPlayer';
 import { BrandAvatar } from './BrandAvatar';
@@ -79,6 +81,8 @@ function Root() {
             {s.kind === 'assistant' && <Assistant />}
             {s.kind === 'rules' && <Rules />}
             {s.kind === 'characters' && <Characters />}
+            {s.kind === 'team' && <Team />}
+            {s.kind === 'inbox' && <EditorInbox />}
           </m.div>
         ))}
       </AnimatePresence>

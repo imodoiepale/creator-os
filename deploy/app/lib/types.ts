@@ -54,6 +54,10 @@ export interface Piece {
   meta: PieceMeta | null;
   created_at: string;
   updated_at: string;
+  reject_reason?: string | null;
+  editor_state?: string | null;
+  reviewed_by?: string | null;
+  edited_by?: string | null;
   video_url: string | null;
   thumb_url: string | null;
   publish?: PublishInfo | null;

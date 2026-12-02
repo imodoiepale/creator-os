@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     if (!ownBrand(req, b.brand)) return Response.json({ error: 'not your brand' }, { status: 403 });
     if (!text) return Response.json({ error: 'write the rule' }, { status: 400 });
     const [row] = await q<LessonProposal>(`INSERT INTO lesson_proposals (brand, text, source) VALUES ($1,$2,'app') RETURNING *`, [b.brand, text]);
-    void notify(`Lesson #${row.id} proposed for ${BRANDS[b.brand].name} (app): ${text}. Reply approve ${row.id} or reject ${row.id}.`);
+    void notify(`Lesson #${row.id} proposed for ${BRANDS[b.brand].name} (app): ${text}. Reply approve ${row.id} or reject ${row.id}.`, { brand: b.brand });
     return Response.json({ lesson: row });
   }
   if (b.action === 'approve' || b.action === 'reject') {
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     const [row] = await q<LessonProposal>(
       `UPDATE lesson_proposals SET status = $1, decided_by = 'app', decided_at = now() WHERE id = $2 AND status = 'proposed' AND brand = ANY($3::text[]) RETURNING *`, [status, id, scope(req)]);
     if (!row) return Response.json({ error: `lesson #${id} is not waiting for a decision` }, { status: 409 });
-    void notify(`Lesson #${id} ${status} in the app for ${brandName(row.brand)}: ${row.text.slice(0, 200)}`);
+    void notify(`Lesson #${id} ${status} in the app for ${brandName(row.brand)}: ${row.text.slice(0, 200)}`, { brand: row.brand });
     return Response.json({ lesson: row });
   }
   return Response.json({ error: 'action must be propose|approve|reject' }, { status: 400 });
