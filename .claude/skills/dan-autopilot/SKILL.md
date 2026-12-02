@@ -113,6 +113,15 @@ paired them with `james-intake` (`pair.lag_s`: screen_t = camera_t - lag_s; `pai
   a desk setup, servers, a creator filming; one cool blue-hour / screen-light look across the set; never people
   meditating or nature scenes. Then `sb-fetch --kind image --id <id> --url '<link>'` and set `storyblocks_id`
   (dan-carousel Server mode step 2). No render bundle for 4x5 (the app renders them).
+- **Full video + long cut, every session (two extra `james-shorts` 9x16 pieces, same look, B-roll and logo
+  callouts as the Shorts):**
+  1. **FULL video:** the whole take, uncut. One span from his first word to his last (trim only dead air before
+     and after), every word kept. Title `<topic> (full video)`.
+  2. **LONG CUT:** the whole talk tightened. Drop pauses, false starts, repeated lines and off-topic asides,
+     keep his order, and keep his closing (the recap, "don't forget to follow", the links promise) as the LAST
+     part. Never end mid-sentence or on a lead-in ("but here is..."). Title `<topic>` plus a clear promise.
+  Platforms: instagram + tiktok + youtube when the piece is 180 s or shorter, else youtube only. Use the same
+  build_plan.py / make_bundle.py route (spans = the kept camera windows), hook title on both.
 - **B-roll in every Short, like Dan's edits (2-3 clips, 1.5-3 s each, at most a quarter of the piece):** where he
   names a concrete thing (servers, a phone, editing, a team, content, money, a dashboard), search the
   Storyblocks MCP (`search_videos`, portrait or landscape) for it, `sb-fetch --kind video --id <id> --url

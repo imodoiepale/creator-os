@@ -418,7 +418,9 @@ def transcribe_job(job_id: str, source_id: str, src_key: str) -> dict:
         "inputs": [{"r2_key": src_key, "path": f"in/original{ext}"}],
         "entry": None,
         "outputs": [{"path": "out/transcript.json", "r2_key": f"sources/{source_id}/transcript.json"}],
-        "env": {"WHISPER_MODEL": "large-v3", "WORD_TIMESTAMPS": "1"},
+        # language pinned: with none, batched whisper guessed per chunk and wrote "kwa kwa kwa..." (Swahili) over
+        # James' English for 22-79 s (2026-12-02). Every brand speaks English; TRANSCRIBE_LANGUAGE overrides.
+        "env": {"WHISPER_MODEL": "large-v3", "WORD_TIMESTAMPS": "1", "LANGUAGE": os.environ.get("TRANSCRIBE_LANGUAGE", "en")},
         "timeout_s": 3600,
     }
 
@@ -824,7 +826,9 @@ class Orchestrator:
                 geo = probe_source(self.store, raw["r2_key"]) if raw and raw["r2_key"] else {}
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
                                 (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo,
-                                                           "brand": (raw or {}).get("brand")})))
+                                                           "brand": (raw or {}).get("brand"),
+                                                           # an operator's re-transcribe can carry a note for the plan
+                                                           "note": ((j.get("payload") or {}).get("plan_note"))})))
             log.info("transcript ready for source %s -> plan job", j["source_id"])
             return
         if j["kind"] != "render" or not j["piece_id"]:
