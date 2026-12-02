@@ -689,21 +689,24 @@ class Orchestrator:
         if not rows:
             self.budget_blocked = False
             return
-        # canary: until a render has succeeded in the last 24 h, one render at a time, so a broken worker
-        # (image, volume, recipe) fails once instead of burning a whole batch in parallel
-        if not self.db.execute("SELECT 1 FROM jobs WHERE kind='render' AND status='done' "
-                               "AND finished_at > now() - interval '24 hours' LIMIT 1").fetchone():
-            busy = self.db.execute("SELECT count(*) n FROM jobs WHERE kind='render' AND status='running'").fetchone()["n"]
-            keep, renders = [], busy
-            for r in rows:
-                if r["kind"] == "render":
-                    if renders >= 1:
-                        continue
-                    renders += 1
-                keep.append(r)
-            rows = keep
-            if not rows:
-                return
+        # canary, PER PLAN: until one render of a source's newest plan has succeeded, that source sends one render at
+        # a time, so a broken worker, image or new recipe fails once instead of burning the whole batch in parallel
+        proven = {str(r["source_id"]) for r in self.db.execute(
+            "SELECT DISTINCT r.source_id FROM jobs r WHERE r.kind='render' AND r.status='done' AND r.finished_at > "
+            "coalesce((SELECT max(p.finished_at) FROM jobs p WHERE p.kind='plan' AND p.source_id=r.source_id), '-infinity')").fetchall()}
+        busy = {str(r["source_id"]): r["n"] for r in self.db.execute(
+            "SELECT source_id, count(*) n FROM jobs WHERE kind='render' AND status='running' GROUP BY 1").fetchall()}
+        keep = []
+        for r in rows:
+            sid = str(r["source_id"])
+            if r["kind"] == "render" and sid not in proven:
+                if busy.get(sid, 0) >= 1:
+                    continue
+                busy[sid] = busy.get(sid, 0) + 1
+            keep.append(r)
+        rows = keep
+        if not rows:
+            return
         spent = self.spent_today()
         if spent >= DAILY_BUDGET:
             self.budget_blocked = True

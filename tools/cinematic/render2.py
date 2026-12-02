@@ -44,6 +44,15 @@ MAN = {}
 for f in ("broll/manifest.json", "broll2/manifest2.json"):
     if os.path.exists(f):
         for m in json.load(open(f)): MAN[m["key"]] = m
+for m in MAN.values():   # a planner that couldn't see the clip may leave these out: measure them here, don't crash
+    if ("duration" not in m or "fps" not in m) and os.path.exists(m.get("file", "")):
+        _p = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                        "stream=r_frame_rate:format=duration", "-of", "json", m["file"]],
+                                       capture_output=True, text=True).stdout or "{}")
+        m.setdefault("duration", float((_p.get("format") or {}).get("duration") or 0))
+        _r = ((_p.get("streams") or [{}])[0].get("r_frame_rate") or "30/1").split("/")
+        m.setdefault("fps", float(_r[0]) / float(_r[1] or 1) if len(_r) == 2 and float(_r[1] or 0) else 30.0)
+    m.setdefault("duration", 0.0)
 OPT = {"s20_buddha": dict(z=1.2, top=True), "s27_phone": dict(reverse=True)}
 MOVES = [("push", 1.0, 1.075), ("drift", 1.1, 1.1, -.028, .028), ("pull", 1.08, 1.0), ("drift", 1.1, 1.1, .028, -.028), ("push", 1.03, 1.1)]
 BW, BH_ = 2560, 1440
