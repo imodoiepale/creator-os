@@ -1419,7 +1419,7 @@ class Orchestrator:
             self.ugc_tasks[sid] = (s, self.ugc_pool.submit(task_ugc, s))
             log.info("ugc %s (%s) -> refresh", r["title"], r["brand"])
 
-    # ------------------------------------------------------------ 5a. encode-only QA fixes (no Claude, no GPU)
+    # ------------------------------------------------------------ 5a. encode-only QA fixes (no Claude; warm GPU or the VPS)
     def postfix_pieces(self) -> None:
         """A render whose only QA failures are loudness / bitrate is re-encoded here (postfix_encode.py) and goes
         to the feed; the edit and the plan are kept as they are."""
@@ -1432,6 +1432,8 @@ class Orchestrator:
                 m = fut.result(); ok = postfix_encode.passes(m)
             except Exception as e:  # noqa: BLE001
                 m, ok = {"error": str(e)[:300]}, False
+            if m.get("gpu_s"):
+                record_usage(self.db, "runpod", "postfix", piece_id=pid, gpu_s=m["gpu_s"], usd=m["gpu_s"] * GPU_PRICE_PER_S, est=True)
             row = self.db.execute("SELECT qa FROM pieces WHERE id=%s", (pid,)).fetchone()
             qa = dict(row["qa"] or {}) if row else {}
             checks = dict(qa.get("checks") or {})
@@ -1464,8 +1466,19 @@ class Orchestrator:
                 import tempfile
                 with tempfile.TemporaryDirectory() as tmp:
                     a, b_ = os.path.join(tmp, "in.mp4"), os.path.join(tmp, "out.mp4")
-                    self.store.get_file(key, a)
-                    m = postfix_encode.fix(a, b_, fails=fails)
+                    m = None
+                    if postfix_encode.gpu_worth_it(None if os.environ.get("MOCK_RUNPOD") == "1" else self.gpu, fails):
+                        t = time.time()
+                        try:   # warm worker: NVENC there, measured into qa; any failure -> the VPS path below
+                            m, secs = postfix_encode.fix_on_gpu(self.gpu, self.store, pid, key, fails, b_)
+                            m = {**m, "where": "gpu", "gpu_s": secs, "wall_s": round(time.time() - t, 1)}
+                        except Exception as e:  # noqa: BLE001
+                            log.warning("postfix %s on the GPU failed, VPS instead: %s", pid, e)
+                            m = None
+                    if m is None:
+                        t = time.time()
+                        self.store.get_file(key, a)
+                        m = {**postfix_encode.fix(a, b_, fails=fails), "where": "vps", "wall_s": round(time.time() - t, 1)}
                     if postfix_encode.passes(m):
                         self.store.put_file(b_, key)
                     return m
