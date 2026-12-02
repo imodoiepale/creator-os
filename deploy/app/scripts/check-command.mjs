@@ -107,6 +107,10 @@ const pc = await detail('piece:10000000-0000-0000-0000-000000000001', ALL);
 assert.equal(pc.cost[0].usd, 17.5);
 assert.ok(pc.timeline.some((t) => t.text === 'entered ready'));
 assert.equal(pc.media, undefined); // no video_key / thumb_key on this seed piece
+// "How it was made": the source's transcribe + plan jobs show on the piece, with the plan's error
+assert.deepEqual(pc.process.steps.map((s) => s.kind), ['transcribe', 'plan']);
+assert.match(pc.process.steps[1].how, /claude timed out/);
+assert.ok(pc.process.stages.some((s) => s.name === 'Ready for review'));
 const sc = await detail('source:00000000-0000-0000-0000-000000000001', ALL);
 assert.equal(sc.items.rows.length, 2);
 assert.equal(sc.cost[0].label, 'runpod'); // via its transcribe job

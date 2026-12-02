@@ -3,22 +3,76 @@
 // Overview / Items / Timeline / Cost / Logs from /api/factory/detail. Items filter + CSV; a row that is itself
 // an entity opens it (the URL's ?d= follows, so every sheet is a link). Uses the Sheets.tsx Sheet.
 import { useEffect, useMemo, useState } from 'react';
-import type { Detail } from '@/lib/command';
+import type { Detail, Process } from '@/lib/command';
 import { Sheet } from './Sheets';
 import { dur } from './JobsView';
 
-type Tab = 'overview' | 'items' | 'timeline' | 'cost' | 'logs';
-const TABS: Tab[] = ['overview', 'items', 'timeline', 'cost', 'logs'];
+type Tab = 'how' | 'overview' | 'items' | 'timeline' | 'cost' | 'logs';
+const TABS: Tab[] = ['how', 'overview', 'items', 'timeline', 'cost', 'logs'];
+const TAB_LABEL: Partial<Record<Tab, string>> = { how: 'how it was made' };
+const secs = (s: number | null) => (s == null ? '—' : s < 1 ? '<1s' : dur(Math.round(s)));
+
+function HowItWasMade({ p, onOpen }: { p: Process; onOpen: (d: string) => void }) {
+  const max = Math.max(1, ...p.stages.map((s) => s.secs || 0));
+  // GPU jobs are real spend; Claude reports an API-equivalent figure that the subscription covers
+  const isClaude = (k: string) => k === 'plan' || k === 'refix';
+  const usd = p.steps.reduce((a, s) => a + (isClaude(s.kind) ? 0 : s.usd || 0), 0);
+  const claudeUsd = p.steps.reduce((a, s) => a + (isClaude(s.kind) ? s.usd || 0 : 0), 0);
+  return (
+    <div className="how">
+      <p className="how-total">
+        {p.total_s != null ? <>Start to ready: <b>{dur(p.total_s)}</b></> : 'Still in progress'}
+        {usd > 0 && <> · GPU <b>${usd.toFixed(2)}</b></>}
+      </p>
+      {claudeUsd > 0 && <p className="muted small">Claude: ${claudeUsd.toFixed(2)} at API prices, covered by the subscription (not billed per piece).</p>}
+      <h3 className="how-h">Stages</h3>
+      {p.stages.length ? (
+        <ol className="how-stages">{p.stages.map((s, i) => (
+          <li key={i} title={when(s.at)}>
+            <span>{s.name}</span>
+            <span className="how-bar"><i style={{ width: `${((s.secs || 0) / max) * 100}%` }} /></span>
+            <b>{s.secs == null ? (i === p.stages.length - 1 ? when(s.at).split(',').pop() : '—') : secs(s.secs)}</b>
+          </li>
+        ))}</ol>
+      ) : <p className="muted small">No stages yet.</p>}
+      <h3 className="how-h">Steps ({p.steps.length})</h3>
+      {p.steps.length ? (
+        <div className="cc-table-wrap">
+          <table className="cc-table how-steps">
+            <thead><tr><th>Step</th><th>Status</th><th>Waited</th><th>Ran</th><th>How</th><th>USD</th></tr></thead>
+            <tbody>{p.steps.map((s, i) => (
+              <tr key={i} className={s.d ? 'link' : ''} onClick={s.d ? () => onOpen(s.d!) : undefined} tabIndex={s.d ? 0 : undefined}
+                onKeyDown={s.d ? (e) => e.key === 'Enter' && onOpen(s.d!) : undefined}>
+                <td>{s.kind}</td><td className={s.status === 'failed' ? 'bad' : ''}>{s.status}</td>
+                <td>{secs(s.wait_s)}</td><td>{secs(s.run_s)}</td><td className="how">{s.how || '—'}</td>
+                <td>{s.usd != null ? `$${s.usd.toFixed(3)}${isClaude(s.kind) ? '*' : ''}` : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="muted small">No jobs yet.</p>}
+      {p.qa.length > 0 && (
+        <>
+          <h3 className="how-h">Last QA {p.qa_fail.length ? `· missed ${p.qa_fail.join(', ')}` : '· all passed'}</h3>
+          <ul className="how-qa">{p.qa.map((c) => <li key={c.name} className={c.ok ? '' : 'bad'}>{c.ok ? '✓' : '✗'} {c.name.replace(/_/g, ' ')}: {c.value.slice(0, 40)}</li>)}</ul>
+        </>
+      )}
+    </div>
+  );
+}
 const when = (s: string) => { const t = new Date(s); return Number.isNaN(t.getTime()) ? s : t.toLocaleString(); };
 const csvCell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 export function DetailSheet({ d, brand, onOpen, onClose }: { d: string; brand: string; onOpen: (d: string) => void; onClose: () => void }) {
   const [data, setData] = useState<Detail | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(() => {
+  const [picked, setTab] = useState<Tab | null>(() => {
     const t = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('dt');
-    return TABS.includes(t as Tab) ? (t as Tab) : 'overview';
+    return TABS.includes(t as Tab) ? (t as Tab) : null;
   });
+  // pieces and sources open on "how it was made"; everything else on the overview
+  const tab: Tab = picked && (picked !== 'how' || data?.process) ? picked : data?.process ? 'how' : 'overview';
+  const tabs = TABS.filter((t) => t !== 'how' || data?.process);
   const [filter, setFilter] = useState('');
 
   useEffect(() => {
@@ -32,7 +86,7 @@ export function DetailSheet({ d, brand, onOpen, onClose }: { d: string; brand: s
   const pick = (t: Tab) => {
     setTab(t);
     const u = new URL(location.href);
-    if (t === 'overview') u.searchParams.delete('dt'); else u.searchParams.set('dt', t);
+    u.searchParams.set('dt', t);
     history.replaceState(history.state, '', u);
   };
 
@@ -62,8 +116,9 @@ export function DetailSheet({ d, brand, onOpen, onClose }: { d: string; brand: s
             <div className={`ds-video f${data.media.format}`}><img src={data.media.poster} alt={`${data.title} cover`} /></div>
           ) : null}
           <div className="seg scroll small" role="tablist">
-            {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => pick(t)}>{t}{t === 'items' ? ` ${data.items.rows.length}` : t === 'logs' && data.logs.length ? ` ${data.logs.length}` : ''}</button>)}
+            {tabs.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => pick(t)}>{TAB_LABEL[t] || t}{t === 'items' ? ` ${data.items.rows.length}` : t === 'logs' && data.logs.length ? ` ${data.logs.length}` : ''}</button>)}
           </div>
+          {tab === 'how' && data.process && <HowItWasMade p={data.process} onOpen={onOpen} />}
           {tab === 'overview' && (
             data.overview.length ? <dl className="ds-kv">{data.overview.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v.length > 30 && !Number.isNaN(Date.parse(v)) ? when(v) : v}</dd></div>)}</dl>
               : <p className="muted small">Nothing here yet.</p>

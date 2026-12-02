@@ -15,6 +15,7 @@ import { ThumbSheet } from './ThumbSheet';
 import { RegenSheet, textOf, type PieceText, type TextField } from './Regenerate';
 import { IconSparkle } from './Icons';
 import { CopyPicker } from './CopyPicker';
+import { DetailSheet } from './DetailSheet';
 
 // One post in the Home feed, built on Instagram's post anatomy: header row, full-bleed media,
 // action row (♥ approve · 💬 fix note · ➤ post now · ✕ reject), status line, caption, time.
@@ -27,6 +28,7 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
   const [regen, setRegen] = useState<TextField | null>(null);
   const [thumbs, setThumbs] = useState(false);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [how, setHow] = useState<string | null>(null);   // "How it was made" sheet (piece:<id>, or a job opened from it)
   const piece: Piece = { ...base, thumb_url: thumbUrl || base.thumb_url, title: text.title, caption: text.caption, hashtags: text.hashtags, meta: { ...(base.meta || {}), description: text.description, tags: text.tags } };
   const [burst, setBurst] = useState(0);
   const [slide, setSlide] = useState(0);
@@ -56,6 +58,7 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
             onSaved={(f, v) => setText((t) => ({ ...t, [f]: f === 'hashtags' ? (v as string[]) : (v as string) }))} />
         )}
         {thumbs && <ThumbSheet key="thumbs" piece={piece} onClose={() => setThumbs(false)} onUsed={(u) => u && setThumbUrl(u)} />}
+        {how && <DetailSheet key={how} d={how} brand={piece.brand} onOpen={setHow} onClose={() => setHow(null)} />}
       </AnimatePresence>
 
       <div className="post-media-wrap">
@@ -104,7 +107,7 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
         <Caption hook={piece.hook || piece.title || ''} text={piece.caption} />
         <CopyPicker piece={base} onUse={(f, v, tags) => setText((t) => ({ ...t, [f]: v, ...(tags ? { hashtags: tags } : {}) }))} />
         {piece.hashtags.length > 0 && <p className="tags" onClick={() => setRegen('hashtags')}>{piece.hashtags.map((t) => '#' + t).join(' ')}</p>}
-        <p className="post-time">{timeAgo(piece.created_at)}</p>
+        <p className="post-time">{timeAgo(piece.created_at)} · <button className="post-how" onClick={() => setHow(`piece:${piece.id}`)}>How it was made</button></p>
       </div>
     </article>
   );

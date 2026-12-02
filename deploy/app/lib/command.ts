@@ -98,6 +98,85 @@ export interface Detail {
   timeline: { at: string; text: string }[];
   cost: { label: string; usd: number; tokens: number; gpu_s: number }[];
   logs: { at: string; text: string }[];
+  /** "How it was made" (pieces and sources): every stage with how long it took, every job with its wait, run time,
+   *  model and cost, and the last QA's checks. */
+  process?: Process;
+}
+
+export interface Process {
+  stages: { name: string; at: string; secs: number | null }[];
+  total_s: number | null;
+  steps: { kind: string; status: string; at: string; wait_s: number | null; run_s: number | null; how: string; usd: number | null; d: string | null }[];
+  qa: { name: string; ok: boolean; value: string }[];
+  qa_fail: string[];
+}
+
+const STAGE_LABEL: Record<string, string> = {
+  queued: 'Queued', paired: 'Paired with screen', transcribing: 'Transcribe (GPU)', planning: 'Plan (Claude)', rendering: 'Render (GPU)',
+  qa: 'QA', qa_failed: 'QA failed', ready: 'Ready for review', approved: 'Approved', scheduled: 'Scheduled', posted: 'Posted',
+  done: 'Done', failed: 'Failed', squeezed: 'Squeezed',
+};
+const STAGE_END = new Set(['ready', 'done', 'posted', 'failed']);
+type Stamps = Record<string, string> | null | undefined;
+
+/** Stage stamps (latest entry per stage) in time order; each lasts until the next one starts. */
+export function stageRun(sets: [prefix: string, st: Stamps, only?: string[]][]): Pick<Process, 'stages' | 'total_s'> {
+  const all = sets.flatMap(([pre, st, only]) => Object.entries(st || {})
+    .filter(([k]) => !only || only.includes(k))
+    .map(([k, at]) => ({ key: k, name: `${pre}${STAGE_LABEL[k] || k}`, at, t: Date.parse(String(at).replace(' ', 'T')) })))
+    .filter((s) => !Number.isNaN(s.t)).sort((a, b) => a.t - b.t);
+  const stages = all.map((s, i) => ({
+    name: s.name, at: s.at, secs: STAGE_END.has(s.key) || i === all.length - 1 ? null : Math.round((all[i + 1].t - s.t) / 1000) }));
+  const end = all.find((s) => s.key === 'ready' || s.key === 'done') || null;
+  return { stages, total_s: all.length && end ? Math.round((end.t - all[0].t) / 1000) : null };
+}
+
+type JobRes = Record<string, unknown> & { qa?: { pass?: boolean; fail?: string[]; checks?: Record<string, { ok?: boolean; value?: unknown }> } };
+function howJob(j: { status: string; result: JobRes | null; fix_note: string | null }): string {
+  const r = j.result || {};
+  const out: string[] = [];
+  if (r.model) out.push(`${r.model}${r.fallback ? ' (free fallback)' : ''}`);
+  if (r.turns) out.push(`${r.turns} turns`);
+  if (r.render_jobs_found != null) out.push(`${Array.isArray(r.render_jobs_found) ? r.render_jobs_found.length : r.render_jobs_found} render jobs`);
+  if (j.fix_note) out.push(`fix note: ${j.fix_note}`);
+  if (r.qa && typeof r.qa === 'object') out.push(r.qa.pass ? 'QA passed' : `QA missed: ${(r.qa.fail || []).join(', ') || '?'}`);
+  if (r.type) out.push(`${r.type}${r.draft ? ` · draft (${r.draft})` : ''}`);
+  if (j.status === 'failed' && (r.error || r.log_tail)) out.push(String(r.error || r.log_tail).slice(-160));
+  return out.join(' · ');
+}
+
+async function processOf(kind: 'piece' | 'source', r: Record<string, unknown>): Promise<Process> {
+  const id = String(r.id);
+  const srcId = kind === 'piece' ? String(r.source_id || '') : id;
+  const jobs = await q<{ id: string; kind: string; status: string; at: string; wait_s: number | null; run_s: number | null; result: JobRes | null; fix_note: string | null }>(
+    `SELECT id, kind, status, created_at::text AS at, extract(epoch FROM started_at - created_at)::float8 AS wait_s,
+            extract(epoch FROM finished_at - started_at)::float8 AS run_s, result, payload->>'fix_note' AS fix_note
+     FROM jobs WHERE ${kind === 'piece' ? `piece_id = $1 OR (piece_id IS NULL AND source_id::text = $2)`
+       : `source_id = $1 OR piece_id IN (SELECT id FROM pieces WHERE source_id = $1)`}
+     ORDER BY created_at LIMIT 300`, kind === 'piece' ? [id, srcId] : [id]);
+  const src = kind === 'piece' && srcId
+    ? (await q<{ st: Stamps }>(`SELECT stage_times AS st FROM sources WHERE id::text = $1`, [srcId]))[0]?.st : null;
+  // carousels and other pieces the plan makes finished get no 'ready' stamp: they were ready when created
+  const pst = { ...((r.stage_times as Stamps) || {}) };
+  if (!pst.ready && ['ready', 'approved', 'scheduled', 'posted'].includes(String(r.status)) && r.created_at) pst.ready = String(r.created_at);
+  const run = kind === 'piece'
+    ? stageRun([['Source · ', src, ['queued', 'paired', 'transcribing', 'planning']], ['', pst]])
+    : stageRun([['', r.stage_times as Stamps]]);
+  const steps: Process['steps'] = jobs.map((j) => ({
+    kind: j.kind, status: j.status, at: j.at, wait_s: j.wait_s, run_s: j.run_s, how: howJob(j),
+    usd: typeof j.result?.cost_usd === 'number' ? j.result.cost_usd : null, d: `job:${j.id}` }));
+  // the two copy writers (Opus + free model) run outside the jobs table; their timing is in meta.copy
+  const copy = ((r.meta as Record<string, unknown> | null)?.copy || {}) as Record<string, { ms?: number; ok?: boolean; model?: string }>;
+  for (const [who, c] of Object.entries(copy)) {
+    if (c && typeof c === 'object' && 'model' in c)
+      steps.push({ kind: `copy (${who})`, status: c.ok ? 'done' : 'failed', at: '', wait_s: null, run_s: c.ms ? c.ms / 1000 : null, how: String(c.model || ''), usd: null, d: null });
+  }
+  const lastQa = [...jobs].reverse().find((j) => j.result?.qa?.checks)?.result?.qa;
+  return {
+    ...run, steps,
+    qa: Object.entries(lastQa?.checks || {}).map(([name, c]) => ({ name, ok: !!c?.ok, value: typeof c?.value === 'object' ? JSON.stringify(c.value) : String(c?.value ?? '') })),
+    qa_fail: lastQa?.fail || [],
+  };
 }
 
 /** Station -> which pieces / sources / jobs sit there. */
@@ -207,6 +286,7 @@ export async function detail(d: string, brand: Scope): Promise<Detail | null> {
       ? { video: await mediaUrl(r.video_key as string | null), poster: await mediaUrl(r.thumb_key as string | null), format: String(r.format) } : undefined;
     return {
       ...base, media, title: String(r.title || r.kind || kind), sub: `${kind} · ${String(r.status)}`,
+      process: kind === 'job' ? undefined : await processOf(kind, r),
       overview: keep.filter((k) => r[k] != null && r[k] !== '').map((k) => [k, String(r[k])]),
       items,
       timeline: [...stages, ...jobs.map((j) => ({ at: j.at, text: `${j.kind} → ${j.status}` }))].sort((a, b) => (a.at < b.at ? 1 : -1)),

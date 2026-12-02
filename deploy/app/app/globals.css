@@ -1172,6 +1172,20 @@ button.fx-hit:active { background: rgba(255, 255, 255, 0.04); }
 .ds-tl time, .ds-logs time { color: var(--muted); font-size: 12px; }
 .ds-logs li { padding: 8px 0; border-bottom: 0.5px solid var(--line); }
 .ds-logs pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: #fca5a5; }
+/* "How it was made" tab (DetailSheet): stage bars, steps table, QA checks */
+.how-total { margin: 0 0 12px; font-size: 15px; }
+.how-h { margin: 16px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.how-stages { list-style: none; margin: 0; padding: 0; }
+.how-stages li { display: grid; grid-template-columns: minmax(120px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; border-bottom: 0.5px solid var(--line); }
+.how-bar { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
+.how-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent, #3b82f6); min-width: 2px; }
+.how-stages b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.how-steps td.how { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; min-width: 160px; }
+.how-steps td.bad { color: #fca5a5; }
+.how-qa { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.how-qa li { background: var(--fill); border-radius: 8px; padding: 4px 8px; font-size: 12px; }
+.how-qa li.bad { outline: 1px solid #fca5a5; }
+.post-how { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; cursor: pointer; }
 /* 3D labels (world/Label.tsx): one absolutely-positioned button per label */
 .w-label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(11, 15, 23, .86); border: 1px solid rgba(255, 255, 255, .12); color: #f5f5f5; font-size: 12px; white-space: nowrap; transition: opacity .2s; }
 .w-label i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
