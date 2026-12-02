@@ -428,3 +428,32 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0
 );
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS app_user text;
+
+-- Team members and roles per brand (app/lib/team.ts). A login is an app_users row (bcrypt hash, picture) or an
+-- APP_USERS entry; team_members says which brands it sees and as what: owner (approves / rejects, manages the
+-- team) and/or editor (gets rejected pieces, writes the fix notes, sends them to Claude).
+CREATE TABLE IF NOT EXISTS app_users (
+  username      text PRIMARY KEY,
+  display_name  text,
+  avatar        text,                 -- small data: URL (the app resizes to 160 px before upload)
+  password_hash text,                 -- bcrypt; NULL = only APP_USERS can sign this name in
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS team_members (
+  brand      text NOT NULL,
+  username   text NOT NULL,
+  roles      text[] NOT NULL DEFAULT '{editor}',
+  added_by   text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (brand, username)
+);
+-- human in the loop: an owner's reject parks the piece for the editor (editor_state 'pending'); the editor
+-- drops it ('dropped') or sends notes to Claude ('sent', status -> fix_requested -> refix -> ready again).
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS editor_state text;
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS reviewed_by text;
+ALTER TABLE pieces ADD COLUMN IF NOT EXISTS edited_by text;
+CREATE INDEX IF NOT EXISTS pieces_editor ON pieces (brand, editor_state) WHERE editor_state IS NOT NULL;
+INSERT INTO team_members (brand, username, roles) VALUES
+  ('dan','danmejia','{owner}'), ('depthme','danmejia','{owner}'), ('dan','aktorking','{editor}'),
+  ('james','jamesepale','{owner,editor}')
+ON CONFLICT DO NOTHING;

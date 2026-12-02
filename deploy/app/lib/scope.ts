@@ -1,5 +1,6 @@
-import { SESSION_COOKIE, SOLO_USER, sessionUser } from './auth';
-import { BRAND_IDS, BRANDS, isBrand, type Brand } from './brands';
+import { SESSION_COOKIE, sessionUser } from './auth';
+import { isBrand, type Brand } from './brands';
+import { brandsOf } from './team';
 
 // Which brands the signed-in person may see. brands.json lists each brand's `owners` (APP_USERS names);
 // APP_ADMINS (comma list) sees every brand; the single-password login sees every brand. A user who owns
@@ -9,11 +10,7 @@ import { BRAND_IDS, BRANDS, isBrand, type Brand } from './brands';
 export type Scope = Brand[];
 
 export function userBrands(user: string | null): Scope {
-  if (!user) return [];
-  if (user === SOLO_USER) return [...BRAND_IDS];
-  const admins = (process.env.APP_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (admins.includes(user)) return [...BRAND_IDS];
-  return BRAND_IDS.filter((b) => (BRANDS[b].owners || []).map((o) => o.toLowerCase()).includes(user));
+  return brandsOf(user);
 }
 
 function cookie(req: Request, name: string): string | undefined {

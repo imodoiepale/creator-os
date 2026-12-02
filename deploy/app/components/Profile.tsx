@@ -9,6 +9,8 @@ import { useNav } from './nav';
 import { Insights } from './Insights';
 import { BrandAvatar } from './BrandAvatar';
 import { PushToggle } from './PushToggle';
+import { brandsWith, useMe } from './me';
+import { UserAvatar } from './UserAvatar';
 import { IconCarousel, IconChart, IconChevron, IconGrid, IconReels } from './Icons';
 
 type Sub = 'grid' | 'insights';
@@ -18,6 +20,9 @@ export function Profile() {
   const nav = useNav();
   const { stats, brand } = useReview();
   const b = brand === 'all' ? null : BRANDS[brand];
+  const me = useMe();
+  const editorOf = brandsWith(me, 'editor', brand);
+  const ownerOf = brandsWith(me, 'owner', brand);
   const [sub, setSub] = useState<Sub>('grid');
   const [grid, setGrid] = useState<Piece[] | null>(null);
   const [followers, setFollowers] = useState<number | null>(null);
@@ -41,6 +46,7 @@ export function Profile() {
           <IconChevron dir="down" size={16} />
         </button>
         <div className="appbar2-r">
+          {me.user && <span className="me-chip"><UserAvatar name={me.name || me.user} src={me.avatar} size={26} /><span>{me.name || me.user}<i>{[ownerOf.length && 'owner', editorOf.length && 'editor'].filter(Boolean).join(' + ') || 'member'}</i></span></span>}
           <button className="appbar-btn txt" onClick={signOut}>Sign out</button>
         </div>
       </header>
@@ -58,12 +64,14 @@ export function Profile() {
       <div className="prof-bio">
         <b>{b ? b.name : 'Dan Mejia + DepthMe'}</b>
         <span className="muted">{b ? b.tagline : 'Both brands together'}</span>
-        <span>{stats ? `${stats.ready} waiting for your review` : ''}</span>
+        <span>{stats && ownerOf.length ? `${stats.ready} waiting for your review` : ''}</span>
       </div>
       <div className="prof-btns">
         <button className="prof-btn" onClick={() => nav.setAccounts(true)}>Switch account</button>
         <button className="prof-btn" onClick={() => nav.setTab('queue')}>Factory{stats && stats.failed + stats.qa_failed ? ` · ${stats.failed + stats.qa_failed} need attention` : ''}</button>
         <button className="prof-btn" onClick={() => nav.push({ kind: 'rules' })}>Rules</button>
+        <button className="prof-btn" onClick={() => nav.push({ kind: 'team' })}>Team</button>
+        {editorOf.length > 0 && <button className="prof-btn primary" onClick={() => nav.push({ kind: 'inbox' })}>Editor inbox</button>}
         <InstallApp />
       </div>
 

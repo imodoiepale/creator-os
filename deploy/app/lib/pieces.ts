@@ -15,7 +15,8 @@ export const PUBLISH_GRACE_S = 10;
 
 const PIECE_COLS = `p.id, p.brand, p.source_id, s.title AS source_title, p.format, p.recipe, p.title, p.hook, p.caption,
   coalesce(p.hashtags,'{}') AS hashtags, p.duration_s::float8 AS duration_s, p.status, coalesce(p.platforms,'{}') AS platforms,
-  p.scheduled_at, p.postiz_post_ids, p.slides, p.slot, p.meta, p.created_at, p.updated_at, p.video_key, p.thumb_key`;
+  p.scheduled_at, p.postiz_post_ids, p.slides, p.slot, p.meta, p.created_at, p.updated_at, p.video_key, p.thumb_key,
+  p.reject_reason, p.editor_state, p.reviewed_by, p.edited_by`;
 
 type Row = Omit<Piece, 'video_url' | 'thumb_url'> & { video_key: string | null; thumb_key: string | null; pub?: Piece['publish'] };
 
@@ -112,7 +113,7 @@ async function lockReady(query: <R extends object>(t: string, p?: unknown[]) => 
 
 const snapOf = (r: Snap): UndoToken['snapshot'] => ({ title: r.title, caption: r.caption, hashtags: r.hashtags || [] });
 
-export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
+export async function approve(id: string, b: ApproveBody, by: string | null = null): Promise<UndoToken> {
   const [fmt] = await q<{ format: string; brand: Brand; slot: number | null }>(`SELECT format, brand, slot FROM pieces WHERE id=$1`, [id]);
   // channels "<brand>:<platform>"; older clients send only platforms (= the piece's own brand)
   const channels = [...new Set((b.channels?.length ? b.channels : (b.platforms || []).map((p) => `${fmt?.brand || DEFAULT_BRAND}:${p}`)))]
@@ -131,8 +132,8 @@ export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
     const row = await lockReady(query, id);
     await query(
       `UPDATE pieces SET status='approved', platforms=$2, title=$3, caption=$4, hashtags=$5,
-         scheduled_at = $6, updated_at=now() WHERE id=$1`,
-      [id, platforms, (b.title || '').trim().slice(0, 100), b.caption ?? '', hashtags, plan ? plan.date.toISOString() : null],
+         scheduled_at = $6, reviewed_by = $7, updated_at=now() WHERE id=$1`,
+      [id, platforms, (b.title || '').trim().slice(0, 100), b.caption ?? '', hashtags, plan ? plan.date.toISOString() : null, by],
     );
     const note = `channels=${channels.join(',')}; when=${b.when}${b.draft && b.draft !== 'publish' ? `; draft=${b.draft}` : ''}` +
       (row.title !== b.title || row.caption !== b.caption || (row.hashtags || []).join(' ') !== hashtags.join(' ') ? '; edited text' : '');
@@ -155,11 +156,12 @@ export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
   });
 }
 
-export async function reject(id: string, reason: string): Promise<UndoToken> {
+/** Owner's reject: the piece waits in the brand editor's inbox (editor_state 'pending'), see editorAct. */
+export async function reject(id: string, reason: string, by: string | null = null): Promise<UndoToken> {
   const note = reason.trim().slice(0, 2000) || 'no reason given';
   return tx(async (query) => {
     const row = await lockReady(query, id);
-    await query(`UPDATE pieces SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`, [id, note]);
+    await query(`UPDATE pieces SET status='rejected', reject_reason=$2, editor_state='pending', reviewed_by=$3, updated_at=now() WHERE id=$1`, [id, note, by]);
     const [fb] = await query<{ id: number }>(`INSERT INTO feedback (piece_id, kind, note) VALUES ($1,'reject',$2) RETURNING id`, [id, note]);
     return { piece_id: id, feedback_id: Number(fb.id), job_id: null, snapshot: snapOf(row) };
   });
@@ -190,7 +192,7 @@ export async function undo(t: UndoToken): Promise<void> {
       if (!del.length) throw new ActionError('already sent to Postiz');
     }
     await query(
-      `UPDATE pieces SET status='ready', platforms='{}', scheduled_at=NULL, reject_reason=NULL, fix_note=NULL,
+      `UPDATE pieces SET status='ready', platforms='{}', scheduled_at=NULL, reject_reason=NULL, fix_note=NULL, editor_state=NULL,
          title=$2, caption=$3, hashtags=$4, updated_at=now() WHERE id=$1`,
       [t.piece_id, t.snapshot.title, t.snapshot.caption, t.snapshot.hashtags || []],
     );
@@ -237,4 +239,34 @@ export function qaIssues(qa: Record<string, unknown> | null): string[] {
   if (typeof qa.render_error === 'string') out.push(`render error: ${qa.render_error}`);
   if (typeof qa.error === 'string') out.push(qa.error);
   return [...new Set(out)].slice(0, 12);
+}
+
+/** Editor's decision on a rejected piece: 'drop' it, or 'send' notes to Claude (status fix_requested -> the
+ *  orchestrator's refix job -> ready again, back in the owner's review). */
+export async function editorAct(id: string, action: 'drop' | 'send', noteIn: string, by: string | null): Promise<void> {
+  const note = noteIn.trim().slice(0, 4000);
+  if (action === 'send' && !note) throw new ActionError('write what Claude should change', 400);
+  await tx(async (query) => {
+    const [row] = await query<{ status: string; editor_state: string | null; reject_reason: string | null }>(
+      `SELECT status, editor_state, reject_reason FROM pieces WHERE id=$1 FOR UPDATE`, [id]);
+    if (!row) throw new ActionError('piece not found', 404);
+    if (row.status !== 'rejected' || row.editor_state !== 'pending') throw new ActionError('this piece is no longer waiting for the editor');
+    if (action === 'drop') {
+      await query(`UPDATE pieces SET editor_state='dropped', edited_by=$2, updated_at=now() WHERE id=$1`, [id, by]);
+      return;
+    }
+    const full = row.reject_reason ? `${note}
+
+(Owner's reason: ${row.reject_reason})` : note;
+    await query(`UPDATE pieces SET status='fix_requested', fix_note=$2, editor_state='sent', edited_by=$3, updated_at=now() WHERE id=$1`, [id, full, by]);
+    await query(`INSERT INTO feedback (piece_id, kind, note) VALUES ($1,'fix',$2)`, [id, full]);
+  });
+}
+
+/** The editor inbox: pieces an owner rejected that wait for a decision. */
+export async function editorFeed(brand: Scope): Promise<Piece[]> {
+  if (!brand.length) return [];
+  return withUrls(await q<Row>(`SELECT ${PIECE_COLS} FROM pieces p JOIN sources s ON s.id = p.source_id
+    WHERE p.status = 'rejected' AND p.editor_state = 'pending' AND p.brand = ANY($1::text[])
+    ORDER BY p.updated_at DESC LIMIT 100`, [brand]));
 }
