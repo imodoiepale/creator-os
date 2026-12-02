@@ -786,10 +786,11 @@ class Orchestrator:
                                 (Jsonb(res), j["id"]))
                 self.db.execute("UPDATE sources SET status='planning', updated_at=now(), stage_times = stage_times "
                                 "|| jsonb_build_object('planning', now()) WHERE id=%s", (j["source_id"],))
-                raw = self.db.execute("SELECT r2_key FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
+                raw = self.db.execute("SELECT r2_key, brand FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
                 geo = probe_source(self.store, raw["r2_key"]) if raw and raw["r2_key"] else {}
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
-                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo})))
+                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo,
+                                                           "brand": (raw or {}).get("brand")})))
             log.info("transcript ready for source %s -> plan job", j["source_id"])
             return
         if j["kind"] != "render" or not j["piece_id"]:

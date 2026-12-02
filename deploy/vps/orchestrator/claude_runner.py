@@ -65,6 +65,16 @@ def prompt_for(job: dict) -> str:
                 "JSON line the skill asks for.")
     if job["kind"] == "plan":
         geo = (job["payload"] or {}).get("source_probe")
+        if (job["payload"] or {}).get("brand") == "james":
+            return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']} BRAND=james. "
+                    "This is James Epale's (EPALE) session, not Dan's: follow the skill's 'Brand james' section and the "
+                    "james-shorts skill's Server mode with this skill's helper (recipe james-shorts, format 9x16, platforms "
+                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-1.tar.gz; "
+                    "no screen recording -> the camera-only route). Read library/lessons/README.md and library/lessons/james/, "
+                    "james/References/02-EDIT-BIBLE.md and 03-LOCKED-LAYOUT.md; never Dan's skills, lessons or assets. " +
+                    (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. " if geo else "") +
+                    "Plan the slate, write every piece and submit one render bundle per piece, then end with the single "
+                    "JSON line the skill asks for.")
         return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']}. " + READ_LESSONS +
                 (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. Every crop, scale and camera position "
                  "must fit THIS frame after rotation (display_w x display_h); never copy an earlier edit's work/ scripts "
