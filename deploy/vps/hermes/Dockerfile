@@ -1,6 +1,6 @@
 # Hermes Agent as the Dan Autopilot operator: Telegram alerts, daily health cron, "status" answers.
 # Derived image only to add psql (the docs recommend derived images for system packages).
-FROM nousresearch/hermes-agent:v0.23.3
+FROM nousresearch/hermes-agent:v0.23.5
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client \
