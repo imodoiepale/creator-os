@@ -121,6 +121,9 @@ export interface ApproveBody {
   hashtags: string[];
   youtube_visibility: 'public' | 'unlisted' | 'private';
   tiktok_privacy: 'PUBLIC_TO_EVERYONE' | 'MUTUAL_FOLLOW_FRIENDS' | 'FOLLOWER_OF_CREATOR' | 'SELF_ONLY';
+  /** 'publish' (default) | 'postiz' = a Postiz draft, nothing reaches a platform | 'platform' = TikTok inbox draft,
+   *  YouTube private upload, Instagram as a Postiz draft (Instagram has no drafts API). */
+  draft?: 'publish' | 'postiz' | 'platform';
 }
 
 export interface UndoToken {

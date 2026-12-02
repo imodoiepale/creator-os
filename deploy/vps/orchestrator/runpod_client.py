@@ -40,6 +40,11 @@ class RunPod:
         r = requests.patch(self.mgmt, headers=self.h, timeout=30, json={"workers": {"max": int(n)}})
         r.raise_for_status()
 
+    def set_idle_timeout(self, seconds: int) -> None:
+        """Keep workers warm between the renders of one batch (no new cold start per render), short again after."""
+        r = requests.patch(self.mgmt, headers=self.h, timeout=30, json={"workers": {"idleTimeout": int(seconds)}})
+        r.raise_for_status()
+
     def purge_queue(self) -> int:
         """Drops jobs still waiting in RunPod's queue (running jobs continue)."""
         r = requests.post(f"{self.base}/purge-queue", headers=self.h, timeout=30)

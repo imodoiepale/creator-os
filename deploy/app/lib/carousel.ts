@@ -43,6 +43,7 @@ async function remoteDataUri(raw: string): Promise<string | null> {
   return null;
 }
 
+export const mcpKey = (id: string | number) => `storyblocks/image/${String(id).replace(/[^0-9a-zA-Z_-]/g, '')}.jpg`;
 export const sbCacheKey = (id: string | number) => `storyblocks/images/${String(id).replace(/[^0-9a-zA-Z_-]/g, '')}.jpg`;
 
 const HANDLE = (brand?: Brand) => (brand && brand !== DEFAULT_BRAND && BRANDS[brand] ? BRANDS[brand].handle : process.env.CAROUSEL_HANDLE || BRANDS[DEFAULT_BRAND].handle);
@@ -54,7 +55,7 @@ export function pointNumbers(slides: Slide[]): Map<number, number> {
   return m;
 }
 
-const IMAGE_KEY = /^(storyblocks\/images\/[0-9A-Za-z_-]{1,40}\.jpg|pieces\/[0-9a-f-]{36}\/img-\d{1,2}\.jpg)$/;
+const IMAGE_KEY = /^(storyblocks\/images?\/[0-9A-Za-z_-]{1,40}\.jpg|pieces\/[0-9a-f-]{36}\/img-\d{1,2}\.jpg)$/;
 const SLIDE_KEY = /^pieces\/[0-9a-f-]{36}\/slide-\d{1,2}\.png$/;
 
 export function normalizeSlides(input: Slides): Slides {
@@ -119,22 +120,26 @@ async function photo(pieceId: string, s: Slide, final: boolean): Promise<{ src: 
       return { src: `data:image/jpeg;base64,${b.toString('base64')}`, image_key: s.image_key };
     } catch {}
   }
-  if (final && s.storyblocks_id) {
+  if (s.storyblocks_id) {
     // One licensed copy per Storyblocks image id, shared by every carousel and every re-render,
     // so an image is never licensed twice (refixes, Studio edits, the same photo in two posts).
+    // storyblocks/image/<id>.jpg is what the keyless broker stores from an MCP download link (planner path);
+    // storyblocks/images/<id>.jpg is the app's own API download. Either one, already in R2, wins over the API.
     const key = sbCacheKey(s.storyblocks_id);
-    try {
-      const b = await getObject(key);
-      return { src: `data:image/jpeg;base64,${b.toString('base64')}`, image_key: key };
-    } catch {}
-    if (storyblocksConfigured()) {
+    for (const k of [mcpKey(s.storyblocks_id), key]) {
+      try {
+        const b = await getObject(k);
+        return { src: `data:image/jpeg;base64,${b.toString('base64')}`, image_key: k };
+      } catch {}
+    }
+    if (final && storyblocksConfigured()) {
       const img = await downloadImage(s.storyblocks_id);
       await putObject(key, img, 'image/jpeg');
       return { src: `data:image/jpeg;base64,${img.toString('base64')}`, image_key: key };
     }
   }
   if (final && s.storyblocks_id && storageMode() === 'r2') {
-    throw new Error('Storyblocks keys missing: cannot license the slide images (STORYBLOCKS_* in deploy/.env)');
+    throw new Error(`Storyblocks image ${s.storyblocks_id} is not in R2 (storyblocks/image/<id>.jpg) and the API keys are not set: fetch it via the MCP + autopilot.py sb-fetch --kind image --url`);
   }
   // Drafts (and local testing): the watermarked preview, fetched here (retry + cache) and inlined.
   return { src: s.preview_url ? await remoteDataUri(s.preview_url) : null };

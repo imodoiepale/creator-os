@@ -142,7 +142,7 @@ function ShortVideo({ piece, active, near, preload, muted, onTap }: { piece: Pie
   useEffect(() => {
     const el = v.current;
     if (!el) return;
-    if (active) void safePlay(el, !muted);
+    if (active) void safePlay(el);
     else { el.muted = true; el.pause(); }
   }, [active, muted, near]);
 

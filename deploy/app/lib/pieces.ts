@@ -134,7 +134,7 @@ export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
          scheduled_at = $6, updated_at=now() WHERE id=$1`,
       [id, platforms, (b.title || '').trim().slice(0, 100), b.caption ?? '', hashtags, plan ? plan.date.toISOString() : null],
     );
-    const note = `channels=${channels.join(',')}; when=${b.when}` +
+    const note = `channels=${channels.join(',')}; when=${b.when}${b.draft && b.draft !== 'publish' ? `; draft=${b.draft}` : ''}` +
       (row.title !== b.title || row.caption !== b.caption || (row.hashtags || []).join(' ') !== hashtags.join(' ') ? '; edited text' : '');
     const [fb] = await query<{ id: number }>(`INSERT INTO feedback (piece_id, kind, note) VALUES ($1,'approve',$2) RETURNING id`, [id, note]);
     const payload = {
@@ -142,6 +142,7 @@ export async function approve(id: string, b: ApproveBody): Promise<UndoToken> {
       when: b.when === 'now' ? 'now' : 'slot',
       youtube: { type: b.youtube_visibility || 'public' },
       tiktok: { privacy_level: b.tiktok_privacy || 'PUBLIC_TO_EVERYONE' },
+      draft: b.draft === 'postiz' || b.draft === 'platform' ? b.draft : 'publish',
       instagram: { post_type: 'post' },
       not_before: new Date(Date.now() + PUBLISH_GRACE_S * 1000).toISOString(),
       ...(plan?.rolled ? { rolled: plan.rolled } : {}),

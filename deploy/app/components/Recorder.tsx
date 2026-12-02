@@ -35,6 +35,11 @@ export function Recorder({ from }: { from?: 'library' }) {
   const [brand, setBrand] = useState<Brand>(isBrand(current) ? current : DEFAULT_BRAND);
   useEffect(() => { if (mine.length && !mine.includes(brand)) setBrand(mine[0]); }, [mine, brand]);
   const [track, setTrack] = useState<'camera' | 'screen'>('camera');
+  // brands with tracks: the OTHER recording of the same session (camera + screen), sent together and paired
+  const [second, setSecond] = useState<File | null>(null);
+  const [secondUrl, setSecondUrl] = useState<string | null>(null);
+  const other = track === 'camera' ? 'screen' : 'camera';
+  const trackName = (t: 'camera' | 'screen') => (t === 'camera' ? 'Camera (me talking)' : 'Screen recording');
   const [pct, setPct] = useState(0);
   const [rate, setRate] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -108,59 +113,72 @@ export function Recorder({ from }: { from?: 'library' }) {
   };
   const stop = () => rec.current?.state === 'recording' && rec.current.stop();
 
+  /** chunked upload of one file -> source row. Progress spans every file of this send (done0 = bytes before it). */
+  const sendFile = async (f: File, trk: 'camera' | 'screen' | undefined, name: string, done0: number, total: number, began: number) => {
+    const start = await api.send<{ id: string; chunk: number; direct: boolean }>('/api/uploads', 'POST', {
+      filename: f.name, type: f.type || 'video/mp4', size: f.size, title: name, brand, duration_s: f === file ? dur : null, track: trk,
+    });
+    const parts = Math.ceil(f.size / start.chunk);
+    const etags: Record<string, string> = {};
+    let urls = new Map<number, string>();
+    let direct = start.direct;
+    const progress = (n: number) => {
+      const done = done0 + Math.min(f.size, n * start.chunk);
+      setPct(Math.round((done / total) * 100));
+      setRate(`${(done / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} MB · ${(done / 1e6 / Math.max(1, (Date.now() - began) / 1000)).toFixed(1)} MB/s`);
+    };
+    for (let n = 1; n <= parts; n++) {
+      if (abort.current) throw new Error('cancelled');
+      const blob = f.slice((n - 1) * start.chunk, Math.min(f.size, n * start.chunk));
+      // 1) straight to R2 with a presigned part URL (needs the bucket's CORS rule: PUT + expose ETag)
+      if (direct) {
+        if (!urls.has(n)) {
+          const r = await api.get<{ urls: { n: number; url: string }[] }>(`/api/uploads/${start.id}?from=${n}&to=${n + 9}`);
+          urls = new Map(r.urls.map((x) => [x.n, x.url]));
+        }
+        let ok = false;
+        for (let a = 0; a < 3 && !ok; a++) {
+          const res = await fetch(urls.get(n)!, { method: 'PUT', body: blob }).catch(() => null);
+          const tag = res?.ok ? res.headers.get('ETag') : null;
+          if (tag) { etags[n] = tag; ok = true; }
+          else if (res?.ok) break; // uploaded but ETag hidden by CORS: switch to the app path
+          else await new Promise((w) => setTimeout(w, 800 * (a + 1)));
+        }
+        if (ok) { progress(n); continue; }
+        direct = false; // fall back to uploading through the app for the rest
+      }
+      // 2) through the app (local mode, or R2 CORS not set up yet)
+      for (let a = 0; ; a++) {
+        const res = await fetch(`/api/uploads/${start.id}?n=${n}`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } }).catch(() => null);
+        if (res?.ok) break;
+        if (res?.status === 410) throw new Error('The server restarted during the upload. Tap Send again.');
+        if (a >= CHUNK_RETRIES) throw new Error('Upload keeps failing: check the connection and try again.');
+        await new Promise((ok) => setTimeout(ok, 800 * (a + 1)));
+      }
+      progress(n);
+    }
+    await api.send(`/api/uploads/${start.id}`, 'POST', { action: 'complete', parts, etags });
+  };
+
   const upload = async () => {
     if (!file) return;
     setStage('uploading');
     setErr(null);
     abort.current = false;
     try {
-      const start = await api.send<{ id: string; chunk: number; direct: boolean }>('/api/uploads', 'POST', {
-        filename: file.name, type: file.type || 'video/mp4', size: file.size, title: title.trim(), brand, duration_s: dur, track: BRANDS[brand]?.tracks?.length ? track : undefined,
-      });
-      const parts = Math.ceil(file.size / start.chunk);
+      const tracks = !!BRANDS[brand]?.tracks?.length;
+      // Both takes get the same title + their track: the orchestrator pairs a camera with the screen whose
+      // title stem matches (pair_sources), sets pair_id on both and edits them as one video.
+      const jobs: [File, 'camera' | 'screen' | undefined, string][] = tracks
+        ? [[file, track, `${title.trim()} - ${track}`], ...(second ? [[second, other, `${title.trim()} - ${other}`] as [File, 'camera' | 'screen', string]] : [])]
+        : [[file, undefined, title.trim()]];
+      const total = jobs.reduce((n, [f]) => n + f.size, 0);
       const began = Date.now();
-      const etags: Record<string, string> = {};
-      let urls = new Map<number, string>();
-      let direct = start.direct;
-      for (let n = 1; n <= parts; n++) {
-        if (abort.current) throw new Error('cancelled');
-        const blob = file.slice((n - 1) * start.chunk, Math.min(file.size, n * start.chunk));
-        // 1) straight to R2 with a presigned part URL (needs the bucket's CORS rule: PUT + expose ETag)
-        if (direct) {
-          if (!urls.has(n)) {
-            const r = await api.get<{ urls: { n: number; url: string }[] }>(`/api/uploads/${start.id}?from=${n}&to=${n + 9}`);
-            urls = new Map(r.urls.map((x) => [x.n, x.url]));
-          }
-          let ok = false;
-          for (let a = 0; a < 3 && !ok; a++) {
-            const res = await fetch(urls.get(n)!, { method: 'PUT', body: blob }).catch(() => null);
-            const tag = res?.ok ? res.headers.get('ETag') : null;
-            if (tag) { etags[n] = tag; ok = true; }
-            else if (res?.ok) break; // uploaded but ETag hidden by CORS: switch to the app path
-            else await new Promise((w) => setTimeout(w, 800 * (a + 1)));
-          }
-          if (ok) {
-            const done = Math.min(file.size, n * start.chunk);
-            setPct(Math.round((done / file.size) * 100));
-            setRate(`${(done / 1e6).toFixed(0)} / ${(file.size / 1e6).toFixed(0)} MB · ${(done / 1e6 / Math.max(1, (Date.now() - began) / 1000)).toFixed(1)} MB/s`);
-            continue;
-          }
-          direct = false; // fall back to uploading through the app for the rest
-        }
-        // 2) through the app (local mode, or R2 CORS not set up yet)
-        for (let a = 0; ; a++) {
-          const res = await fetch(`/api/uploads/${start.id}?n=${n}`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } }).catch(() => null);
-          if (res?.ok) break;
-          if (res?.status === 410) throw new Error('The server restarted during the upload. Tap Send again.');
-          if (a >= CHUNK_RETRIES) throw new Error('Upload keeps failing: check the connection and try again.');
-          await new Promise((ok) => setTimeout(ok, 800 * (a + 1)));
-        }
-        const done = Math.min(file.size, n * start.chunk);
-        setPct(Math.round((done / file.size) * 100));
-        const mbps = done / 1e6 / Math.max(1, (Date.now() - began) / 1000);
-        setRate(`${(done / 1e6).toFixed(0)} / ${(file.size / 1e6).toFixed(0)} MB · ${mbps.toFixed(1)} MB/s`);
+      let done0 = 0;
+      for (const [f, trk, name] of jobs) {
+        await sendFile(f, trk, name, done0, total, began);
+        done0 += f.size;
       }
-      await api.send(`/api/uploads/${start.id}`, 'POST', { action: 'complete', parts, etags });
       setStage('done');
     } catch (e) {
       setErr((e as Error).message);
@@ -227,15 +245,30 @@ export function Recorder({ from }: { from?: 'library' }) {
             </div>
             {!!BRANDS[brand]?.tracks?.length && (
               <>
-                <label className="lbl">Which recording</label>
+                <label className="lbl">This video is the</label>
                 <div className="seg" role="radiogroup">
                   {(['camera', 'screen'] as const).map((t) => (
                     <button key={t} role="radio" aria-checked={track === t} className={track === t ? 'on' : ''} onClick={() => setTrack(t)} disabled={stage === 'uploading'}>
-                      {t === 'camera' ? 'Camera (me talking)' : 'Screen recording'}
+                      {trackName(t)}
                     </button>
                   ))}
                 </div>
-                <p className="muted tiny">Send both: the autopilot pairs the camera with the screen recorded within 6 h (or with a matching name). A camera alone goes on after 30 min.</p>
+                <label className="lbl">{`Attach the ${trackName(other).toLowerCase()} of the same session`}</label>
+                <div className="pair-slot">
+                  {second && secondUrl ? (
+                    <>
+                      <video src={secondUrl} className="pair-prev" playsInline muted preload="metadata" />
+                      <span><b>{trackName(other)}</b><i>{second.name} · {(second.size / 1e6).toFixed(0)} MB</i></span>
+                      <button className="link-danger inline" disabled={stage === 'uploading'} onClick={() => { setSecond(null); setSecondUrl(null); }}>Remove</button>
+                    </>
+                  ) : (
+                    <label className="btn-secondary">
+                      {`+ Add ${trackName(other).toLowerCase()}`}
+                      <input type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { setSecond(f); setSecondUrl(URL.createObjectURL(f)); } }} />
+                    </label>
+                  )}
+                </div>
+                <p className="muted tiny">{second ? 'Both go up together and are edited as ONE video (camera + screen, synced by the autopilot).' : 'Optional. Send both and they are edited as one video; a camera alone goes on after 30 min, or pairs with a screen recording sent within 6 h.'}</p>
               </>
             )}
             <p className="muted tiny">{file ? `${(file.size / 1e6).toFixed(0)} MB${dur ? ` · ${fmtDur(dur)}` : ''}` : ''} · The autopilot transcribes it, plans Shorts / long-form / carousels and sends them to Home for review.</p>
@@ -247,8 +280,8 @@ export function Recorder({ from }: { from?: 'library' }) {
               </div>
             ) : (
               <div className="row2">
-                <button className="btn-secondary" onClick={() => { setFile(null); setUrl(null); setDur(null); void startCamera(facing); }}>Retake</button>
-                <button className="btn-primary" disabled={!title.trim()} onClick={upload}>Send to autopilot</button>
+                <button className="btn-secondary" onClick={() => { setFile(null); setUrl(null); setDur(null); setSecond(null); setSecondUrl(null); void startCamera(facing); }}>Retake</button>
+                <button className="btn-primary" disabled={!title.trim()} onClick={upload}>{second ? 'Send both to autopilot' : 'Send to autopilot'}</button>
               </div>
             )}
           </div>
@@ -262,7 +295,7 @@ export function Recorder({ from }: { from?: 'library' }) {
           <p>&quot;{title}&quot; is uploaded. Next: the autopilot transcribes it, Claude plans the pieces, the GPU renders them, and they land in Home for your review. You&apos;ll see its progress under Create → In the workflow.</p>
           <div className="row2 wide">
             <button className="btn-secondary" onClick={() => { stopStream(); nav.replace({ kind: 'studio' }); }}>See progress</button>
-            <button className="btn-primary" onClick={() => { setFile(null); setUrl(null); setTitle(''); setPct(0); void startCamera(facing); notify('Ready for the next take'); }}>Record another</button>
+            <button className="btn-primary" onClick={() => { setFile(null); setUrl(null); setSecond(null); setSecondUrl(null); setTitle(''); setPct(0); void startCamera(facing); notify('Ready for the next take'); }}>Record another</button>
           </div>
         </div>
       )}

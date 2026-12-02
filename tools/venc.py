@@ -8,7 +8,7 @@ Python:
     venc_args("final", fps=30)        # new code: a named quality (final | master | inter | draft)
     x264("-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p")
                                       # existing call sites: pass today's libx264 args unchanged
-    x264(..., short_final=True)       # the Short's delivered file: NVENC adds level 4.2 + maxrate 14M
+    x264(..., short_final=True)       # the Short's delivered file: NVENC adds level 4.2 + maxrate 10M / bufsize 5M (1-s peaks stay under QA's 15 Mb/s)
 Shell:
     $(python3 tools/venc.py args final [--fps 30])
     python3 tools/venc.py map -c:v libx264 -crf 16 ...      # prints the mapped args
@@ -34,7 +34,7 @@ QUALITY = {
     "inter":  {"preset": "veryfast", "crf": 14, "short_final": False},  # intermediates between stages
     "draft":  {"preset": "veryfast", "crf": 23, "short_final": False},  # previews, proxies
 }
-SHORT_CAP = ["-profile:v", "high", "-level:v", "4.2", "-maxrate", "14M", "-bufsize", "28M", "-g", "60"]
+SHORT_CAP = ["-profile:v", "high", "-level:v", "4.2", "-maxrate", "10M", "-bufsize", "5M", "-g", "60"]
 X264_ONLY = {"-x264-params": 1, "-x264opts": 1, "-tune": 1, "-psy-rd": 1, "-aq-mode": 1, "-deblock": 1}
 
 
@@ -78,7 +78,7 @@ def to_nvenc(args, short_final=False):
     if not has_profile:
         add += ["-profile:v", "high"]
     if short_final and not has_level:
-        add += ["-level:v", "4.2", "-maxrate", "14M", "-bufsize", "28M"]
+        add += ["-level:v", "4.2", "-maxrate", "10M", "-bufsize", "5M"]
     return out[:k] + add + out[k:]
 
 

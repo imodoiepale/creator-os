@@ -33,10 +33,22 @@ export function HomeFeed() {
       try { localStorage.removeItem(SRC_KEY); } catch {}
     }
   }, [source, stats]);
+  // deep link from a WhatsApp / push alert: /home?piece=<id> puts that piece first (whatever the filters) and scrolls to it
+  const [focus] = useState<string | null>(() => (typeof window === 'undefined' ? null : new URLSearchParams(location.search).get('piece')));
   const load = useCallback(() => {
     setErr(null);
-    api.feed(f === 'all' ? null : f, source, brand).then((r) => setPieces(r.pieces)).catch((e) => setErr(e.message));
-  }, [f, source, brand]);
+    const want = focus && /^[0-9a-f-]{36}$/i.test(focus) ? focus : null;
+    Promise.all([api.feed(f === 'all' ? null : f, source, brand), want ? api.feed(null, null, 'all') : null])
+      .then(([r, all]) => {
+        const hit = all?.pieces.find((x) => x.id === want);
+        setPieces(hit ? [hit, ...r.pieces.filter((x) => x.id !== want)] : r.pieces);
+      })
+      .catch((e) => setErr(e.message));
+  }, [f, source, brand, focus]);
+  useEffect(() => {
+    if (!focus || !pieces?.length || pieces[0].id !== focus) return;
+    requestAnimationFrame(() => document.getElementById(`post-${focus}`)?.scrollIntoView({ block: 'start' }));
+  }, [focus, pieces]);
   useEffect(() => { load(); }, [load]);
 
   const pick = (id: string | null) => {
@@ -118,7 +130,7 @@ export function HomeFeed() {
         </div>
       ) : (
         <div className="posts">
-          {pieces.map((p) => <PostCard key={p.id} piece={p} hooks={h(p)} />)}
+          {pieces.map((p) => <div key={p.id} id={`post-${p.id}`} className={p.id === focus ? 'post-focus' : undefined}><PostCard piece={p} hooks={h(p)} /></div>)}
           <p className="feed-end">You&apos;re all caught up · double-tap a post to approve it</p>
         </div>
       )}

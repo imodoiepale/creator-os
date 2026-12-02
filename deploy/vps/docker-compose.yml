@@ -118,7 +118,7 @@ services:
       HARD_STOP_S: ${HARD_STOP_S:-30}
       # finals go to Drive with the same Google login as the watcher (drive_login.py --write)
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/drive.json
-      MAX_CLAUDE: ${MAX_CLAUDE:-1}
+      MAX_CLAUDE: ${MAX_CLAUDE:-3}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
       CLAUDE_EFFORT: ${CLAUDE_EFFORT:-medium}
       CLAUDE_REFIX_EFFORT: ${CLAUDE_REFIX_EFFORT:-low}

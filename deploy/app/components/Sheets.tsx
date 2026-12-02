@@ -69,6 +69,7 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
   const [tags, setTags] = useState((piece.hashtags || []).map((t) => '#' + t).join(' '));
   const [yt, setYt] = useState<ApproveBody['youtube_visibility']>('public');
   const [tt, setTt] = useState<ApproveBody['tiktok_privacy']>('PUBLIC_TO_EVERYONE');
+  const [draft, setDraft] = useState<NonNullable<ApproveBody['draft']>>('publish');
   const [channels, setChannels] = useState<Record<string, Record<string, { name: string }>> | null>(null);
   const [chErr, setChErr] = useState<string | null>(null);
   const [ttInfo, setTtInfo] = useState<{ locked_privacy: string | null; method: string } | null>(null);
@@ -124,12 +125,23 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
       </div>
 
       <div className="field">
+        <label>Post as</label>
+        <div className="seg">
+          <button className={draft === 'publish' ? 'on' : ''} onClick={() => setDraft('publish')}>Publish</button>
+          <button className={draft === 'postiz' ? 'on' : ''} onClick={() => setDraft('postiz')}>Draft in Postiz</button>
+          <button className={draft === 'platform' ? 'on' : ''} onClick={() => setDraft('platform')}>Platform draft</button>
+        </div>
+        {draft === 'postiz' && <p className="muted small">Saved as a draft in Postiz only. Nothing reaches any platform until you publish it from Postiz.</p>}
+        {draft === 'platform' && <p className="muted small">TikTok: inbox draft to finish in the TikTok app. YouTube: uploaded as private. Instagram has no drafts, so it stays a Postiz draft.</p>}
+      </div>
+
+      {draft === 'publish' && <div className="field">
         <label>When</label>
         <div className="seg">
           <button className={when === 'slot' ? 'on' : ''} onClick={() => setWhen('slot')}>Next free slot</button>
           <button className={when === 'now' ? 'on' : ''} onClick={() => setWhen('now')}>Now</button>
         </div>
-      </div>
+      </div>}
 
       {needTitle && (
         <div className="field">
@@ -171,9 +183,9 @@ export function ApproveSheet({ piece, preset, onClose, onSubmit }: { piece: Piec
       <button
         className="btn-primary big"
         disabled={!ok}
-        onClick={() => onSubmit({ platforms, channels: chosen, when, title: title.trim(), caption, hashtags: normTags(tags), youtube_visibility: yt, tiktok_privacy: tt })}
+        onClick={() => onSubmit({ platforms, channels: chosen, when, title: title.trim(), caption, hashtags: normTags(tags), youtube_visibility: yt, tiktok_privacy: tt, draft })}
       >
-        {when === 'now' ? 'Approve & post now' : 'Approve & schedule'}
+        {draft === 'postiz' ? 'Approve & save as Postiz draft' : draft === 'platform' ? 'Approve & send as drafts' : when === 'now' ? 'Approve & post now' : 'Approve & schedule'}
       </button>
     </Sheet>
   );

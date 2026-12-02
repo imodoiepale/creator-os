@@ -22,30 +22,60 @@ export function useExclusive(ref: RefObject<HTMLVideoElement | null>) {
   }, [ref]);
 }
 
-// ---- one sound switch for the whole app (like Instagram: turn sound on once, it stays on)
-const sound = { on: false, subs: new Set<() => void>() };
-export function setSound(on: boolean) {
-  sound.on = on;
-  sound.subs.forEach((f) => f());
+// ---- one sound switch for the whole app (like Instagram). Sound is ON by default and the choice is
+// remembered (localStorage). Browsers block unmuted autoplay without a user gesture: then the video plays
+// muted ("blocked") and the first tap / key anywhere unmutes every video that wants sound.
+const KEY = 'dan:sound';
+const sound = { on: true, blocked: false, loaded: false, subs: new Set<() => void>() };
+const notify = () => sound.subs.forEach((f) => f());
+function load() {
+  if (sound.loaded || typeof window === 'undefined') return;
+  sound.loaded = true;
+  try { sound.on = localStorage.getItem(KEY) !== '0'; } catch {}
 }
+/** user choice (always called from a gesture, so it also lifts an autoplay block) */
+export function setSound(on: boolean) {
+  load();
+  sound.on = on;
+  sound.blocked = false;
+  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {}
+  notify();
+}
+let armed = false;
+function markBlocked() {
+  if (sound.blocked) return;
+  sound.blocked = true;
+  notify();
+  if (armed) return;
+  armed = true;
+  const lift = () => {
+    armed = false;
+    ['pointerdown', 'keydown', 'touchend'].forEach((e) => document.removeEventListener(e, lift, true));
+    if (sound.blocked) { sound.blocked = false; notify(); }
+  };
+  ['pointerdown', 'keydown', 'touchend'].forEach((e) => document.addEventListener(e, lift, true));
+}
+/** effective sound state: wanted and not blocked by the browser */
 export function useSound(): [boolean, (on: boolean) => void] {
   const on = useSyncExternalStore(
     (f) => { sound.subs.add(f); return () => sound.subs.delete(f); },
-    () => sound.on,
+    () => { load(); return sound.on && !sound.blocked; },
     () => false,
   );
   return [on, setSound];
 }
+/** true when sound is wanted (the remembered choice), even while an autoplay block holds it muted */
+export const soundWanted = () => { load(); return sound.on; };
 
-/** play() that falls back to muted when the browser blocks sound */
-export async function safePlay(el: HTMLVideoElement, wantSound: boolean) {
+/** play() with sound when wanted; falls back to muted (and unmutes on the first interaction) when blocked */
+export async function safePlay(el: HTMLVideoElement, wantSound: boolean = soundWanted()) {
   el.muted = !wantSound;
   try {
     await el.play();
   } catch {
     if (!el.muted) {
       el.muted = true;
-      setSound(false);
+      markBlocked();
       await el.play().catch(() => {});
     }
   }
@@ -133,13 +163,13 @@ export function VideoPlayer({ src, poster, duration, aspect = '16 / 9', autoplay
   const play = useCallback(async () => {
     const el = v.current;
     if (!el) return;
-    el.muted = !sound.on;
+    el.muted = !soundWanted();
     try {
       await el.play();
       setBlocked(false);
     } catch (e) {
       if ((e as DOMException)?.name === 'AbortError') return; // interrupted by a pause: not a block
-      if (!el.muted) { el.muted = true; setSound(false); try { await el.play(); setBlocked(false); return; } catch {} }
+      if (!el.muted) { el.muted = true; markBlocked(); try { await el.play(); setBlocked(false); return; } catch {} }
       setBlocked(true); // e.g. iOS Low Power Mode blocks autoplay: show the play button
     }
   }, []);

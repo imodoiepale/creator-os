@@ -34,7 +34,7 @@ export function StoryViewer({ story, title, brand, onClose }: { story: string; t
   useEffect(() => {
     setProg(0);
     const el = v.current;
-    if (el) { el.currentTime = 0; void safePlay(el, soundOn); }
+    if (el) { el.currentTime = 0; void safePlay(el); }
   }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (v.current) v.current.muted = !soundOn; }, [soundOn]);
 

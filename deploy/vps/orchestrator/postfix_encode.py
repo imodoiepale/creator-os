@@ -37,16 +37,23 @@ def measure(path: str) -> dict:
             "bitrate_peak_mbps": round(pk, 2)}
 
 
-def fix(src: str, dst: str) -> dict:
+AUDIO_ONLY = {"loudness_lufs", "true_peak_dbtp"}
+
+
+def fix(src: str, dst: str, fails=None) -> dict:
+    """Smallest fix that works: loudness-only failures re-encode the AUDIO only (video stream copied, seconds);
+    bitrate failures re-encode the video at preset veryfast with the cap."""
+    audio_only = bool(fails) and set(fails) <= AUDIO_ONLY
     first = _run(["ffmpeg", "-hide_banner", "-i", src, "-af",
                   f"loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA=11:print_format=json", "-f", "null", "-"])
     st = json.loads(first[first.rindex("{"):first.rindex("}") + 1])
     af = (f"loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA=11:measured_I={st['input_i']}:measured_TP={st['input_tp']}:"
           f"measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}:offset={st['target_offset']}:linear=true")
+    video = (["-c:v", "copy"] if audio_only else
+             ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "10M", "-bufsize", "10M",
+              "-profile:v", "high", "-level:v", "4.2", "-pix_fmt", "yuv420p", "-g", "60"])
     _run(["ffmpeg", "-y", "-hide_banner", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-af", af, "-ar", "48000",
-          "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", MAXRATE, "-bufsize", "14M",
-          "-profile:v", "high", "-level:v", "4.2", "-pix_fmt", "yuv420p", "-g", "60",
-          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst])
+          *video, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst])
     return measure(dst)
 
 
@@ -66,4 +73,7 @@ if __name__ == "__main__":
               "-crf", "1", "-c:a", "aac", "-shortest", a])
         m = fix(a, b)
         assert passes(m), m
-        print("postfix ok", m)
+        c = os.path.join(d, "c.mp4"); _run(["ffmpeg", "-y", "-i", a, "-c:v", "libx264", "-crf", "23", "-maxrate", "5M", "-bufsize", "5M", "-c:a", "aac", c])
+        e = os.path.join(d, "e.mp4"); m2 = fix(c, e, fails={"loudness_lufs"})
+        assert passes(m2), m2
+        print("postfix ok", m, "| audio-only", m2)
