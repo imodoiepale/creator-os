@@ -1,18 +1,18 @@
 # Dan Autopilot swipe app (Next.js standalone). Built by the VPS compose from deploy/app/.
 # docker build -t dan-app deploy/app
-FROM node:22.20.0-alpine3.22 AS deps
+FROM node:26.3.0-alpine3.22 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:22.20.0-alpine3.22 AS build
+FROM node:26.3.0-alpine3.22 AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM node:22.20.0-alpine3.22 AS run
+FROM node:26.3.0-alpine3.22 AS run
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 RUN addgroup -S app && adduser -S app -G app
