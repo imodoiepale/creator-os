@@ -26,7 +26,7 @@ Scripts are in `scripts/`. On this Mac use `Pipeline/.venv/bin/python -I` (numpy
 1. **Pair:** use `james-intake` to get `pair.json`. Check its flags.
 2. **Words:** whisper on the camera, as in the `epale-video-pipeline` skill (steps 2–3), or the server's `transcript.json`. Correct names and web addresses by hand: captions are large.
 3. **Screen focus:** `python3 scripts/screen_focus.py <screen> --out focus.json`. It lists the taps, cursor and typed text with screen coordinates, plus page changes and typing runs.
-4. **Choose the pieces.** Read the transcript and pick 20–60 s stretches. Each one opens on a hook sentence and follows one complete how-to or one idea. Cut dead air and fluff with jump cuts; the camera-time `--spans` list those stretches. Keep all of his spoken content in a step. Don't trim content just to hit a length.
+4. **Choose the pieces.** Read the transcript and pick stretches of 20 s or more (no upper cap: a full point that runs past a minute stays whole). Each one opens on a hook sentence and follows one complete how-to or one idea. Cut dead air and fluff with jump cuts; the camera-time `--spans` list those stretches. Keep all of his spoken content in a step. Don't trim content just to hit a length.
 5. **Plan:** `python3 scripts/build_plan.py --pair pair.json --words words.json --spans "a-b,c-d,..." --focus focus.json --screen-kind phone|desktop --kit Assets/james-kit --title "..." --out plan.json`. Optional flags: `--style auto|studio|handheld` (fastedit's `meta.style`; default auto), `--camera-graded <plate>` (old look only), `--ui-terms "Chrome,Extensions"`, `--no-music`.
    It applies the switching rules and writes shots, captions (2–4 words, one key word last), SFX (riser and sub on the hook, a click per tap, typing under typing, a whoosh or glitch on each designed transition) and the music bed.
    **Read plan.json before rendering.** Fix any shot whose focus or stage word is wrong. It is plain JSON.
@@ -55,7 +55,7 @@ The contracts are `deploy/CONTRACTS.md` and `deploy/schema.sql`. Use brand `jame
 
 Given a session with `sessions/<id>/pair.json` and `transcript.json` (camera clock), do this:
 1. Read the `feedback` rows first. James' reject reasons and fix notes are his taste.
-2. Plan 3–10 pieces per session with steps 3–5 above. The source files are downloaded to the work folder. Save one `plan.json` per piece.
+2. Plan 3–10 pieces per session with steps 3–5 above, plus 1–2 carousels (recipe `dan-carousel`, format `4x5`, in his house palette) when a step-by-step or list in the talk carries one. Never cut a point short to fit a length. The source files are downloaded to the work folder. Save one `plan.json` per piece.
 3. Start with `python3 /app/james_helper.py context` (session, pair.json, transcript, both files, taste). Write the `pieces` rows with `james_helper.py slate --file slate.json --session <id>`, one object per piece; it returns the piece ids. Include:
    - `session_id`, `title`, `hook` (the first line on screen)
    - `caption`: in James' voice, a title line, one plain sentence on what the viewer gets, then "Follow for more phone tips"

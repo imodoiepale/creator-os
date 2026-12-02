@@ -54,7 +54,7 @@ def lesson_prompt(job: dict) -> str:
 
 
 BRAND_FORMATS = {"dan": {"dan", "shorts", "longform", "meditation", "book-doc", "vlog360", "carousel", "thumbnail"},
-                 "depthme": {"depthme", "carousel"}, "james": {"james"}}
+                 "depthme": {"depthme", "carousel"}, "james": {"james", "carousel"}}
 
 
 def lessons_for(brand: str) -> str:

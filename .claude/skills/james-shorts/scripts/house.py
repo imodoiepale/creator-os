@@ -110,6 +110,33 @@ def pick_graphics(captions, total, numbers_only=False):
     return sorted(out, key=lambda g: g["t0"])
 
 
+def find_brands(captions, total, logos_dir, busy=()):
+    """when James says a tool or platform -> [{t0, t1, slug, title, hex, beat}] in output time. First mention only
+    (again after gap_s), at most `max`, never inside a busy window (a point graphic) or the last 0.5 s. The first
+    mention with room after it gets beat=True: a 1.3 s full-screen logo beat (our tech B-roll) before the chip."""
+    B, Cc = HOUSE["brands"], HOUSE["callouts"]
+    idx = json.loads((Path(logos_dir) / "index.json").read_text()) if (Path(logos_dir) / "index.json").exists() else {}
+    out, last = [], {}
+    for g in captions:
+        for w in g["words"]:
+            slug = B.get(re.sub(r"[^a-z0-9]", "", w["text"].lower()))
+            if not slug or slug not in idx or w["t"] < 1.2 or w["t"] > total - 0.5:
+                continue
+            if w["t"] - last.get(slug, -1e9) < Cc["gap_s"] or len(out) >= Cc["max"]:
+                continue
+            t0 = max(0.0, w["t"] - 0.08)
+            t1 = min(total - 0.3, t0 + max(Cc["hold_s"][0], min(Cc["hold_s"][1], g["t1"] - t0 + 0.6)))
+            if any(t0 < b["t1"] + 0.05 and t1 > b["t0"] - 0.05 for b in list(busy) + out):
+                continue
+            last[slug] = w["t"]
+            out.append({"t0": round(t0, 2), "t1": round(t1, 2), "slug": slug, **idx[slug], "beat": False})
+    for c in out:   # one logo beat per piece, where his face has time to come back after it
+        if c["t1"] + 1.5 < total:
+            c["beat"] = True
+            break
+    return out
+
+
 def selftest():
     # synthetic: a still noisy frame stays still -> studio; the same frame shaken 6 px -> handheld
     rng = np.random.default_rng(1)
@@ -124,6 +151,15 @@ def selftest():
     gs = pick_graphics(caps, 14.0)
     assert gs and gs[0]["payoff"] in ("future", "24/7") and any(g["payoff"] == "24/7" for g in gs), gs
     assert sum(g["t1"] - g["t0"] for g in gs) <= 0.3 * 14 + 1e-6
+    lg = Path(__file__).resolve().parent.parent / "logos"
+    if not (lg / "index.json").exists():
+        lg = Path(__file__).resolve().parent / "logos"
+    caps2 = [{"t0": 2.0, "t1": 3.0, "words": [{"text": "upload", "t": 2.0}, {"text": "to", "t": 2.3}, {"text": "Drive.", "t": 2.5}]},
+             {"t0": 8.0, "t1": 9.0, "words": [{"text": "post", "t": 8.0}, {"text": "on", "t": 8.2}, {"text": "TikTok", "t": 8.4}]},
+             {"t0": 11.0, "t1": 12.0, "words": [{"text": "TikTok", "t": 11.0}]}]
+    br = find_brands(caps2, 20.0, lg)
+    assert [b["slug"] for b in br] == ["googledrive", "tiktok"] and br[0]["beat"] and not br[1]["beat"], br
+    assert find_brands(caps2, 20.0, lg, busy=[{"t0": 2.0, "t1": 4.0}])[0]["slug"] == "tiktok"
     print("house selftest ok", gs)
 
 

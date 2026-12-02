@@ -31,6 +31,7 @@ LAYOUT = {
     # house look (04-HOUSE-LOOK.md): James fills the frame by default; the card is only for a point graphic
     "full": {"spk": (0, 0, W, H, 0), "band": 1344},
     "card": {"spk": (80, 800, 920, 1010, 44), "band": 1344},
+    "logo": {"band": 1344},   # house: 1.3 s full-screen logo beat when he names a tool (our tech B-roll)
 }
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import house  # noqa: E402
@@ -101,6 +102,20 @@ def shadow(cache, w, h, r, pad=70, sigma=22, alpha=0.38):
     return p
 
 
+def tile(C, slug, hexc, s):
+    """app-icon tile: the brand's real glyph (kit logos/, Simple Icons CC0) in white on its own colour, rounded.
+    Near-black brands get the house stage tone lifted so the tile still reads on the ink stage."""
+    p = C.cache / f"tile_{slug}_{s}.png"
+    if not p.exists():
+        r, g, b = (int(hexc[k:k + 2], 16) for k in (0, 2, 4))
+        col = "2A2D33" if r + g + b < 90 else hexc
+        m = mask(C.cache, s, s, int(s * 0.23))
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{col}:s={s}x{s}:d=0.04", "-i", str(C.kit / "logos" / f"{slug}.png"),
+             "-i", str(m), "-filter_complex", f"[1:v]scale={int(s * 0.56)}:-1,format=rgba[g];[0:v]format=rgba[t];[t][g]overlay=(W-w)/2:(H-h)/2[tg];"
+             f"[2:v]format=gray[m];[tg][m]alphamerge", "-frames:v", "1", str(p)])
+    return p
+
+
 # ---------------- chunk rendering ----------------
 class Ctx:
     pass
@@ -143,9 +158,20 @@ def build_chunk(C, i, sh, dst):
         inputs.extend(args)
         return sum(1 for a in inputs if a == "-i") - 1
 
-    if sh["state"] in ("full", "card"):  # house stage: ink with a soft vignette (only seen around the card)
+    if sh["state"] in ("full", "card", "logo"):  # house stage: ink with a soft vignette (only seen around the card)
         fl.append(f"color=c=0x{C.look['palette']['stage']}:s={W}x{H}:d={d:.3f}:r={FPS},vignette=angle=0.9,setsar=1,format=yuv420p[bg0]")
-    else:
+    if sh["state"] == "logo":  # logo beat: the brand tile rises 90 px into the centre over a soft glow of its colour
+        b, S = sh["brand"], 360
+        it = inp(["-loop", "1", "-framerate", str(FPS), "-t", f"{d:.3f}", "-i", str(tile(C, b["slug"], b["hex"], S))])
+        ys = f"'{(H - S) // 2 - 120}+90*(1-{ease('t', 0.45)})'"
+        fl.append(f"[{it}:v]format=rgba,split[tl][tg];[tg]scale={S * 3 // 2}:{S * 3 // 2},pad={S * 3}:{S * 3}:(ow-iw)/2:(oh-ih)/2:color=black@0,gblur=sigma=90,colorchannelmixer=aa=0.6[glow]")
+        fl.append(f"[bg0][glow]overlay={(W - 3 * S) // 2}:{(H - 3 * S) // 2 - 120}:shortest=1[bg1];"
+                  f"[tl]fade=t=in:st=0:d=0.25:alpha=1[tla];[bg1][tla]overlay={(W - S) // 2}:{ys}:shortest=1[bg2]")
+        fl.append("[bg2]format=yuv420p[out]")
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fl), "-map", "[out]", "-frames:v",
+             str(round(d * FPS)), "-r", str(FPS), *venc("inter"), "-an", str(dst)])
+        return
+    if sh["state"] not in ("full", "card"):
         mesh_t = sh["t0"] % max(1.0, C.mesh_dur - d - 0.1)
         ib = inp(["-ss", f"{mesh_t:.3f}", "-t", f"{d:.3f}", "-i", str(C.kit / "mesh_v.mp4")])
         fl.append(f"[{ib}:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,format=yuv420p[bg0]")
@@ -343,7 +369,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = []
     gr = C.graphics
-    in_g = lambda a, b: any(a < g["t1"] and b > g["t0"] for g in gr)
+    in_g = lambda a, b: any(a < g["t1"] and b > g["t0"] for g in gr + C.beats)
+
+    def cascade(txt, step=28):  # letters arrive one after another, minimal and alive
+        return "".join(f"{{\\alpha&HFF&\\t({k * step},{k * step + 120},\\alpha&H00&)}}{ch}" for k, ch in enumerate(txt))
+    for b in C.brands:
+        name = b["title"].replace("Google ", "") if b["slug"].startswith("google") and b["slug"] != "google" else b["title"]
+        if b.get("beat"):
+            y = (H - 360) // 2 - 120 + 360 + 110
+            ev.append(f"Dialogue: 3,{ass_time(b['t0'])},{ass_time(min(b['t0'] + C.look['callouts']['beat_s'], C.total - 0.5))},Set,,0,0,0,,"
+                      f"{{\\pos({W // 2},{y})\\fs64\\fsp14\\t(0,500,\\fsp2)\\fad(0,150)}}" + cascade(name.upper(), 40))
+        else:
+            y = C.look["callouts"]["y"] + 112 + 40
+            ev.append(f"Dialogue: 3,{ass_time(b['t0'] + 0.1)},{ass_time(b['t1'])},Set,,0,0,0,,{{\\pos(476,{y})\\fs38\\fad(0,200)}}" + cascade(name.upper()))
     if C.style == "studio":
         groups = []
         for g in C.plan.get("captions", []):
@@ -504,22 +542,33 @@ def main():
     C.total = acc
     src_of = lambda t: next((a + (t - o0)) for o0, o1, a in segmap if o0 - 1e-6 <= t < o1 + 1e-6)
     shots = sorted(plan["shots"], key=lambda s: s["t0"])
-    C.graphics = []
+    C.graphics, C.brands, C.beats = [], [], []
     if C.house:
         # face shots fill the frame; a point graphic turns its stretch into the card beat (studio) or a lower
         # third over the full frame (handheld: numbers only, no card switching)
         C.graphics = plan.get("graphics")
         if C.graphics is None:
             C.graphics = house.pick_graphics(plan.get("captions", []), C.total, numbers_only=C.style == "handheld")
+        # tools / platforms he names: a logo chip on the word, and once per piece a 1.3 s logo beat (tech B-roll)
+        C.brands = plan.get("brands")
+        if C.brands is None:
+            C.brands = house.find_brands(plan.get("captions", []), C.total, C.kit / "logos", busy=C.graphics)
+        bs = C.look["callouts"]["beat_s"]
+        C.beats = [{"t0": b["t0"], "t1": round(min(b["t0"] + bs, C.total - 0.5), 2), **b} for b in C.brands if b.get("beat")]
+        cut_ts = [t for g in C.graphics + C.beats for t in (g["t0"], g["t1"])]
         out_shots = []
         for sh in shots:
             if sh["state"] != "face":
                 out_shots.append(sh)
                 continue
-            cuts = sorted({sh["t0"], sh["t1"], *[t for g in C.graphics for t in (g["t0"], g["t1"]) if sh["t0"] < t < sh["t1"]]})
+            cuts = sorted({sh["t0"], sh["t1"], *[t for t in cut_ts if sh["t0"] < t < sh["t1"]]})
             for k, (a, b) in enumerate(zip(cuts, cuts[1:])):
-                in_g = C.style == "studio" and any(g["t0"] <= a + 1e-3 and b <= g["t1"] + 1e-3 for g in C.graphics)
-                c = dict(sh, t0=a, t1=b, state="card" if in_g else "full")
+                inside = lambda gs: next((g for g in gs if g["t0"] <= a + 1e-3 and b <= g["t1"] + 1e-3), None)
+                beat = inside(C.beats)
+                in_g = C.style == "studio" and inside(C.graphics)
+                c = dict(sh, t0=a, t1=b, state="logo" if beat else "card" if in_g else "full")
+                if beat:
+                    c["brand"] = beat
                 if k:
                     c.pop("hook_zoom", None)
                 out_shots.append(c)
@@ -538,7 +587,7 @@ def main():
             if k:
                 c["tx"] = "cut"
                 c.pop("hook_zoom", None)
-            cam_only = ("face", "full", "card")
+            cam_only = ("face", "full", "card", "logo")
             if c["state"] not in cam_only and not C.scr:
                 c["state"] = "full" if C.house else "face"
             if c["state"] not in cam_only:
@@ -587,20 +636,63 @@ def main():
     flare = C.kit / "textures" / "flare.png"
     mode = "draft" if "--draft" in args else "final"
     # 1. body: captions + hook flare (one input or two, no concat in the graph: that combination stalled ffmpeg)
-    fl = [f"[0:v]subtitles='{ffpath(ass)}':fontsdir='{ffpath(C.fonts)}'[cap]"]
     ins = ["-i", str(work / "body.mp4")]
+    fl, cur = [], "0:v"
+    # logo chips (under the captions): the tile rises 26 px and fades in on the word, fades out with the line,
+    # centred on the safe column (x 476), below the top 288 px of platform UI
+    cy = C.look["callouts"]["y"] if C.house else 0
+    for k, b in enumerate(c for c in getattr(C, "brands", []) if not c.get("beat")):
+        n = sum(1 for a in ins if a == "-i")
+        d, t0 = b["t1"] - b["t0"], b["t0"]
+        ins += ["-loop", "1", "-framerate", str(FPS), "-t", f"{d:.3f}", "-i", str(tile(C, b["slug"], b["hex"], 112))]
+        fl.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d=0.25:alpha=1,fade=t=out:st={d - 0.22:.3f}:d=0.22:alpha=1,"
+                  f"setpts=PTS-STARTPTS+{t0:.3f}/TB[ch{k}];[{cur}][ch{k}]overlay=x={476 - 56}:"
+                  f"y='{cy}+26*(1-{ease('t-' + f'{t0:.3f}', 0.35)})':eof_action=pass[co{k}]")
+        cur = f"co{k}"
+    fl.append(f"[{cur}]subtitles='{ffpath(ass)}':fontsdir='{ffpath(C.fonts)}'[cap]")
     cur = "cap"
     if plan.get("hook", {}).get("flare", not C.house) and flare.exists():
+        nf = sum(1 for a in ins if a == "-i")
         ins += ["-loop", "1", "-framerate", str(FPS), "-t", "1.3", "-i", str(flare)]
         # flare sweeps the top band left to right, peaks near 1 s, never over the face
-        fl.append(f"[1:v]format=rgba,colorchannelmixer=aa=0.85[fl];[{cur}][fl]overlay=x='-1920*0.46+1920*0.48*min(t/0.96\\,1)+1920*0.22*max(t-0.96\\,0)/0.3':y=-40:eof_action=pass[cf]")
+        fl.append(f"[{nf}:v]format=rgba,colorchannelmixer=aa=0.85[fl];[{cur}][fl]overlay=x='-1920*0.46+1920*0.48*min(t/0.96\\,1)+1920*0.22*max(t-0.96\\,0)/0.3':y=-40:eof_action=pass[cf]")
         cur = "cf"
     fl.append(f"[{cur}]format=yuv420p,setsar=1[v]")
     run(["ffmpeg", "-nostdin", "-v", "error", "-y", *ins, "-filter_complex", ";".join(fl), "-map", "[v]", *venc(mode), "-r", str(FPS),
          "-frames:v", str(round(C.total * FPS)), str(work / "body_cap.mp4")])
     parts = [work / "body_cap.mp4"]
     # 2. end card, encoded with the same settings so the two join without re-encoding
-    if has_end:
+    if has_end and C.house:
+        # house end card: minimal and animated. The wordmark resolves letter by letter, one contact line, and the
+        # partner logos (lifted from the EPALE end screen) rise in under them, on the same ink stage
+        E, P = C.look["end"], C.look["palette"]
+        ea = work / "end.ass"
+        head = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+                "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+                "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                f"Style: T,{C.look['fonts']['display']['family']},190,{ass_color(P['bone'])},{ass_color(P['bone'])},{ass_color(P['ink'])},{ass_color(P['ink'])},0,0,0,0,100,100,-1,0,1,0,0,5,0,0,0,1\n"
+                f"Style: L,{C.look['fonts']['text']['family']},40,{ass_color(P['bone'], '40')},{ass_color(P['bone'])},{ass_color(P['ink'])},{ass_color(P['ink'])},0,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1\n\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        word = "".join(f"{{\\alpha&HFF&\\blur12\\t({k * 70},{k * 70 + 320},\\alpha&H00&\\blur0)}}{ch}" for k, ch in enumerate(E["title"]))
+        ea.write_text(head + "\n".join([
+            f"Dialogue: 1,0:00:00.00,{ass_time(end_d)},T,,0,0,0,,{{\\pos({W // 2},760)\\fscx104\\fscy104\\t(0,900,\\fscx100\\fscy100)}}{word}",
+            f"Dialogue: 1,0:00:00.00,{ass_time(end_d)},L,,0,0,0,,{{\\pos({W // 2},{900})\\alpha&HFF&\\fsp12\\t(500,900,\\alpha&H00&\\fsp3)}}{E['line']}",
+            f"Dialogue: 1,0:00:00.00,{ass_time(end_d)},L,,0,0,0,,{{\\p1\\pos({W // 2 - 60},{835})\\c{ass_color(P['accent'])}\\alpha&HFF&\\t(350,700,\\alpha&H00&)}}m 0 0 l 120 0 120 2 0 2{{\\p0}}",
+        ]) + "\n")
+        # partner logo strip, cut from the old end screen (x 220-860, y 950-1090 at 1080x1920)
+        strip = C.cache / "end_strip.png"
+        # the logos are light on a dark gradient: their brightness becomes the alpha of a bone-white strip
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", "1.5", "-i", str(end), "-f", "lavfi", "-i", f"color=c=0x{P['bone']}:s=640x140:d=0.04",
+             "-filter_complex", "[0:v]scale=1080:1920,crop=640:140:220:950,format=gray,lutyuv=y='clip((val-95)*2.6,0,255)'[a];"
+             "[1:v]format=rgba[c];[c][a]alphamerge", "-frames:v", "1", str(strip)])
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{P['stage']}:s={W}x{H}:d={end_d:.3f}:r={FPS}",
+             "-loop", "1", "-framerate", str(FPS), "-t", f"{end_d:.3f}", "-i", str(strip), "-filter_complex",
+             f"[0:v]vignette=angle=0.9[bg];[1:v]format=rgba,fade=t=in:st=0.9:d=0.4:alpha=1[s];"
+             f"[bg][s]overlay=220:'1010+30*(1-{ease('t-0.9', 0.45)})':shortest=1,subtitles='{ffpath(ea)}':fontsdir='{ffpath(C.fonts)}',"
+             f"fade=t=out:st={end_d - 0.25:.3f}:d=0.25,setsar=1,format=yuv420p",
+             *venc(mode), "-r", str(FPS), "-frames:v", str(round(end_d * FPS)), "-an", str(work / "end.mp4")])
+        parts.append(work / "end.mp4")
+    elif has_end:
         run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(end), "-vf", f"fps={FPS},scale={W}:{H},setsar=1,format=yuv420p",
              *venc(mode), "-r", str(FPS), "-an", str(work / "end.mp4")])
         parts.append(work / "end.mp4")

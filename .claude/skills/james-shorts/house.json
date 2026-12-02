@@ -9,11 +9,92 @@
     "muted": "8A919C"
   },
   "fonts": {
-    "display": {"family": "Gloock", "file": "Gloock-Regular.ttf"},
-    "text": {"family": "Inter Tight", "file": "InterTight-Bold.ttf"}
+    "display": {
+      "family": "Gloock",
+      "file": "Gloock-Regular.ttf"
+    },
+    "text": {
+      "family": "Inter Tight",
+      "file": "InterTight-Bold.ttf"
+    }
   },
-  "captions": {"words_max": 3, "y": 0.70, "size": 84, "key_size": 100},
-  "graphic": {"max_share": 0.3, "min_s": 1.8, "max_s": 3.6, "gap_s": 4.0},
-  "grade": {"target_luma": 0.46, "max_lift": 0.35, "saturation": 1.03, "contrast": 1.04, "bright_luma": 0.62},
-  "style_thresholds": {"handheld_share": 0.5}
+  "captions": {
+    "words_max": 3,
+    "y": 0.7,
+    "size": 84,
+    "key_size": 100
+  },
+  "graphic": {
+    "max_share": 0.3,
+    "min_s": 1.8,
+    "max_s": 3.6,
+    "gap_s": 4.0
+  },
+  "grade": {
+    "target_luma": 0.46,
+    "max_lift": 0.35,
+    "saturation": 1.03,
+    "contrast": 1.04,
+    "bright_luma": 0.62
+  },
+  "style_thresholds": {
+    "handheld_share": 0.5
+  },
+  "brands": {
+    "_doc": "spoken word (lower case) -> logos/<slug>.png. A chip lands when he says it; the first strong mention also gets a 1.2 s logo beat.",
+    "claude": "claude",
+    "anthropic": "anthropic",
+    "chatgpt": "openai",
+    "gpt": "openai",
+    "openai": "openai",
+    "gemini": "googlegemini",
+    "drive": "googledrive",
+    "google": "google",
+    "instagram": "instagram",
+    "insta": "instagram",
+    "reels": "instagram",
+    "tiktok": "tiktok",
+    "youtube": "youtube",
+    "shorts": "youtube",
+    "whatsapp": "whatsapp",
+    "notion": "notion",
+    "canva": "canva",
+    "cloudflare": "cloudflare",
+    "github": "github",
+    "vercel": "vercel",
+    "supabase": "supabase",
+    "nvidia": "nvidia",
+    "gpu": "nvidia",
+    "meta": "meta",
+    "twitter": "x",
+    "linkedin": "linkedin",
+    "telegram": "telegram",
+    "zapier": "zapier",
+    "n8n": "n8n",
+    "stripe": "stripe",
+    "facebook": "facebook",
+    "figma": "figma",
+    "docker": "docker",
+    "python": "python",
+    "discord": "discord",
+    "spotify": "spotify",
+    "apple": "apple",
+    "iphone": "apple",
+    "shopify": "shopify",
+    "slack": "slack"
+  },
+  "callouts": {
+    "max": 4,
+    "gap_s": 20,
+    "hold_s": [
+      1.6,
+      2.8
+    ],
+    "y": 330,
+    "beat_s": 1.3
+  },
+  "end": {
+    "title": "Epale",
+    "line": "ijepale@gmail.com"
+  }
 }
