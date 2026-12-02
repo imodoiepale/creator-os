@@ -164,6 +164,46 @@ def job_env(job: dict, work_dir: Path) -> dict:
 from common import claude_usage  # noqa: E402
 
 
+def fast_slate(job: dict, work_dir: Path) -> str:
+    """tools/fastedit (library/FAST_EDIT_STRATEGIES.md): learn weights from swiped pieces, draft the Shorts slate in
+    seconds from the transcript, and hand it to Claude as the plan. Dan/DepthMe footage plans only; FASTEDIT=0 turns
+    it off. Never fails the job: any error just means Claude plans from scratch as before."""
+    p = job.get("payload") or {}
+    if job["kind"] != "plan" or p.get("skill") or p.get("brand") == "james" or os.environ.get("FASTEDIT", "1") == "0":
+        return ""
+    try:
+        import importlib.util
+        import shutil
+        from common import Storage, connect
+        spec = importlib.util.spec_from_file_location("fastedit", Path(ENGINE, "tools/fastedit/plan.py"))
+        fe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fe)
+        w = Path(WORK, "fastedit-weights.json")   # /engine is re-synced; learned weights live in /work
+        if not w.exists():
+            shutil.copy(fe.WEIGHTS, w)
+        fe.WEIGHTS = w
+        with connect() as db:
+            rows = db.execute("SELECT status, meta, reject_reason, fix_note FROM pieces WHERE format='9x16'").fetchall()
+        W = fe.learn([dict(r) for r in rows])
+        w.write_text(json.dumps(W, indent=1) + "\n")
+        t = work_dir / "transcript.json"
+        st = Storage()
+        st.s3.download_file(st.bucket, f"sources/{job['source_id']}/transcript.json", str(t)) if not st.local else \
+            shutil.copy(st._p(f"sources/{job['source_id']}/transcript.json"), t)
+        pcs = fe.plan(fe.load_words(t), [], W, p.get("brand") or "dan")
+        if not pcs:
+            return ""
+        (work_dir / "fast_slate.json").write_text(json.dumps(pcs, indent=1))
+        return (f"FAST DRAFT: tools/fastedit already drafted {len(pcs)} Shorts at $DAN_WORK_DIR/fast_slate.json "
+                "(windows, spans, cuts, B-roll spots, meta.strategy). Use it as the Shorts plan: keep its windows and "
+                "meta (meta.strategy must stay on each piece, it feeds the learner), write real titles/hooks/captions, "
+                "drop or adjust a piece only if it breaks a lesson, add long-form/carousels as usual. Do not re-plan the "
+                "Shorts from scratch. ")
+    except Exception as e:  # noqa: BLE001
+        print(f"fastedit skipped: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
 def run(job: dict) -> dict:
     """Blocking. Returns {"ok", "result", "cost_usd", "seconds", "log_tail"}; never raises."""
     t0 = time.time()
@@ -187,7 +227,7 @@ def run(job: dict) -> dict:
         if problem:
             return {"ok": False, "error": problem, "seconds": 0}
     model = env.get("ANTHROPIC_MODEL") if fallback else os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
-    cmd = ["claude", "-p", prompt_for(job), "--output-format", "json",
+    cmd = ["claude", "-p", fast_slate(job, work_dir) + prompt_for(job), "--output-format", "json",
            "--model", model,
            *([] if fallback else ["--effort", (os.environ.get("CLAUDE_REFIX_EFFORT", "low") if job["kind"] == "refix"
                                               else os.environ.get("CLAUDE_EFFORT", "medium"))]),   # plan medium, refix low
