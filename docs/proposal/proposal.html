@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Creator OS Proposal</title>
+<style>
+@page { size: A4; margin: 0; }
+:root { --ink:#0b0b0c; --panel:#151517; --line:#2a2a2e; --y:#ffd400; --txt:#ececec; --mute:#9a9aa2; }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--ink); color:var(--txt); font:11pt/1.5 "Segoe UI", Inter, Arial, sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.page { width:210mm; min-height:297mm; padding:18mm 16mm; page-break-after:always; position:relative; background:var(--ink); }
+.page:last-child { page-break-after:auto; }
+h1 { font-size:44pt; line-height:1.02; margin:0 0 8mm; letter-spacing:-1px; }
+h2 { font-size:22pt; margin:0 0 5mm; }
+h2 small { display:block; font-size:9pt; color:var(--y); letter-spacing:3px; text-transform:uppercase; margin-bottom:2mm; }
+h3 { font-size:12pt; margin:5mm 0 2mm; color:var(--y); }
+p { margin:0 0 3mm; } .mute { color:var(--mute); } .y { color:var(--y); }
+.bar { height:3px; width:40mm; background:var(--y); margin:6mm 0; }
+.cover { display:flex; flex-direction:column; justify-content:space-between; }
+.tag { display:inline-block; border:1px solid var(--y); color:var(--y); padding:1mm 3mm; border-radius:20px; font-size:9pt; letter-spacing:2px; text-transform:uppercase; }
+.grid { display:grid; gap:4mm; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:repeat(3,1fr); } .g4 { grid-template-columns:repeat(4,1fr); }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:3mm; padding:4mm; }
+.kpi b { display:block; font-size:22pt; color:var(--y); line-height:1.1; } .kpi span { font-size:9pt; color:var(--mute); }
+img.dia { width:100%; border:1px solid var(--line); border-radius:3mm; margin:3mm 0; }
+table { width:100%; border-collapse:collapse; font-size:9.5pt; margin:2mm 0 4mm; }
+th, td { text-align:left; padding:2mm 2.5mm; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--y); font-weight:600; font-size:8.5pt; text-transform:uppercase; letter-spacing:1px; }
+.price { border-top:3px solid var(--y); } .price b.amt { font-size:20pt; color:var(--txt); } .price.hot { background:var(--y); color:var(--ink); } .price.hot b.amt, .price.hot h3 { color:var(--ink); }
+ul { margin:0; padding-left:5mm; } li { margin-bottom:1mm; }
+.foot { position:absolute; bottom:8mm; left:16mm; right:16mm; font-size:8pt; color:var(--mute); display:flex; justify-content:space-between; }
+.src { font-size:8.5pt; color:var(--mute); } .src a { color:var(--mute); }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div><span class="tag">Proposal · December 2026</span></div>
+  <div>
+    <h1>Creator OS<br><span class="y">300 pieces a day.</span><br>One team. No agency.</h1>
+    <div class="bar"></div>
+    <p style="font-size:14pt;max-width:150mm">An AI content factory that turns raw footage, products and consented characters into approved, scheduled short-form video for every brand you run.</p>
+  </div>
+  <div class="grid g4">
+    <div class="card kpi"><b>~$0.25</b><span>compute per edited piece</span></div>
+    <div class="card kpi"><b>~4 min</b><span>median transcribe time</span></div>
+    <div class="card kpi"><b>300/day</b><span>target throughput at Scale</span></div>
+    <div class="card kpi"><b>97%+</b><span>cheaper than agency UGC per piece</span></div>
+  </div>
+</section>
+
+<section class="page">
+  <h2><small>01 · What it does</small>A factory, not a tool</h2>
+  <p>Drop footage in a Drive folder. Creator OS transcribes it on GPU, has Claude Opus plan the cuts, renders every piece, runs QA, writes captions and hooks per platform, and puts each piece in a swipe-to-approve queue. Approved pieces are scheduled through Postiz to TikTok, Instagram, YouTube, Facebook, X, LinkedIn and WhatsApp Status. Nothing is ever posted without a human yes.</p>
+  <img class="dia" src="diagrams/architecture.svg" alt="System architecture">
+  <div class="grid g3">
+    <div class="card"><h3>Multi-brand</h3><p class="mute">Each brand has its own inbox, voice, slots, formats and accounts. One dashboard runs them all.</p></div>
+    <div class="card"><h3>Learns what works</h3><p class="mute">Nightly insights score hooks, formats, lengths and post times against each account's own median, then suggest changes you approve.</p></div>
+    <div class="card"><h3>Your infrastructure</h3><p class="mute">Single-tenant: one VPS per client brand group. Your keys, your data, your accounts.</p></div>
+  </div>
+  <div class="foot"><span>Creator OS</span><span>2</span></div>
+</section>
+
+<section class="page">
+  <h2><small>02 · The pipeline</small>From raw video to scheduled post</h2>
+  <img class="dia" src="diagrams/pipeline.svg" alt="Pipeline flow">
+  <h3>Measured unit costs (production runs)</h3>
+  <table>
+    <tr><th>Step</th><th>Where it runs</th><th>Measured</th></tr>
+    <tr><td>Transcribe</td><td>RunPod serverless GPU</td><td>median ~4 min, ~$0.05 per source</td></tr>
+    <tr><td>Plan cuts + copy</td><td>Claude Opus (subscription) + OpenRouter copy writers</td><td>flat; ~$0.01–0.03 per piece in copy tokens</td></tr>
+    <tr><td>Render</td><td>RunPod serverless GPU</td><td>~$0.17 per piece</td></tr>
+    <tr><td>UGC refresh (re-cut a winner)</td><td>RunPod</td><td>~1 min per variant</td></tr>
+    <tr><td>Character LoRA training</td><td>RunPod pod, one-time per character</td><td>~$24 per character</td></tr>
+  </table>
+  <p class="mute">Every token, GPU second and voice character is metered live into <code>usage_events</code>, so the dashboard shows cost per posted piece and cost per 1k views, with WhatsApp alerts at 80% and 100% of budget.</p>
+  <h3>Throughput</h3>
+  <div class="grid g3">
+    <div class="card kpi"><b>~30/day</b><span>today, one brand, render-bound pipeline</span></div>
+    <div class="card kpi"><b>~100/day</b><span>parallel GPU workers + more brands</span></div>
+    <div class="card kpi"><b>300/day</b><span>~100 accounts × 3 posts, with WA Status + cloud phones</span></div>
+  </div>
+  <div class="foot"><span>Creator OS</span><span>3</span></div>
+</section>
+
+<section class="page">
+  <h2><small>03 · Character UGC</small>Your own creators, consented and on call</h2>
+  <p>Train a character once from consented reference photos (or design a fictional one), then generate talking UGC ads, product demos and reactions on demand. A consent gate blocks any face without a signed release or a fictional flag; public figures are refused; every output is tagged AI-generated for platform disclosure.</p>
+  <img class="dia" src="diagrams/ugc.svg" alt="Character UGC flow">
+  <div class="grid g2">
+    <div class="card"><h3>Two modes</h3><ul><li><b>One image:</b> a single product or persona photo becomes a talking video.</li><li><b>Saved character:</b> a trained LoRA keeps the same face across hundreds of ads.</li></ul></div>
+    <div class="card"><h3>Craft rules, not guesses</h3><p class="mute">Scripts follow a UGC rulebook built from teardowns of top-performing ads (hooks, framing, length, CTA). QA reads the same rules.</p></div>
+  </div>
+  <div class="foot"><span>Creator OS</span><span>4</span></div>
+</section>
+
+<section class="page">
+  <h2><small>04 · Security</small>Read it like a dashboard</h2>
+  <img class="dia" src="diagrams/security.svg" alt="Security layers">
+  <table>
+    <tr><th>Layer</th><th>What it stops</th></tr>
+    <tr><td>CrowdSec + AppSec at the edge</td><td>Scanners, brute force, known CVE probes; community blocklist, auto-ban</td></tr>
+    <tr><td>Prompt-injection guard</td><td>Hostile text arriving via WhatsApp commands, comments or regen requests</td></tr>
+    <tr><td>App controls</td><td>Revocable sessions, audit log of every approval and export, shared rate limits</td></tr>
+    <tr><td>Host integrity</td><td>Changes to code or <code>.env</code>, suspicious sshd/docker activity</td></tr>
+    <tr><td>CI gate on every PR</td><td>Leaked secrets (gitleaks), risky code (semgrep), vulnerable packages</td></tr>
+    <tr><td>Self-heal</td><td>Crashed containers, full disks, expiring certs, missed backups, each reported on WhatsApp</td></tr>
+  </table>
+  <div class="foot"><span>Creator OS</span><span>5</span></div>
+</section>
+
+<section class="page">
+  <h2><small>05 · Deploy</small>Live in a day</h2>
+  <img class="dia" src="diagrams/deploy.svg" alt="Deploy and onboarding">
+  <div class="grid g2">
+    <div class="card"><h3>One command install</h3><p class="mute"><code>install.sh</code> on a fresh Ubuntu VPS installs Docker, generates every internal secret and starts the stack.</p></div>
+    <div class="card"><h3>Guided connections</h3><p class="mute"><code>creatoros connect drive|runpod|postiz|whatsapp…</code> validates each key live. The in-app <b>/setup</b> checklist turns green as you go. Keys are typed in your terminal, never pasted into chat.</p></div>
+  </div>
+  <div class="foot"><span>Creator OS</span><span>6</span></div>
+</section>
+
+<section class="page">
+  <h2><small>06 · Market check</small>What the alternatives cost</h2>
+  <table>
+    <tr><th>Option</th><th>Published price</th><th>Effective per piece</th><th>What you still do yourself</th></tr>
+    <tr><td>Human UGC creators</td><td>$150–500 per video; marketplace median ~$154–175<sup>1</sup></td><td>$150–200</td><td>Briefing, chasing, editing variants, posting</td></tr>
+    <tr><td>Arcads</td><td>No public price; reviews cite ~$110/mo entry<sup>2</sup></td><td>~$11 per standard video<sup>2</sup></td><td>Scripts, editing, captions, scheduling</td></tr>
+    <tr><td>Creatify</td><td>$15–195/mo by credits (Nov 2026)<sup>3</sup></td><td>~$1–5 per ad</td><td>Strategy, approvals, multi-account posting</td></tr>
+    <tr><td>HeyGen</td><td>Creator $29/mo · Business $149/mo + $20/seat<sup>4</sup></td><td>credit-based</td><td>Everything outside the avatar video</td></tr>
+    <tr class="y"><td><b>Creator OS Growth</b></td><td><b>$1,500/mo</b></td><td><b>~$5 all-in</b></td><td>Swipe to approve</td></tr>
+  </table>
+  <p>Avatar tools sell <i>clips</i>. Creator OS sells the <i>whole loop</i>: intake, edit, UGC, copy, QA, approval, scheduling, analytics and learning, across every brand and account.</p>
+  <h3>ROI vs agency UGC</h3>
+  <div class="grid g3">
+    <div class="card kpi"><b>$45,000</b><span>300 agency UGC videos/mo at $150</span></div>
+    <div class="card kpi"><b>$1,500</b><span>Creator OS Growth, ~300 pieces/mo</span></div>
+    <div class="card kpi"><b>30×</b><span>more output per dollar; payback in the first week</span></div>
+  </div>
+  <p class="src"><sup>1</sup> <a href="https://influee.co/blog/ugc-price">Influee UGC rates 2026</a>; <a href="https://insense.pro/blog/ugc-creator-rates">Insense</a>; <a href="https://fueler.io/blog/ugc-creator-rates-in-the-us-pricing-guide">Fueler US guide</a>. <sup>2</sup> <a href="https://www.eesel.ai/en/blog/arcads-ai-pricing">eesel.ai Arcads pricing</a>; <a href="https://creatify.ai/blog/arcads-pricing-(2026)-plans-credits-and-what-you-ll-actually-pay">Creatify on Arcads</a> (Arcads publishes credits only). <sup>3</sup> <a href="https://www.zemith.com/en/learn/creatify-pricing">Zemith, checked creatify.ai/pricing 11 Nov 2026</a>. <sup>4</sup> <a href="https://www.heygen.com/pricing?currency=usd">heygen.com/pricing</a>. Third-party figures conflict in places; re-check vendor pages before quoting a client.</p>
+  <div class="foot"><span>Creator OS</span><span>7</span></div>
+</section>
+
+<section class="page">
+  <h2><small>07 · Packages</small>Priced per output, not per seat (USD)</h2>
+  <div class="grid g2">
+    <div class="card price"><h3>Starter</h3><b class="amt">$499</b><span class="mute"> /mo</span><ul><li>1 brand, ~60 pieces/mo</li><li>Drive intake, edit, copy, approve, schedule</li><li>Weekly insights digest</li></ul></div>
+    <div class="card price hot"><h3>Growth</h3><b class="amt">$1,500</b><span> /mo</span><ul><li>3 brands, ~300 pieces/mo</li><li>One-image UGC + 2 trained characters</li><li>Format library, recommendations</li><li>WhatsApp Status on 2 numbers</li></ul></div>
+    <div class="card price"><h3>Scale</h3><b class="amt">$4,000</b><span class="mute"> /mo</span><ul><li>10 brands, up to ~100 pieces/day</li><li>10 LoRA characters</li><li>30 cloud-phone accounts, 10 WA numbers</li><li>Priority GPU workers</li></ul></div>
+    <div class="card price"><h3>Agency / white-label</h3><b class="amt">from $10,000</b><span class="mute"> /mo + setup</span><ul><li>Up to 300 pieces/day across your clients</li><li>Your branding, your domain, your VPS</li><li>Dedicated onboarding and SLA</li></ul></div>
+  </div>
+  <h3>Add-ons</h3>
+  <table>
+    <tr><th>Add-on</th><th>Price</th></tr>
+    <tr><td>Extra trained character</td><td>$150 one-time</td></tr>
+    <tr><td>Extra WhatsApp Status number</td><td>$49 /mo</td></tr>
+    <tr><td>Extra cloud-phone account (device + proxy + warmup)</td><td>$79 /mo</td></tr>
+    <tr><td>Done-for-you onboarding (accounts, brand voice, first formats)</td><td>$1,500 one-time</td></tr>
+  </table>
+  <p class="mute">Gross margin at plan volume: compute ~$0.25 per piece plus ~$1 per UGC piece keeps Starter to Scale above 85% before hosting. Overage billed at $4 per extra piece.</p>
+  <div class="foot"><span>Creator OS</span><span>8</span></div>
+</section>
+
+<section class="page">
+  <h2><small>08 · Go to market</small>Who buys first, and how we reach them</h2>
+  <table>
+    <tr><th>Segment</th><th>Pain</th><th>Entry package</th><th>Channel</th></tr>
+    <tr><td>Retail and e-commerce</td><td>Need fresh product ads weekly; agency UGC too slow and costly</td><td>Growth</td><td>Before/after ad tests offered free for 1 week</td></tr>
+    <tr><td>UGC brands and DTC</td><td>Creative fatigue; want 50+ variants per product</td><td>Growth → Scale</td><td>Meta/TikTok ad communities, founder DMs with sample reels</td></tr>
+    <tr><td>Persona brands and creators</td><td>Long videos sit unchopped; inconsistent posting</td><td>Starter</td><td>Our own case study accounts (Dan Mejia: chopped long-form → daily Shorts)</td></tr>
+    <tr><td>Product companies / apps</td><td>Need demo + testimonial style video in many languages</td><td>Growth</td><td>Partnerships with app agencies</td></tr>
+    <tr><td>Marketing agencies</td><td>Margins squeezed by headcount</td><td>Agency / white-label</td><td>Referral share 20% year one</td></tr>
+  </table>
+  <h3>90-day plan</h3>
+  <div class="grid g3">
+    <div class="card"><h3>Days 1–30</h3><ul><li>3 design-partner brands at 50% off for public case studies</li><li>Publish cost-per-piece and view results</li></ul></div>
+    <div class="card"><h3>Days 31–60</h3><ul><li>Outbound to 200 DTC brands with a personalised 5-ad sample</li><li>Launch WhatsApp Status for retail</li></ul></div>
+    <div class="card"><h3>Days 61–90</h3><ul><li>Sign 2 agencies on white-label</li><li>Target 15 paying brands, ~$25k MRR</li></ul></div>
+  </div>
+  <h3>Roadmap</h3>
+  <p class="mute">Command Center 3D view and live cost meter → character LoRA UGC → insights and format library → WhatsApp notifications → security dashboard and one-click deploy → cloud phone farm for 300/day.</p>
+  <div class="foot"><span>Creator OS · Nothing is posted without approval. AI content is disclosed.</span><span>9</span></div>
+</section>
+
+</body>
+</html>

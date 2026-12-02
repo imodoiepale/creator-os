@@ -1,0 +1,177 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Character UGC flow",
+  "quality_profile": "showcase",
+  "viewBox": [
+   1160,
+   560
+  ]
+ },
+ "components": [
+  {
+   "id": "refs",
+   "type": "external",
+   "label": "Reference photos",
+   "sublabel": "Consented",
+   "pos": [
+    40,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "gate",
+   "type": "security",
+   "label": "Consent gate",
+   "sublabel": "No consent, no face",
+   "pos": [
+    240,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "cap",
+   "type": "backend",
+   "label": "Caption refs",
+   "sublabel": "Qwen3-VL",
+   "pos": [
+    440,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "train",
+   "type": "cloud",
+   "label": "LoRA train",
+   "sublabel": "RunPod pod ~$24",
+   "pos": [
+    640,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "lora",
+   "type": "database",
+   "label": "Character LoRA",
+   "sublabel": "R2 + volume",
+   "pos": [
+    840,
+    120
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "script",
+   "type": "backend",
+   "label": "UGC script",
+   "sublabel": "Opus + UGC rules",
+   "pos": [
+    240,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "gen",
+   "type": "cloud",
+   "label": "Generate",
+   "sublabel": "ComfyUI + LoRA",
+   "pos": [
+    440,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "voice",
+   "type": "backend",
+   "label": "Voice + captions",
+   "sublabel": "Fish, mux",
+   "pos": [
+    640,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  },
+  {
+   "id": "tag",
+   "type": "security",
+   "label": "AI-disclosed",
+   "sublabel": "Into QA + approve",
+   "pos": [
+    840,
+    360
+   ],
+   "size": [
+    150,
+    68
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "refs-gate",
+   "from": "refs",
+   "to": "gate"
+  },
+  {
+   "id": "gate-cap",
+   "from": "gate",
+   "to": "cap"
+  },
+  {
+   "id": "cap-train",
+   "from": "cap",
+   "to": "train"
+  },
+  {
+   "id": "train-lora",
+   "from": "train",
+   "to": "lora"
+  },
+  {
+   "id": "script-gen",
+   "from": "script",
+   "to": "gen"
+  },
+  {
+   "id": "gen-voice",
+   "from": "gen",
+   "to": "voice"
+  },
+  {
+   "id": "voice-tag",
+   "from": "voice",
+   "to": "tag"
+  }
+ ]
+}
