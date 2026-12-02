@@ -64,7 +64,7 @@ def run_as_agent(cmd: list[str], env: dict) -> list[str]:
 # ---------------------------------------------------------------- GPU job gate
 GPU_KINDS = {"transcribe", "render", "qa", "tts"}
 MAX_TIMEOUT_S = int(os.environ.get("MAX_JOB_TIMEOUT_S", "7200"))
-INPUT_PREFIXES = ("sources/", "pieces/", "storyblocks/", "assets/")
+INPUT_PREFIXES = ("sources/", "pieces/", "storyblocks/", "assets/", "kit/")  # kit/: brand render kits
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 ENV_DENY = re.compile(r"^(LD_|DYLD_|PYTHON(PATH|HOME|STARTUP)|NODE_OPTIONS|BASH_ENV|ENV|PATH|HOME|R2_|RUNPOD|AWS_)"
                       r"|KEY|SECRET|TOKEN|PASSWORD", re.I)
@@ -98,7 +98,7 @@ def validate_gpu_payload(row: dict, payload: dict) -> str | None:
         return "render job without a piece"
     for i in payload.get("inputs") or []:
         if not _key_ok(i.get("r2_key")) or not str(i["r2_key"]).startswith(INPUT_PREFIXES):
-            return f"input {i.get('r2_key')!r} is outside sources/, pieces/, storyblocks/, assets/"
+            return f"input {i.get('r2_key')!r} is outside sources/, pieces/, storyblocks/, assets/, kit/"
     outs = payload.get("outputs") or []
     for o in outs:
         k = o.get("r2_key")
