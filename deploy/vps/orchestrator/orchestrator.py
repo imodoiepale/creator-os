@@ -55,6 +55,7 @@ import tempfile
 import threading
 
 import characters
+import squeeze
 import claude_runner
 from agent_env import validate_gpu_payload
 import drive_out
@@ -450,6 +451,7 @@ class Orchestrator:
         self.last_eta = 0.0
         self.last_disk = 0.0   # source id -> when its R2 files were last seen
         self.p5 = characters.Lane(self)   # lora_train + ugc_gen (characters.py)
+        self.squeeze = squeeze.Squeeze(self)   # variants, then R2 cleanup (library/REPURPOSE_STRATEGY.md)
         self.recover()
         try:   # Storyblocks for the planner without its keys (localhost only; storyblocks_broker.py)
             import storyblocks_broker
@@ -1575,6 +1577,7 @@ class Orchestrator:
         self.collect_claude()
         self.start_claude()
         self.finish_sources()
+        self.squeeze.tick()
         self.postfix_pieces()
         self.copy_pieces()
         self.update_etas()
