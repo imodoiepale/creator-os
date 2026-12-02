@@ -54,7 +54,7 @@ def lesson_prompt(job: dict) -> str:
 
 
 BRAND_FORMATS = {"dan": {"dan", "shorts", "longform", "meditation", "book-doc", "vlog360", "carousel", "thumbnail"},
-                 "depthme": {"depthme", "carousel"}, "james": {"james"}}
+                 "depthme": {"depthme", "carousel"}, "james": {"james", "carousel"}}
 
 
 def lessons_for(brand: str) -> str:
@@ -102,7 +102,7 @@ def prompt_for(job: dict) -> str:
             return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']} BRAND=james. "
                     "This is James Epale's (EPALE) session, not Dan's: follow the skill's 'Brand james' section and the "
                     "james-shorts skill's Server mode with this skill's helper (recipe james-shorts, format 9x16, platforms "
-                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-1.tar.gz; "
+                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-2.tar.gz; "
                     "no screen recording -> the camera-only route). Read library/lessons/README.md and library/lessons/james/, "
                     "james/References/02-EDIT-BIBLE.md and 03-LOCKED-LAYOUT.md; never Dan's skills, lessons or assets. " +
                     (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. " if geo else "") +

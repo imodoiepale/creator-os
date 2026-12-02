@@ -4,7 +4,7 @@
     python3 build_plan.py --pair pair.json --words words.json --spans "0.5-7.75,9.92-12.85,..." \
         --focus focus.json --screen-kind phone --out plan.json \
         [--camera-graded graded.mp4] [--kit ../../Assets/james-kit] [--ui-terms "Settings,Private,DNS"] \
-        [--title "..."] [--no-music] [--hook-words 3]
+        [--title "..."] [--no-music] [--hook-words 3] [--style auto|studio|handheld]
 
 words.json: [{"text", "t"}] in camera seconds, or the transcript shape [{"s","e","t","w":[[s,e,word,p],...]}].
 spans: the camera-time pieces of the take that make the short, in order (jump cuts between them).
@@ -248,7 +248,8 @@ def main():
         "segments": [{"in": s["in"], "out": s["out"]} for s in segs],
         "shots": final, "captions": caps, "sfx": sorted(sfx, key=lambda x: x["t"]),
         "music": None if "--no-music" in a else {"file": "epale-cobalt-arp.wav", "db": -20},
-        "hook": {"flare": True}, "end_card": True, "out": "out/video.mp4", "thumb_at": 1.5,
+        # house look: auto = render_short detects tripod (studio: captions + graphics) vs handheld (no captions)
+        "style": arg(a, "--style", "auto"), "hook": {}, "end_card": True, "out": "out/video.mp4", "thumb_at": 1.5,
         "planned_s": round(total, 3),
     }
     out_path.write_text(json.dumps(plan, indent=1))

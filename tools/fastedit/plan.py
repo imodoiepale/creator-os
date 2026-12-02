@@ -24,8 +24,10 @@ CLOSE = re.compile(r"(so yeah|thank you|remember|that's why|that is why|the key 
 FILLER = re.compile(r"^(um+|uh+|erm|like|you know)$", re.I)
 OUTRO_S = 3.73
 # per-brand overrides of DEFAULTS["params"] (james-shorts: 20-60 s stretches, 2.6 s EPALE end card, 3-10 pieces)
-BRAND_PARAMS = {"james": {"win_min": 20, "win_max": 60, "dur_min": 20, "dur_max": 62.6, "outro_s": 2.6,
-                          "max_pieces": 10, "cut_gap": 0.6, "broll_n": 0}}
+BRAND_PARAMS = {"james": {"win_min": 20, "win_max": 150, "dur_min": 20, "dur_max": 152.6, "outro_s": 2.6,
+                          "max_pieces": 10, "cut_gap": 0.6, "broll_n": 0, "full_point": True}}
+# the point is not finished when the next line carries it on ("because...", "so then...", "which means...")
+CONT = re.compile(r"^(because|so|and|but|which|then|that's because|meaning|like|or)", re.I)
 UI = re.compile(r"\b(tap|click|open|press|select|scroll|type|swipe|settings|button|menu|app|screen|search|toggle|"
                 r"install|download|link|tab|chrome|extension|page|go to|here)\b", re.I)
 UI_BOTTOM = re.compile(r"\b(keyboard|save|send|done|bottom|submit)\b", re.I)
@@ -141,6 +143,9 @@ def plan(words, fr, W, brand="dan", paired=False, pair=None):
                 break
             if dur < P["win_min"] or not (sents[j][5] or sents[j][4] >= 1.0) or BAD_END.search(sents[j][2].strip(" .,?!")):
                 continue
+            if P.get("full_point") and (not sents[j][5] or (j + 1 < len(sents) and sents[j][4] < 1.2
+                                                            and CONT.match(sents[j + 1][2].strip()))):
+                continue   # james: the piece ends on a finished sentence, never mid-point
             body = sents[i:j + 1]
             text = " ".join(s[2] for s in body)
             if BANNED.search(text):
@@ -230,6 +235,9 @@ def piece(c, words, P, brand, pair=None):
             "meta": {"strategy": c["strategy"], "why": c["why"], "score": c["score"], "planner": "fastedit",
                      "spans": [[round(x, 2), round(y, 2)] for x, y in spans], "cuts": cuts, "broll": broll,
                      "params": params, "signals": {**c["sig"], "wpm": c["wpm"], "pause_share": c["pause_share"]},
+                     # james house look: studio (tripod: captions + point graphics) or handheld (no captions);
+                     # "auto" lets render_short detect it from the frames, James can override per piece
+                     **({"style": "auto"} if brand == "james" else {}),
                      "captions": "james" if brand == "james" else "monk" if c["sig"]["saffron"] >= 0.08 else "civilian-v5",
                      **({"lag_s": pair.get("lag_s", 0), "camera_spans": [[round(x, 2), round(y, 2)] for x, y in spans],
                          "layout": layout(words, a, b, pair.get("lag_s", 0))} if pair else {})}}
@@ -343,7 +351,7 @@ def check_james(words):
     and weights learned only from james rows."""
     ui = []
     for k in range(60):   # a how-to: every other sentence names something on screen
-        txt = "open settings and tap the extensions button" if k % 2 else "this one trick blocks every ad you see"
+        txt = "open settings and tap the extensions button." if k % 2 else "this one trick blocks every ad you see."
         t = k * 5.0
         ui += [(t + i * 0.4, t + i * 0.4 + 0.35, w) for i, w in enumerate(txt.split())]
     pair = {"ok": True, "lag_s": 2.5, "span": {"camera_in": 10.0, "camera_out": 280.0}}
@@ -351,12 +359,14 @@ def check_james(words):
                {"status": "rejected", "brand": "dan", "meta": {"strategy": "screen-split"}, "reject_reason": "no"}],
               defaults("james"))
     assert W["strategies"]["screen-split"]["approved"] == 1 and W["strategies"]["screen-split"]["rejected"] == 0, W
-    assert W["params"]["win_max"] == 60 and weights_path("james").name == "weights-james.json"
+    assert W["params"]["win_max"] == 150 and weights_path("james").name == "weights-james.json"
     pcs = plan(ui, [], W, "james", pair=pair)
     assert pcs and len(pcs) <= 10
     for p in pcs:
         m = p["meta"]
-        assert p["recipe"] == "james-shorts" and 20 <= p["duration_s"] <= 62.6, p["duration_s"]
+        assert p["meta"]["style"] == "auto"
+        assert p["caption"].rstrip()[-1:] in ".?!", p["caption"]   # full point: ends on a finished sentence
+        assert p["recipe"] == "james-shorts" and 20 <= p["duration_s"] <= 152.6, p["duration_s"]
         assert m["strategy"] == "screen-split" and m["layout"][0]["state"] == "face", m["layout"][:2]
         assert all(10.0 <= x["camera_in"] and x["camera_out"] <= 280.0 for x in m["layout"])
         assert all(abs(x["camera_in"] - x["screen_in"] - 2.5) < 1e-6 for x in m["layout"])
