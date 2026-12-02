@@ -239,3 +239,22 @@ async function onQaFailed(id: string) {
   const [p] = await q<{ title: string | null; brand: string; qa: { issues?: string[] } }>(`SELECT title, brand, qa FROM pieces WHERE id=$1`, [id]);
   await notify(`Carousel QA failed: "${p?.title || id}"\n${(p?.qa?.issues || []).slice(0, 4).join('\n')}\nFix it in the app: Create tab.`, { brand: p?.brand });
 }
+
+/** TikTok photo mode shows 9:16 and covers the bottom ~420 px (caption, buttons): each rendered 4:5/3:4 slide is
+ *  placed on a 1080x1920 canvas in its own background colour, top at y 150, so nothing sits under TikTok's UI.
+ *  Returns the storage keys pieces/<id>/tt-slide-<n>.png. */
+export async function tiktokSlides(pieceId: string, slides: Slides): Promise<string[]> {
+  const keys: string[] = [];
+  for (const s of slides.slides.slice(0, 10)) {
+    if (!s.png_key) continue;
+    const src = PNG.sync.read(await getObject(s.png_key));
+    const out = new PNG({ width: 1080, height: 1920 });
+    const [r, g, b] = [src.data[0], src.data[1], src.data[2]]; // the slide's own corner colour
+    for (let i = 0; i < out.data.length; i += 4) { out.data[i] = r; out.data[i + 1] = g; out.data[i + 2] = b; out.data[i + 3] = 255; }
+    PNG.bitblt(src, out, 0, 0, Math.min(src.width, 1080), Math.min(src.height, 1920 - 150), 0, 150);
+    const key = `pieces/${pieceId}/tt-slide-${s.n}.png`;
+    await putObject(key, PNG.sync.write(out), 'image/png');
+    keys.push(key);
+  }
+  return keys;
+}

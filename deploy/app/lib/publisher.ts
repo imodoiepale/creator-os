@@ -7,7 +7,7 @@ import {
 } from './postiz';
 import type { PostRef, Slides } from './types';
 import type { Brand } from './brands';
-import { renderCarousel, renderPlannedCarousels } from './carousel';
+import { renderCarousel, renderPlannedCarousels, tiktokSlides } from './carousel';
 import { maybeCollect } from './analytics';
 import { notify } from './notify';
 import { planDate } from './slots';
@@ -148,7 +148,7 @@ export function buildPosts(
     } else if (p === 'tiktok') {
       posts.push({
         integration: { id: i.id },
-        value: [{ content: clip(social, 2000), image: imgs }], // TikTok caption limit 2,000; images = photo mode
+        value: [{ content: clip(social, 2000), image: isCarousel ? ((media as { tt_slides?: Media[] }).tt_slides || imgs) : imgs }], // TikTok caption limit 2,000; images = photo mode
         settings: {
           __type: 'tiktok',
           title: clip((piece.hook || piece.title || '').trim(), 90),
@@ -279,6 +279,12 @@ async function publishOne(): Promise<boolean> {
           up.push(await uploadKey(sl.png_key, 'image/png', pz));
         }
         media.slides = up;
+        // TikTok gets the 9:16 safe-zone versions (photo mode covers the bottom of a 4:5 slide)
+        if (targets.some((t) => t.platform === 'tiktok')) {
+          const tt: Media[] = [];
+          for (const k of await tiktokSlides(piece.id, slides!)) tt.push(await uploadKey(k, 'image/png', pz));
+          (media as { tt_slides?: Media[] }).tt_slides = tt;
+        }
         await saveResult(job.id, { media });
       }
     } else if (!media.video) {
