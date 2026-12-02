@@ -1,5 +1,6 @@
-import { SESSION_COOKIE, SOLO_USER, sessionUser } from './auth';
-import { BRAND_IDS, BRANDS, isBrand, type Brand } from './brands';
+import { SESSION_COOKIE, sessionUser } from './auth';
+import { isBrand, type Brand } from './brands';
+import { brandsOf } from './team';
 
 // Which brands the signed-in person may see. brands.json lists each brand's `owners` (APP_USERS names);
 // APP_ADMINS (comma list) sees every brand; the single-password login sees every brand. A user who owns
@@ -9,11 +10,7 @@ import { BRAND_IDS, BRANDS, isBrand, type Brand } from './brands';
 export type Scope = Brand[];
 
 export function userBrands(user: string | null): Scope {
-  if (!user) return [];
-  if (user === SOLO_USER) return [...BRAND_IDS];
-  const admins = (process.env.APP_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (admins.includes(user)) return [...BRAND_IDS];
-  return BRAND_IDS.filter((b) => (BRANDS[b].owners || []).map((o) => o.toLowerCase()).includes(user));
+  return brandsOf(user);
 }
 
 function cookie(req: Request, name: string): string | undefined {
@@ -44,6 +41,11 @@ export function ownBrand(req: Request, brand: unknown): Brand | null {
  */
 export async function forbidden(req: Request, kind: 'piece' | 'source', id: string): Promise<Response | null> {
   const { q } = await import('./db');
-  const [r] = await q<{ brand: string }>(`SELECT brand FROM ${kind === 'piece' ? 'pieces' : 'sources'} WHERE id::text = $1`, [id]);
+  let [r] = await q<{ brand: string }>(`SELECT brand FROM ${kind === 'piece' ? 'pieces' : 'sources'} WHERE id::text = $1`, [id]);
+  // an upload in progress has no sources row until 'complete': check the brand it was started for
+  if (!r && kind === 'source') {
+    const b = (await import('./uploads')).uploadBrand(id);
+    if (b) r = { brand: b };
+  }
   return r && scope(req).includes(r.brand) ? null : Response.json({ error: 'not found' }, { status: 404 });
 }

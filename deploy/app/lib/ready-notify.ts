@@ -2,7 +2,7 @@ import { brandName } from './brands';
 import { q } from './db';
 import { alertReady } from './push';
 import { notify } from './notify';
-import { BRANDS, DEFAULT_BRAND, type Brand } from './brands';
+import { BRAND_IDS, BRANDS, DEFAULT_BRAND, type Brand } from './brands';
 
 // Watches for pieces that became ready (GPU renders, app-rendered carousels) and alerts once per batch:
 //  - a source whose last open piece just finished -> "Batch ready: <source> · N to review"
@@ -57,7 +57,7 @@ export async function checkReady(): Promise<void> {
       wa = await notify(`✅ ${title}
 ${body}
 
-${list}`, { dedupeKey: `${key}:wa` });
+${list}`, { dedupeKey: `${key}:wa`, brand: info.brand });
     }
     console.log(`[ready] ${title} (${info.title}) -> push ${r.push}${wa ? ', whatsapp' : ''}`);
   }
@@ -92,18 +92,28 @@ export async function dailySummary(now = new Date()): Promise<boolean> {
     .format(now).split(', ');
   if (Number(h) < hour || gd.__danDaily === d) return false;
   gd.__danDaily = d;
-  const [c] = await q<{ waiting: number; scheduled: number; posted: number }>(
-    `SELECT count(*) FILTER (WHERE status='ready')::int AS waiting,
-            count(*) FILTER (WHERE status IN ('approved','scheduled'))::int AS scheduled,
-            count(*) FILTER (WHERE status='posted' AND updated_at > now() - interval '24 hours')::int AS posted
-     FROM pieces`);
-  const text = [
-    `☀️ Creator OS daily summary (${d})`,
-    `${c.waiting} waiting for review · ${c.scheduled} scheduled · ${c.posted} posted in the last 24 h`,
-    '', `*Waiting for review*`, await pieceLines(`p.status = 'ready'`, [], 15),
-    '', `*Scheduled*`, await pieceLines(`p.status IN ('approved','scheduled')`, [], 10),
-    '', `*Posted (24 h)*`, await pieceLines(`p.status = 'posted' AND p.updated_at > now() - interval '24 hours'`, [], 10),
-    '', `Open the app: ${base()}/home`,
-  ].join('\n');
-  return notify(text, { dedupeKey: `daily:${d}`, dedupeMin: 20 * 60 });
+  // one summary per brand, into that brand's own group
+  let any = false;
+  for (const brand of BRAND_IDS) {
+    const [c] = await q<{ waiting: number; scheduled: number; posted: number; editor: number }>(
+      `SELECT count(*) FILTER (WHERE status='ready')::int AS waiting,
+              count(*) FILTER (WHERE status IN ('approved','scheduled'))::int AS scheduled,
+              count(*) FILTER (WHERE status='posted' AND updated_at > now() - interval '24 hours')::int AS posted,
+              count(*) FILTER (WHERE status='rejected' AND editor_state='pending')::int AS editor
+       FROM pieces WHERE brand = $1`, [brand]);
+    if (!c.waiting && !c.scheduled && !c.posted && !c.editor) continue;
+    const b = `p.brand = $1 AND `;
+    const text = [
+      `☀️ ${BRANDS[brand].name} daily summary (${d})`,
+      `${c.waiting} waiting for review · ${c.editor} with the editor · ${c.scheduled} scheduled · ${c.posted} posted in the last 24 h`,
+      '', `*Waiting for review*`, await pieceLines(`${b}p.status = 'ready'`, [brand], 15),
+      ...(c.editor ? ['', `*With the editor*`, await pieceLines(`${b}p.status = 'rejected' AND p.editor_state = 'pending'`, [brand], 10)] : []),
+      '', `*Scheduled*`, await pieceLines(`${b}p.status IN ('approved','scheduled')`, [brand], 10),
+      '', `*Posted (24 h)*`, await pieceLines(`${b}p.status = 'posted' AND p.updated_at > now() - interval '24 hours'`, [brand], 10),
+      '', `Open the app: ${base()}/home`,
+    ].join('\n');
+    any = (await notify(text, { dedupeKey: `daily:${d}`, dedupeMin: 20 * 60, brand })) || any;
+  }
+  return any;
+
 }

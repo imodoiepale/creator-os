@@ -4,7 +4,7 @@ import type { Piece } from '@/lib/types';
 import { api } from './api';
 import { useReview, type Hooks } from './review';
 import { IconComment, IconHeart, IconSound, IconX } from './Icons';
-import { safePlay, useSound } from './VideoPlayer';
+import { Scrubber, safePlay, useSound } from './VideoPlayer';
 
 // One story = every ready piece of one creator (UGC folder) or one source, Instagram-style:
 // progress bars, tap right/left = next/previous, swipe down or ✕ = close, ♥ / 💬 / ✕ act on the shown piece.
@@ -70,6 +70,7 @@ export function StoryViewer({ story, title, brand, onClose }: { story: string; t
             onTimeUpdate={(e) => setProg(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
             onEnded={next} />
         ) : p.thumb_url ? <img src={p.thumb_url} alt="" /> : <div className="sv-empty">No preview</div>}
+        {p?.video_url ? <Scrubber video={v} className="scrub sv-scrub" /> : null}
         <button className="sv-tap left" aria-label="Previous" onClick={() => setI((x) => Math.max(0, x - 1))} />
         <button className="sv-tap right" aria-label="Next" onClick={next} />
       </div>

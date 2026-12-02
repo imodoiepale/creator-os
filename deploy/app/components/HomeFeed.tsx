@@ -8,6 +8,7 @@ import { PostCard } from './PostCard';
 import { AppHeader } from './AppHeader';
 import { DailySlates } from './DailySlate';
 import { StoryViewer } from './StoryViewer';
+import { brandsWith, useMe } from './me';
 
 type F = 'all' | '9x16' | '16x9' | '4x5';
 const SRC_KEY = 'dan.source';
@@ -17,6 +18,7 @@ export function HomeFeed() {
   const nav = useNav();
   const review = useReview();
   const { stats, brand } = review;
+  const me = useMe();
   const [f, setF] = useState<F>(((nav.homeFilter as F) || 'all'));
   const [source, setSource] = useState<string | null>(null);
   const [pieces, setPieces] = useState<Piece[] | null>(null);
@@ -107,6 +109,11 @@ export function HomeFeed() {
 
       {viewing && <StoryViewer story={viewing.id} title={viewing.title} brand={brand} onClose={() => { setViewing(null); load(); }} />}
 
+      {brandsWith(me, 'editor', brand).length > 0 && (
+        <button className="editor-banner" onClick={() => nav.push({ kind: 'inbox' })}>
+          {brandsWith(me, 'owner', brand).length ? 'Editor inbox: rejected pieces waiting for your fix notes →' : 'You are the editor here: open your Editor inbox for rejected pieces →'}
+        </button>
+      )}
       <DailySlates daily={stats?.daily} />
 
       <div className="chips-row" role="tablist">

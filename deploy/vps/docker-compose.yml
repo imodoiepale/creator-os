@@ -297,6 +297,7 @@ services:
       WA_INSTANCE: ${WA_INSTANCE:-dan-autopilot}
       WA_BRIDGE_TOKEN: ${WA_BRIDGE_TOKEN:?set WA_BRIDGE_TOKEN in deploy/.env}
       WA_ALERT_JIDS: ${WA_ALERT_JIDS:-}
+      WA_BRAND_JIDS: ${WA_BRAND_JIDS:-}
       WA_ALLOWED_CHATS: ${WA_ALLOWED_CHATS:-}
       WA_ALLOWED_SENDERS: ${WA_ALLOWED_SENDERS:-}
       WA_TRIGGER: ${WA_TRIGGER:-hermes}

@@ -235,3 +235,25 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
   `executionTime + delayTime` x `GPU_PRICE_PER_S`, est) and the TTS characters a render job voiced (`FISH_USD_PER_CHAR`,
   `ELEVENLABS_USD_PER_CHAR`, est). App: `lib/usage.ts recordUsage()` in the Anthropic drafter and Hermes chat/regen.
   Budgets are daily USD per provider in `usage_budgets`; the meter and alerts colour at 80 % and 100 %.
+
+## CPU offload: what runs on the VPS vs the GPU worker (added)
+
+Rule: a CPU step moves to the RunPod worker only when (a) it is heavy on 2 vCPUs (> ~60 s) AND gains from the GPU
+(NVENC encode, whisper on CUDA, decode), and (b) the round trip is cheaper than the VPS run. A cold start measured
+~9 min of queue wait (renders, Nov 30 - Dec 2), so a step that takes ~1-2 min on the VPS only goes to a worker that
+is already warm (`/health` workers.idle >= 1, billed until its idle timeout anyway). Every offloaded step keeps its
+VPS path as the fallback. Nothing here needs a new image: offloads ride the existing `render` kind with an entry.
+
+| Step | VPS time (measured Dec 2, 82 s 1080x1920 Short) | Where |
+|---|---|---|
+| transcribe | n/a | GPU (built-in kind, already; avg 148 s incl. download) |
+| postfix, audio-only (loudness) | ~46 s (32 s fix + 14 s re-measure), video stream copied | VPS (no encode to speed up) |
+| postfix, video re-encode (bitrate) | ~100 s (70 s libx264 + loudnorm pass + re-measure) | warm GPU (NVENC), else VPS |
+| james-intake `pair.py` | audio decode + numpy cross-correlation, CPU-only maths | VPS |
+| fastedit frame sampling | keyframes only, tiny frames, one ffmpeg pass | VPS |
+| refix | a Claude job (thinking, not encoding) | VPS (its render is already GPU) |
+
+Postfix on the GPU: `postfix_encode.gpu_job()` writes a bundle (`postfix.sh` + `postfix_encode.py`), inputs
+`pieces/<id>/video.mp4`, outputs `pieces/<id>/postfix/{video.mp4,qa.json}`; the orchestrator copies the video over
+`video.mp4` only when it passes, meters the seconds as usage kind `postfix`, and stores `where`/`wall_s` in
+`pieces.qa.postfix`. `POSTFIX_GPU=0` turns the offload off. Self-check: `python3 postfix_encode.py`.

@@ -67,7 +67,9 @@ export const verifySession = (token: string | undefined | null): boolean => pars
 export async function checkPassword(password: string, username = ''): Promise<boolean> {
   if (!password) return false;
   const list = users();
-  const hash = list.size ? list.get(username.trim().toLowerCase()) : process.env.APP_PASSWORD_HASH;
+  const name = username.trim().toLowerCase();
+  // team logins made in the app (lib/team.ts app_users) come after APP_USERS
+  const hash = list.size ? list.get(name) || (await (await import('./team')).dbHash(name)) : process.env.APP_PASSWORD_HASH;
   if (!hash) return false;
   const bcrypt = (await import('bcryptjs')).default;
   return bcrypt.compare(password, hash);

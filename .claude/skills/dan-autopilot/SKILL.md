@@ -102,7 +102,7 @@ paired them with `james-intake` (`pair.lag_s`: screen_t = camera_t - lag_s; `pai
   run `build_plan.py` without `--focus` (every shot becomes `face`), and call `make_bundle.py`
   without `--screen-source`. Then `submit-bundle` as usual. Download the camera (and the screen, if any) with
   `python3 $H get --key <original_key> --out <work>/camera.<ext>`; whisper words come from `transcript.json`.
-- Kit: `--kit-key kit/james-kit-1.tar.gz` (staged by `deploy/vps/stage_james_kit.sh`). `submit-bundle`
+- Kit: `--kit-key kit/james-kit-2.tar.gz` (staged by `deploy/vps/stage_james_kit.sh`). `submit-bundle`
   refuses a `james-shorts` bundle whose `render.sh` is not make_bundle's (`python3 render_short.py plan.json`)
   or has no `in/kit.tar.gz` input.
 

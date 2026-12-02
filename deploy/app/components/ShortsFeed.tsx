@@ -5,7 +5,7 @@ import { fmtDur } from './api';
 import { PullUp, SwipeCard } from './SwipeCard';
 import { AnimatePresence, m } from 'motion/react';
 import { IconComment, IconHeart, IconSend, IconSound, IconX } from './Icons';
-import { safePlay, useExclusive, useSound } from './VideoPlayer';
+import { Scrubber, safePlay, useExclusive, useSound } from './VideoPlayer';
 import { useReview } from './review';
 import { BrandAvatar } from './BrandAvatar';
 import { BRANDS } from '@/lib/brands';
@@ -174,7 +174,8 @@ function ShortVideo({ piece, active, near, preload, muted, onTap }: { piece: Pie
       ) : (
         piece.thumb_url && <img className="vid" src={piece.thumb_url} alt="" />
       )}
-      <div className="progress"><div ref={bar} className="progress-bar" /></div>
+      <div className="progress" hidden><div ref={bar} className="progress-bar" /></div>
+      {near ? <Scrubber video={v} /> : null}
     </div>
   );
 }

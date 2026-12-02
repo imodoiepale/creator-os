@@ -53,6 +53,9 @@ export function extOf(filename: string, type: string): string {
 
 export class UploadRefused extends Error {}
 
+/** brand of an upload still in progress (no sources row yet), for the brand-scope guard */
+export const uploadBrand = (id: string): Brand | null => ups().get(id)?.brand ?? null;
+
 function openUpload(id: string): Up {
   const up = ups().get(id);
   if (!up || Date.now() - up.created > TTL_MS) {

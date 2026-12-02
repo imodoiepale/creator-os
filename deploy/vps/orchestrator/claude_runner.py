@@ -54,7 +54,7 @@ def lesson_prompt(job: dict) -> str:
 
 
 BRAND_FORMATS = {"dan": {"dan", "shorts", "longform", "meditation", "book-doc", "vlog360", "carousel", "thumbnail"},
-                 "depthme": {"depthme", "carousel"}, "james": {"james"}}
+                 "depthme": {"depthme", "carousel"}, "james": {"james", "carousel"}}
 
 
 def lessons_for(brand: str) -> str:
@@ -102,7 +102,7 @@ def prompt_for(job: dict) -> str:
             return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']} BRAND=james. "
                     "This is James Epale's (EPALE) session, not Dan's: follow the skill's 'Brand james' section and the "
                     "james-shorts skill's Server mode with this skill's helper (recipe james-shorts, format 9x16, platforms "
-                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-1.tar.gz; "
+                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-2.tar.gz; "
                     "no screen recording -> the camera-only route). Read library/lessons/README.md and library/lessons/james/, "
                     "james/References/02-EDIT-BIBLE.md and 03-LOCKED-LAYOUT.md; never Dan's skills, lessons or assets. " +
                     (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. " if geo else "") +
@@ -118,6 +118,16 @@ def prompt_for(job: dict) -> str:
                 "smoke-tests any edited file and runs submit-bundle), and wait for all of them. Let the skill's Python "
                 "scripts do the measuring and cutting; you decide and pass inputs. End with the single JSON line the "
                 "skill asks for.")
+    vof = (job["payload"] or {}).get("variant_of")
+    if vof:   # squeeze.py variant: a new piece built from its parent's bundle, not a re-plan
+        return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
+                f"SOURCE_ID={job['source_id']} REASON=variant. This piece is a cheap VARIANT of piece {vof}. FIRST run: "
+                f"python3 {HELPER_REL} last-bundle --piece {vof} --out $DAN_WORK_DIR/b (for a 16x9 variant build a "
+                "fresh bundle with the named recipe's server-mode builder instead). In b/job.json delete job_id and "
+                "outputs (they belong to the parent). Change ONLY what the piece's fix_note says (spans / hook / no "
+                "outro), keep everything else, smoke-test the changed file, then submit-bundle --piece "
+                f"{job['piece_id']} --dir $DAN_WORK_DIR/b. Fix note: {job['payload'].get('fix_note', '')} "
+                "End with the single JSON line the skill asks for.")
     return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
             f"FIRST run: python3 {HELPER_REL} last-bundle --piece {job['piece_id']} --out $DAN_WORK_DIR/b . That is the plan "
             "that already exists: keep it. Change ONLY what the failure / fix note names (the log tail shows the exact "
@@ -164,6 +174,62 @@ def job_env(job: dict, work_dir: Path) -> dict:
 from common import claude_usage  # noqa: E402
 
 
+def fast_slate(job: dict, work_dir: Path) -> str:
+    """tools/fastedit (library/FAST_EDIT_STRATEGIES.md): learn weights from swiped pieces, draft the Shorts slate in
+    seconds from the transcript, and hand it to Claude as the plan. Footage plans of every brand (james: windows from
+    the camera transcript inside the pair's shared span, screen/camera layout per piece); FASTEDIT=0 turns it off.
+    Never fails the job: any error just means Claude plans from scratch as before."""
+    p = job.get("payload") or {}
+    if job["kind"] != "plan" or p.get("skill") or os.environ.get("FASTEDIT", "1") == "0":
+        return ""
+    try:
+        import importlib.util
+        import shutil
+        from common import Storage, connect
+        spec = importlib.util.spec_from_file_location("fastedit", Path(ENGINE, "tools/fastedit/plan.py"))
+        fe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fe)
+        with connect() as db:
+            src = db.execute("SELECT brand, pair FROM sources WHERE id=%s", (job["source_id"],)).fetchone() or {}
+            brand = src.get("brand") or p.get("brand") or "dan"
+            rows = db.execute("SELECT status, meta, reject_reason, fix_note, brand FROM pieces "
+                              "WHERE format='9x16' AND brand=%s", (brand,)).fetchall()
+        seed = fe.weights_path(brand)
+        # /engine is re-synced; learned weights live in /work, one file per brand (weights.json / weights-<brand>.json)
+        fe.WEIGHTS = Path(WORK, "fastedit-weights.json")
+        w = fe.weights_path(brand)
+        if not w.exists() and seed.exists():
+            shutil.copy(seed, w)
+        W = fe.learn([dict(r) for r in rows], fe.load_weights(brand), brand)
+        w.write_text(json.dumps(W, indent=1) + "\n")
+        t = work_dir / "transcript.json"
+        st = Storage()
+        key = f"sources/{job['source_id']}/transcript.json"
+        if st.local:
+            shutil.copy(st._p(key), t)
+        else:
+            st.s3.download_file(st.bucket, key, str(t))
+        pair = src.get("pair") if brand == "james" else None
+        pcs = fe.plan(fe.load_words(t), [], W, brand, pair=pair)
+        if not pcs:
+            return ""
+        (work_dir / "fast_slate.json").write_text(json.dumps(pcs, indent=1))
+        if brand == "james":
+            return (f"FAST DRAFT: tools/fastedit already drafted {len(pcs)} James shorts at $DAN_WORK_DIR/fast_slate.json "
+                    "(camera-time windows meta.camera_spans, meta.lag_s, and meta.layout: face / split_top / split_bottom / "
+                    "screen per stretch with screen times). Use them as the pieces: pass meta.camera_spans as build_plan.py "
+                    "--spans, check the layout against screen_focus.py and fix any wrong state, keep meta (meta.strategy "
+                    "feeds the learner), write James' titles/hooks/captions. Do not re-pick the stretches from scratch. ")
+        return (f"FAST DRAFT: tools/fastedit already drafted {len(pcs)} Shorts at $DAN_WORK_DIR/fast_slate.json "
+                "(windows, spans, cuts, B-roll spots, meta.strategy). Use it as the Shorts plan: keep its windows and "
+                "meta (meta.strategy must stay on each piece, it feeds the learner), write real titles/hooks/captions, "
+                "drop or adjust a piece only if it breaks a lesson, add long-form/carousels as usual. Do not re-plan the "
+                "Shorts from scratch. ")
+    except Exception as e:  # noqa: BLE001
+        print(f"fastedit skipped: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
 def run(job: dict) -> dict:
     """Blocking. Returns {"ok", "result", "cost_usd", "seconds", "log_tail"}; never raises."""
     t0 = time.time()
@@ -187,7 +253,7 @@ def run(job: dict) -> dict:
         if problem:
             return {"ok": False, "error": problem, "seconds": 0}
     model = env.get("ANTHROPIC_MODEL") if fallback else os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
-    cmd = ["claude", "-p", prompt_for(job), "--output-format", "json",
+    cmd = ["claude", "-p", fast_slate(job, work_dir) + prompt_for(job), "--output-format", "json",
            "--model", model,
            *([] if fallback else ["--effort", (os.environ.get("CLAUDE_REFIX_EFFORT", "low") if job["kind"] == "refix"
                                               else os.environ.get("CLAUDE_EFFORT", "medium"))]),   # plan medium, refix low
