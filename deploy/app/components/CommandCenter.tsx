@@ -23,7 +23,7 @@ import { envAt, type EnvPick } from './world/env';
 const World3D = dynamic(() => import('./world/World3D'), { ssr: false, loading: () => <div className="cc-world cc-loading">Building the world…</div> });
 
 type View = 'conveyor' | 'world' | 'table';
-const VIEWS: { id: View; label: string }[] = [{ id: 'conveyor', label: 'Conveyor' }, { id: 'world', label: '3D World' }, { id: 'table', label: 'Table' }];
+const VIEWS: { id: View; label: string }[] = [{ id: 'world', label: '3D World' }, { id: 'conveyor', label: 'Conveyor' }, { id: 'table', label: 'Table' }];
 const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
 
 function hasWebGL(): boolean {
@@ -47,7 +47,7 @@ export function CommandCenter({ active }: { active: boolean }) {
   const unread = useWorld((s) => s.unread);
   const connected = useWorld((s) => s.connected);
   const [err, setErr] = useState<string | null>(null);
-  const [view, setView] = useState<View>('conveyor');
+  const [view, setView] = useState<View>('world') // 3D first: it is the Live view people come for; the conveyor and table stay one tap away;
   const [d, setD] = useState<string | null>(null);
   const [bell, setBell] = useState(false);
   const [reduced, setReduced] = useState(false);
