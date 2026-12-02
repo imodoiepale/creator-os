@@ -406,7 +406,7 @@ services:
     networks: [postiz]
 
   temporal-elasticsearch:
-    image: elasticsearch:7.17.27
+    image: elasticsearch:9.5.5
     <<: [*restart, *logging]
     environment:
       - cluster.routing.allocation.disk.threshold_enabled=true
