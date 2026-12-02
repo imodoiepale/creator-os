@@ -1,0 +1,40 @@
+{
+ "strategies": {
+  "hook-first": {
+   "weight": 1.0,
+   "approved": 0,
+   "rejected": 0
+  },
+  "talking-head-hold": {
+   "weight": 1.0,
+   "approved": 0,
+   "rejected": 0
+  },
+  "broll-on-silence": {
+   "weight": 1.0,
+   "approved": 0,
+   "rejected": 0
+  },
+  "walk-and-talk": {
+   "weight": 1.0,
+   "approved": 0,
+   "rejected": 0
+  },
+  "screen-split": {
+   "weight": 1.0,
+   "approved": 0,
+   "rejected": 0
+  }
+ },
+ "params": {
+  "win_min": 70,
+  "win_max": 100,
+  "cut_gap": 0.8,
+  "max_pieces": 30,
+  "min_score": 1.5,
+  "hook_w": 1.0,
+  "broll_n": 2
+ },
+ "updated": "2026-12-02T10:25:17Z",
+ "seen": 3
+}
