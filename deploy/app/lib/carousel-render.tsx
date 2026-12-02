@@ -128,14 +128,13 @@ function Bg({ o, t, w, h }: { o: RenderOpts; t: Theme; w: number; h: number }) {
   // shadows), DepthMe cool (violet-blue). Soft-light tint + slight desaturating darken + an edge vignette
   // that keeps the eye on the centre and the corners (counter, handle) legible.
   const fill = { position: 'absolute' as const, top: 0, left: 0, width: w, height: h, display: 'flex' };
-  const tint = t.id === 'depthme' ? 'rgba(70,60,180,0.30)' : 'rgba(255,150,60,0.22)';
+  const tint = t.id === 'depthme' ? 'rgba(70,60,180,0.30)' : 'rgba(255,160,70,0.28)';
   return o.image ? (
     <div style={{ ...fill }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={o.image} width={w} height={h} style={{ ...fill, objectFit: 'cover' }} />
       <div style={{ ...fill, background: tint, mixBlendMode: 'soft-light' }} />
-      <div style={{ ...fill, background: `rgba(${t.shade},0.12)` }} />
-      <div style={{ ...fill, backgroundImage: `radial-gradient(circle at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%)` }} />
+      <div style={{ ...fill, backgroundImage: `radial-gradient(circle at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.38) 100%)` }} />
     </div>
   ) : (
     <div style={{ position: 'absolute', top: 0, left: 0, width: w, height: h, display: 'flex', backgroundImage: t.glow }} />
