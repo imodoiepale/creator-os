@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { checkPassword, SESSION_COOKIE, SESSION_DAYS, signSession } from '@/lib/auth';
+import { checkPassword, SESSION_COOKIE, SESSION_DAYS, signSession, SOLO_USER, users } from '@/lib/auth';
 import { audit } from '@/lib/audit';
 import { createSession } from '@/lib/sessions';
 import { BodyTooLarge, clientIp, rateClear, rateCount, rateLimit, readJsonLimited, sameOrigin } from '@/lib/security';
@@ -40,6 +40,6 @@ export async function POST(req: Request) {
   await audit('login_ok', { actor: username || 'owner', ip, target: sid.slice(0, 8) });
   const res = NextResponse.json({ ok: true });
   const secure = (req.headers.get('x-forwarded-proto') || new URL(req.url).protocol.replace(':', '')) === 'https';
-  res.cookies.set(SESSION_COOKIE, signSession(sid), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_DAYS * 86400 });
+  res.cookies.set(SESSION_COOKIE, signSession(sid, users().size ? username : SOLO_USER), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_DAYS * 86400 });
   return res;
 }

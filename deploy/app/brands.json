@@ -12,7 +12,10 @@
     ],
     "postizCustomer": "Dan Mejia",
     "voice": "Dan Mejia: a former monk who travels and teaches meditation and Buddhist psychology in plain, warm, direct words. No hype, no emojis spam (one at most), no clickbait lies; curiosity and a clear promise.",
-    "fishVoiceId": "a9a2840a820b499d8ac74a8d2bea5591"
+    "fishVoiceId": "a9a2840a820b499d8ac74a8d2bea5591",
+    "owners": [
+      "danmejia"
+    ]
   },
   {
     "id": "depthme",
@@ -26,7 +29,10 @@
     ],
     "postizCustomer": "DepthMe",
     "drafterNote": "This carousel is for the DepthMe brand account ({handle}), not Dan's personal account. DepthMe is Dan Mejia's meditation and inner-work app and the home of his book \"Your Perception Is F*cking Up Your Life\". Write as the brand (\"we\" / \"DepthMe\"), quoting Dan where useful. Show what the reader gains (calmer mind, seeing their perception clearly, a daily practice) and how the app or the book helps, concretely, without hype or medical claims. The CTA can point to the app or the book (link in bio).",
-    "voice": "DepthMe (@depthme.app): a self-reflection app (morning intentions, night reflections, shadow work, a journal, affirmations played back in your own voice). Calm, intimate, second person. No health claims, no invented numbers or reviews."
+    "voice": "DepthMe (@depthme.app): a self-reflection app (morning intentions, night reflections, shadow work, a journal, affirmations played back in your own voice). Calm, intimate, second person. No health claims, no invented numbers or reviews.",
+    "owners": [
+      "danmejia"
+    ]
   },
   {
     "id": "james",
@@ -44,6 +50,9 @@
       "camera",
       "screen"
     ],
-    "voice": "James Epale: teaches from camera + screen recordings; clear, practical, friendly. Show the result first, then how."
+    "voice": "James Epale: teaches from camera + screen recordings; clear, practical, friendly. Show the result first, then how.",
+    "owners": [
+      "jamesepale"
+    ]
   }
 ]

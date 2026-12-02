@@ -1,5 +1,6 @@
 'use client';
 import { BRANDS, DEFAULT_BRAND, isBrand } from '@/lib/brands';
+import { useMyBrands } from './me';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { ApproveBody, Piece, Stats, UndoToken } from '@/lib/types';
@@ -46,6 +47,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       if (b && (isBrand(b) || b === 'all')) setBrandState(b);
     } catch {}
   }, []);
+  const mine = useMyBrands();
+  useEffect(() => { if (mine.length && brand !== 'all' && !mine.includes(brand)) setBrandState('all'); }, [mine, brand]);
   const setBrand = useCallback((b: BrandFilter) => {
     setBrandState(b);
     try { localStorage.setItem('dan.brand', b); } catch {}

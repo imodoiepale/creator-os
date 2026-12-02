@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { hermesConfigured } from '@/lib/hermes';
 import { ActionError } from '@/lib/pieces';
 import { FIELDS, fromSeo, regenPrompt, type Field } from '@/lib/regen';
@@ -14,6 +15,8 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   if (!hermesConfigured()) return Response.json({ error: 'Hermes is not connected (HERMES_API_URL / HERMES_API_KEY on the server)' }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { field?: string; hint?: string };
@@ -33,7 +36,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     async start(c) {
       let all = '';
       try {
-        for await (const chunk of hermesStream(messages)) {
+        for await (const chunk of hermesStream(messages, undefined, { kind: 'regen', piece_id: id })) {
           all += chunk;
           c.enqueue(enc.encode(chunk));
         }

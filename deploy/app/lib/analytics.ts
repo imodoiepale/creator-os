@@ -1,6 +1,7 @@
+import type { Scope } from './scope';
 import { q } from './db';
 import { cachedIntegrations, channelsByBrand, postiz, postizFor, postizConfigured, type Platform } from './postiz';
-import type { Brand } from './brands';
+import { BRAND_IDS, type Brand } from './brands';
 import { refPlatform, type PostRef } from './types';
 
 // Analytics: pulls Postiz analytics into account_metrics (per day) and post_metrics (time series),
@@ -109,17 +110,20 @@ export interface Insights {
   pipeline: Record<string, number>;
 }
 
-/** integration ids that belong to a brand (null = all). Postiz down -> no filter. */
-async function brandIntegrations(brand: Brand | null): Promise<string[] | null> {
-  if (!brand || !postizConfigured()) return null;
+/** Postiz integration ids of the brands in scope; null = no filter (only for someone who sees every brand).
+ *  Postiz down -> [] for a narrower scope: show no account numbers rather than another brand's. */
+async function brandIntegrations(brand: Scope): Promise<string[] | null> {
+  if (BRAND_IDS.every((b) => brand.includes(b))) return null;
+  if (!postizConfigured()) return [];
   try {
-    return Object.values(channelsByBrand(await cachedIntegrations())[brand]).map((i) => i!.id);
+    const by = channelsByBrand(await cachedIntegrations());
+    return brand.flatMap((b) => Object.values(by[b] || {}).map((i) => i!.id));
   } catch {
-    return null;
+    return [];
   }
 }
 
-export async function insights(days: number, brand: Brand | null = null): Promise<Insights> {
+export async function insights(days: number, brand: Scope): Promise<Insights> {
   const d = Math.min(365, Math.max(7, days));
   const ints = await brandIntegrations(brand);
   const followers = await q<{ platform: string; now: number; before: number | null }>(
@@ -152,7 +156,7 @@ export async function insights(days: number, brand: Brand | null = null): Promis
        ORDER BY m.piece_id, m.platform, m.metric, m.captured_at DESC)
      SELECT CASE WHEN p.scheduled_at > now() - make_interval(days => $1) THEN 'cur' ELSE 'prev' END AS win, l.metric, sum(l.value)::float8 AS v
      FROM latest l JOIN pieces p ON p.id = l.piece_id
-     WHERE p.scheduled_at > now() - make_interval(days => $1 * 2) AND ($2::text IS NULL OR p.brand = $2)
+     WHERE p.scheduled_at > now() - make_interval(days => $1 * 2) AND (p.brand = ANY($2::text[]))
      GROUP BY 1, 2`,
     [d, brand],
   );
@@ -170,7 +174,7 @@ export async function insights(days: number, brand: Brand | null = null): Promis
        coalesce(sum(l.value) FILTER (WHERE l.metric='shares'),0)::float8 AS shares
      FROM pieces p LEFT JOIN latest l ON l.piece_id = p.id
      WHERE p.status IN ('posted','scheduled') AND p.scheduled_at > now() - make_interval(days => $1) AND p.scheduled_at < now()
-       AND ($2::text IS NULL OR p.brand = $2)
+       AND (p.brand = ANY($2::text[]))
      GROUP BY p.format ORDER BY p.format`,
     [d, brand],
   );
@@ -184,14 +188,14 @@ export async function insights(days: number, brand: Brand | null = null): Promis
        coalesce(sum(l.value) FILTER (WHERE l.metric='shares'),0)::float8 AS shares,
        coalesce(sum(l.value) FILTER (WHERE l.metric='likes'),0)::float8 AS likes
      FROM pieces p JOIN latest l ON l.piece_id = p.id
-     WHERE p.scheduled_at > now() - make_interval(days => $1) AND ($2::text IS NULL OR p.brand = $2)
+     WHERE p.scheduled_at > now() - make_interval(days => $1) AND (p.brand = ANY($2::text[]))
      GROUP BY p.id ORDER BY views DESC, saves DESC LIMIT 6`,
     [d, brand],
   );
   const output = await q<{ week: string; format: string; n: number }>(
     `SELECT to_char(date_trunc('week', scheduled_at),'YYYY-MM-DD') AS week, format, count(*)::int AS n FROM pieces
      WHERE status IN ('scheduled','posted') AND scheduled_at > now() - make_interval(days => greatest($1, 56))
-       AND ($2::text IS NULL OR brand = $2)
+       AND (brand = ANY($2::text[]))
      GROUP BY 1, 2 ORDER BY 1`,
     [d, brand],
   );
@@ -199,13 +203,13 @@ export async function insights(days: number, brand: Brand | null = null): Promis
     `SELECT count(*) FILTER (WHERE kind='approve')::int AS approve, count(*) FILTER (WHERE kind='reject')::int AS reject,
             count(*) FILTER (WHERE kind='fix')::int AS fix
      FROM feedback f WHERE created_at > now() - make_interval(days => $1)
-       AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM pieces p WHERE p.id = f.piece_id AND p.brand = $2))`,
+       AND (EXISTS (SELECT 1 FROM pieces p WHERE p.id = f.piece_id AND p.brand = ANY($2::text[])))`,
     [d, brand],
   );
   const topReasons = await q<{ reason: string; n: number }>(
     `SELECT split_part(note, ':', 1) AS reason, count(*)::int AS n FROM feedback
      WHERE kind='reject' AND created_at > now() - make_interval(days => $1)
-       AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM pieces p WHERE p.id = feedback.piece_id AND p.brand = $2))
+       AND (EXISTS (SELECT 1 FROM pieces p WHERE p.id = feedback.piece_id AND p.brand = ANY($2::text[])))
      GROUP BY 1 ORDER BY 2 DESC LIMIT 5`,
     [d, brand],
   );
@@ -216,19 +220,19 @@ export async function insights(days: number, brand: Brand | null = null): Promis
        count(c.id) FILTER (WHERE c.created_at <= now() - make_interval(days => $1))::int AS prev
      FROM (VALUES ('click'),('install'),('trial'),('paid')) e(event)
      LEFT JOIN conversions c ON c.event = e.event AND c.created_at > now() - make_interval(days => $1 * 2)
-       AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM pieces p WHERE p.id = c.piece_id AND p.brand = $2))
+       AND (EXISTS (SELECT 1 FROM pieces p WHERE p.id = c.piece_id AND p.brand = ANY($2::text[])))
      GROUP BY e.event`,
     [d, brand],
   );
   const convByPlatform = await q<{ platform: string; event: string; n: number }>(
     `SELECT coalesce(c.platform, utm->>'source', 'unknown') AS platform, event, count(*)::int AS n FROM conversions c
      WHERE created_at > now() - make_interval(days => $1)
-       AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM pieces p WHERE p.id = c.piece_id AND p.brand = $2))
+       AND (EXISTS (SELECT 1 FROM pieces p WHERE p.id = c.piece_id AND p.brand = ANY($2::text[])))
      GROUP BY 1, 2 ORDER BY 3 DESC`,
     [d, brand],
   );
   const pipeline = Object.fromEntries(
-    (await q<{ status: string; n: number }>(`SELECT status, count(*)::int AS n FROM pieces WHERE ($1::text IS NULL OR brand = $1) GROUP BY status`, [brand])).map((r) => [r.status, r.n]),
+    (await q<{ status: string; n: number }>(`SELECT status, count(*)::int AS n FROM pieces WHERE (brand = ANY($1::text[])) GROUP BY status`, [brand])).map((r) => [r.status, r.n]),
   );
   const ev = (e: string) => conversions.find((c) => c.event === e)?.n || 0;
   const acc = (m: string) => account.find((a) => a.metric === m)?.total || 0;

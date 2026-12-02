@@ -147,3 +147,27 @@ def _telegram(text: str) -> None:
                           timeout=10)
         except requests.RequestException as e:
             log.warning("telegram fallback failed: %s", type(e).__name__)
+
+
+# ------------------------------------------------------------------ usage meter (schema.sql usage_events)
+def record_usage(db, provider: str, kind: str, *, job_id=None, piece_id=None, source_id=None, brand=None,
+                 model=None, tokens_in=0, tokens_out=0, cached_tokens=0, gpu_s=0, chars=0, usd=0, est=False) -> None:
+    """One usage_events row (its trigger NOTIFYs the app's live meter). Brand comes from the piece or source when
+    not given. Never raises: a meter must not stop the pipeline."""
+    try:
+        db.execute(
+            "INSERT INTO usage_events (brand, piece_id, job_id, provider, model, kind, tokens_in, tokens_out, "
+            "cached_tokens, gpu_s, chars, usd, est) VALUES (coalesce(%s, (SELECT brand FROM pieces WHERE id=%s), "
+            "(SELECT brand FROM sources WHERE id=%s)), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (brand, piece_id, source_id, piece_id, job_id, provider, model, kind, int(tokens_in or 0),
+             int(tokens_out or 0), int(cached_tokens or 0), float(gpu_s or 0), int(chars or 0), float(usd or 0), est))
+    except Exception as e:  # noqa: BLE001
+        log.warning("usage_events insert failed (%s %s): %s", provider, kind, e)
+
+
+def claude_usage(res: dict) -> dict:
+    """Token counts from a `claude -p --output-format json|stream-json` result object (its `usage` totals)."""
+    u = res.get("usage") or {}
+    return {"tokens_in": (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
+            "tokens_out": u.get("output_tokens") or 0, "cached_tokens": u.get("cache_read_input_tokens") or 0,
+            "usd": res.get("total_cost_usd") or 0}

@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, open as fsOpen, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -187,13 +188,13 @@ export async function abortUpload(id: string): Promise<void> {
 }
 
 /** Recent phone uploads with where they are in the pipeline. */
-export async function recentUploads(brand: Brand | null) {
+export async function recentUploads(brand: Scope) {
   return q<{ id: string; title: string; brand: string; status: string; error: string | null; created_at: string; pieces: number; ready: number; duration_s: number | null; track: string | null; pair: Record<string, unknown> | null }>(
     `SELECT s.id, s.title, s.brand, s.status, s.error, s.created_at, s.duration_s::float8 AS duration_s,
             to_jsonb(s)->>'track' AS track, to_jsonb(s)->'pair' AS pair,
             count(p.id)::int AS pieces, count(p.id) FILTER (WHERE p.status = 'ready')::int AS ready
      FROM sources s LEFT JOIN pieces p ON p.source_id = s.id
-     WHERE s.drive_file_id LIKE 'app-upload-%' AND ($1::text IS NULL OR s.brand = $1)
+     WHERE s.drive_file_id LIKE 'app-upload-%' AND (s.brand = ANY($1::text[]))
      GROUP BY s.id ORDER BY s.created_at DESC LIMIT 30`,
     [brand],
   );

@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { localPath, storageMode } from '@/lib/storage';
@@ -10,6 +11,11 @@ const TYPES: Record<string, string> = { mp4: 'video/mp4', jpg: 'image/jpeg', jpe
 export async function GET(req: Request, ctx: { params: Promise<{ key: string[] }> }) {
   if (storageMode() !== 'local') return new Response('not found', { status: 404 });
   const { key } = await ctx.params;
+  // keys are pieces/<id>/… or sources/<id>/…: only the owner's brands (lib/scope.ts)
+  const [top, owner] = key.map(decodeURIComponent);
+  if (top !== 'pieces' && top !== 'sources') return new Response('not found', { status: 404 });
+  const no = await forbidden(req, top === 'pieces' ? 'piece' : 'source', owner || '');
+  if (no) return new Response('not found', { status: 404 });
   let file: string;
   try {
     file = localPath(key.map(decodeURIComponent).join('/'));

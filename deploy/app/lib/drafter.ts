@@ -7,6 +7,7 @@ import { STORYLINES, storylineById } from './storylines';
 import type { Slides } from './types';
 import { hermesChat, hermesConfigured } from './hermes';
 import { BRANDS, type Brand } from './brands';
+import { anthropicUsd, recordUsage } from './usage';
 
 // Claude drafts a carousel to a storyline template, in Dan's voice, following the research rules in
 // research/CAROUSEL_STORYTELLING.md. Uses ANTHROPIC_API_KEY from deploy/.env (server only).
@@ -71,6 +72,11 @@ export async function draftCarousel(opts: DraftOpts): Promise<Draft> {
       },
     ],
   });
+  void recordUsage({
+    provider: 'anthropic', kind: 'draft', model: res.model, brand: opts.brand,
+    tokens_in: (res.usage.input_tokens || 0) + (res.usage.cache_creation_input_tokens || 0), tokens_out: res.usage.output_tokens,
+    cached_tokens: res.usage.cache_read_input_tokens || 0, usd: anthropicUsd(res.model, res.usage), est: true,
+  });
   if (res.stop_reason === 'refusal') throw new Error('Claude declined this brief. Rephrase it and try again.');
   const out = res.parsed_output;
   if (!out) throw new Error('Claude returned no draft');
@@ -100,7 +106,7 @@ async function draftViaHermes(opts: DraftOpts): Promise<Draft> {
   ];
   let last = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await hermesChat(attempt ? [...messages, { role: 'assistant', content: last }, { role: 'user', content: 'That was not valid JSON in the required shape. Reply with the JSON object only.' }] : messages, undefined, 180_000);
+    const reply = await hermesChat(attempt ? [...messages, { role: 'assistant', content: last }, { role: 'user', content: 'That was not valid JSON in the required shape. Reply with the JSON object only.' }] : messages, undefined, 180_000, { kind: 'draft', brand: opts.brand });
     last = reply;
     const s = reply.indexOf('{');
     const e = reply.lastIndexOf('}');

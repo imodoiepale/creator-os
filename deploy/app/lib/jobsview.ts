@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { q } from './db';
 import type { Brand } from './brands';
 
@@ -86,7 +87,7 @@ function sourceStage(s: SrcRow, pieces: JobPiece[]): Stage {
   return s.status === 'done' && !open.length ? 'ready' : 'rendering';
 }
 
-export async function jobsView(brand: Brand | null): Promise<JobsView> {
+export async function jobsView(brand: Scope): Promise<JobsView> {
   const med = await medians();
   const srcs = await q<SrcRow>(
     `SELECT s.id, s.title, coalesce(s.brand,'dan') AS brand, s.kind, s.status, s.error, s.created_at, s.updated_at,
@@ -94,7 +95,7 @@ export async function jobsView(brand: Brand | null): Promise<JobsView> {
             (SELECT ${JOB_JSON('j')} FROM jobs j WHERE j.source_id = s.id AND j.piece_id IS NULL AND j.kind IN ('transcribe','plan')
               ORDER BY j.created_at DESC LIMIT 1) AS job
      FROM sources s
-     WHERE coalesce(s.kind,'') <> 'studio' AND s.status <> 'paired' AND ($1::text IS NULL OR s.brand = $1)
+     WHERE coalesce(s.kind,'') <> 'studio' AND s.status <> 'paired' AND (s.brand = ANY($1::text[]))
        AND (s.status NOT IN ('done','failed') OR s.updated_at > now() - interval '24 hours'
             OR EXISTS (SELECT 1 FROM pieces p WHERE p.source_id = s.id AND p.status IN ('planned','rendering','fix_requested'))
             OR EXISTS (SELECT 1 FROM pieces p WHERE p.source_id = s.id AND p.updated_at > now() - interval '24 hours' AND p.status IN ('ready','qa_failed')))

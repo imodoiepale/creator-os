@@ -28,7 +28,7 @@ for (const f of ['db', 'auth', 'audit', 'sessions', 'security', 'promptguard', '
 }
 const load = (f) => import(new URL(`../${out}/${f}.mjs`, import.meta.url));
 const { rateLimit, rateCount, rateClear } = await load('security');
-const { signSession, sessionId } = await load('auth');
+const { signSession, sessionId, sessionUser } = await load('auth');
 const { createSession, sessionOpen, revokeSession } = await load('sessions');
 const { patternCheck, guardInput } = await load('promptguard');
 const { securitySheet, explainEvent } = await load('securitysheet');
@@ -44,7 +44,8 @@ assert.equal(await rateCount('t:1', 60_000), 0);
 // sessions + cookie
 const sid = await createSession('owner', '1.2.3.4', 'test-agent');
 assert.match(sid, /^[0-9a-f]{32}$/);
-const cookie = signSession(sid);
+const cookie = signSession(sid, 'owner');
+assert.equal(sessionUser(cookie), 'owner');
 assert.equal(sessionId(cookie), sid);
 assert.equal(sessionId(cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))), null, 'tampered mac refused');
 assert.equal(sessionId(cookie.replace(sid, 'f'.repeat(32))), null, 'swapped session id refused');

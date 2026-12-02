@@ -358,3 +358,73 @@ END $$;
 DROP TRIGGER IF EXISTS jobs_consent_gate ON jobs;
 CREATE TRIGGER jobs_consent_gate BEFORE INSERT OR UPDATE OF kind, payload ON jobs
   FOR EACH ROW EXECUTE FUNCTION jobs_consent_gate();
+-- Command Center (P1) + usage meter (P2). Re-runnable.
+-- usage_events: one row per paid call (Claude, OpenRouter, Hermes, Fish/ElevenLabs, RunPod). est = a price estimate
+-- (RunPod billed seconds x GPU_PRICE_PER_S, TTS chars x list price), not a bill.
+CREATE TABLE IF NOT EXISTS usage_events (
+  id            bigserial PRIMARY KEY,
+  ts            timestamptz NOT NULL DEFAULT now(),
+  brand         text CHECK (brand IS NULL OR brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'),
+  piece_id      uuid REFERENCES pieces(id) ON DELETE SET NULL,
+  job_id        uuid REFERENCES jobs(id) ON DELETE SET NULL,
+  provider      text NOT NULL CHECK (provider IN ('claude','anthropic','openrouter','hermes','fish','elevenlabs','runpod')),
+  model         text,
+  kind          text NOT NULL,             -- plan | refix | lesson | copy | draft | regen | tts | transcribe | render | qa
+  tokens_in     int NOT NULL DEFAULT 0,
+  tokens_out    int NOT NULL DEFAULT 0,
+  cached_tokens int NOT NULL DEFAULT 0,
+  gpu_s         numeric NOT NULL DEFAULT 0,
+  chars         int NOT NULL DEFAULT 0,
+  usd           numeric NOT NULL DEFAULT 0,
+  est           boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS usage_events_ts ON usage_events (ts DESC);
+CREATE INDEX IF NOT EXISTS usage_events_provider ON usage_events (provider, ts DESC);
+
+-- Daily budgets per provider (USD); the meter colours at 80 % and 100 %.
+CREATE TABLE IF NOT EXISTS usage_budgets (
+  provider   text PRIMARY KEY,
+  daily_usd  numeric NOT NULL CHECK (daily_usd >= 0)
+);
+INSERT INTO usage_budgets (provider, daily_usd) VALUES
+  ('claude', 20), ('runpod', 10), ('openrouter', 2), ('hermes', 2), ('fish', 3), ('elevenlabs', 3), ('anthropic', 5)
+ON CONFLICT DO NOTHING;
+
+-- Live events: every status change on sources / pieces / jobs and every usage row is a NOTIFY on channel
+-- creator_events, so the orchestrator, the app and any hand-run SQL all feed /api/events without code at each
+-- UPDATE. Payload is small JSON (the 8 kB NOTIFY limit is never near).
+CREATE OR REPLACE FUNCTION creator_notify() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  payload jsonb;
+BEGIN
+  IF TG_TABLE_NAME = 'usage_events' THEN
+    payload := jsonb_build_object('t', 'usage', 'provider', NEW.provider, 'kind', NEW.kind, 'brand', NEW.brand,
+      'model', NEW.model, 'tokens', NEW.tokens_in + NEW.tokens_out, 'gpu_s', NEW.gpu_s, 'usd', NEW.usd);
+  ELSIF TG_OP = 'UPDATE' AND NEW.status IS NOT DISTINCT FROM OLD.status THEN
+    RETURN NEW;
+  ELSIF TG_TABLE_NAME = 'jobs' THEN
+    payload := jsonb_build_object('t', 'job', 'id', NEW.id, 'kind', NEW.kind, 'status', NEW.status,
+      'piece_id', NEW.piece_id, 'source_id', NEW.source_id);
+  ELSE
+    payload := jsonb_build_object('t', left(TG_TABLE_NAME, -1), 'id', NEW.id, 'status', NEW.status, 'brand', NEW.brand);
+  END IF;
+  PERFORM pg_notify('creator_events', payload::text);
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS creator_notify ON sources;
+CREATE TRIGGER creator_notify AFTER INSERT OR UPDATE OF status ON sources FOR EACH ROW EXECUTE FUNCTION creator_notify();
+DROP TRIGGER IF EXISTS creator_notify ON pieces;
+CREATE TRIGGER creator_notify AFTER INSERT OR UPDATE OF status ON pieces FOR EACH ROW EXECUTE FUNCTION creator_notify();
+DROP TRIGGER IF EXISTS creator_notify ON jobs;
+CREATE TRIGGER creator_notify AFTER INSERT OR UPDATE OF status ON jobs FOR EACH ROW EXECUTE FUNCTION creator_notify();
+DROP TRIGGER IF EXISTS creator_notify ON usage_events;
+CREATE TRIGGER creator_notify AFTER INSERT ON usage_events FOR EACH ROW EXECUTE FUNCTION creator_notify();
+
+-- Per-user sessions (app/lib/scope.ts): which signed-in user a push subscription belongs to, so a brand's
+-- notifications only reach people who own that brand (brands.json owners / APP_ADMINS). Re-runnable.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint text PRIMARY KEY, keys jsonb NOT NULL,
+  brand text DEFAULT 'all' CHECK (brand ~ '^[a-z0-9][a-z0-9-]{0,31}$'), user_agent text,
+  created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz, failures int NOT NULL DEFAULT 0
+);
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS app_user text;

@@ -304,4 +304,16 @@ await client.query(`INSERT INTO sources (drive_file_id, title, status, brand, r2
   await client.query('UPDATE sources SET pair_id = CASE id WHEN $1::uuid THEN $2::uuid ELSE $1::uuid END WHERE id IN ($1,$2)', [a, b]);
   await ins('Docker volumes (screen)', 'screen', 'unmatched', { ok: false, reason: 'no camera recorded within 6 h' }, 50);
 }
+// Usage meter (Factory -> Live): a day of metered calls so the budgets and the 3D landmarks have numbers.
+await client.query('DELETE FROM usage_events');
+await client.query(`INSERT INTO usage_events (ts, provider, kind, model, brand, tokens_in, tokens_out, cached_tokens, gpu_s, chars, usd, est)
+  SELECT now() - make_interval(mins => g * 9), v.provider, v.kind, v.model, v.brand, v.tin, v.tout, v.cached, v.gpu, v.chars, v.usd, v.est
+  FROM generate_series(1, 12) g, (VALUES
+    ('claude','plan','claude-opus-5-5','dan',42000,9000,180000,0,0,1.35,false),
+    ('claude','copy','claude-opus-5-5','depthme',3100,900,0,0,0,0.04,false),
+    ('openrouter','copy','free','dan',2900,850,0,0,0,0,false),
+    ('runpod','render',NULL,'dan',0,0,0,410,0,0.22,true),
+    ('fish','tts','s1','depthme',0,0,0,0,900,0.014,true)) AS v(provider, kind, model, brand, tin, tout, cached, gpu, chars, usd, est)
+  WHERE g * 9 < extract(hour FROM now()) * 60 + extract(minute FROM now()) OR g = 1`);
+console.log('seeded usage_events for the meter');
 await client.end();

@@ -58,7 +58,7 @@ import characters
 import claude_runner
 from agent_env import validate_gpu_payload
 import drive_out
-from common import STATE_SQL, Storage, alert, connect
+from common import STATE_SQL, Storage, alert, connect, record_usage
 from runpod_client import TERMINAL, MockRunPod, RunPod
 
 log = logging.getLogger("orchestrator")
@@ -70,6 +70,9 @@ RUNPOD_MAX_WORKERS = int(os.environ.get("RUNPOD_MAX_WORKERS", "10"))
 HARD_STOP_S = float(os.environ.get("HARD_STOP_S", "30"))
 DAILY_BUDGET = float(os.environ.get("RUNPOD_DAILY_BUDGET_USD", "10"))
 GPU_PRICE_PER_S = float(os.environ.get("GPU_PRICE_PER_S", "0.00053"))
+# list prices per character for the usage meter (estimates; the bill is the provider's)
+TTS_USD_PER_CHAR = {"fish": float(os.environ.get("FISH_USD_PER_CHAR", "0.000015")),
+                    "elevenlabs": float(os.environ.get("ELEVENLABS_USD_PER_CHAR", "0.00018"))}
 MAX_CLAUDE = int(os.environ.get("MAX_CLAUDE", "1"))
 QA_RETRIES = int(os.environ.get("QA_RETRIES", "2"))
 GPU_RETRIES = int(os.environ.get("GPU_RETRIES", "2"))
@@ -788,11 +791,23 @@ class Orchestrator:
             # billed time estimate: (executionTime + delayTime) ms x GPU_PRICE_PER_S, summed over attempts
             secs = ((st.get("executionTime") or 0) + (st.get("delayTime") or 0)) / 1000
             cost = round(float((j["result"] or {}).get("cost_usd") or 0) + secs * GPU_PRICE_PER_S, 6)
+            self.gpu_usage(j, secs)
             if status == "COMPLETED" and out.get("ok"):
                 self.gpu_done(j, out, cost)
             else:
                 err = st.get("error") or out.get("error") or out.get("log_tail") or status
                 self.gpu_error(j, f"{status}: {str(err)[-1500:]}", out, cost)
+
+    def gpu_usage(self, j: dict, secs: float) -> None:
+        """Meter one finished GPU attempt: RunPod seconds, plus the TTS characters a render job voiced."""
+        ids = {"job_id": j["id"], "piece_id": j["piece_id"], "source_id": j["source_id"]}
+        record_usage(self.db, "runpod", j["kind"], gpu_s=secs, usd=secs * GPU_PRICE_PER_S, est=True, **ids)
+        tts = (j["payload"] or {}).get("tts") or {}
+        if tts.get("text"):
+            prov = tts.get("provider") or os.environ.get("TTS_PROVIDER") or "fish"
+            per_char = TTS_USD_PER_CHAR.get(prov, 0)
+            record_usage(self.db, prov if prov in TTS_USD_PER_CHAR else "fish", "tts", model=tts.get("model"),
+                         chars=len(tts["text"]), usd=len(tts["text"]) * per_char, est=True, **ids)
 
     def gpu_done(self, j: dict, out: dict, cost: float = 0.0) -> None:
         res = {k: out.get(k) for k in ("outputs", "seconds", "log_tail", "qa")}
@@ -988,6 +1003,8 @@ class Orchestrator:
                 # nothing to archive to: free the disk once the job is final (kept for a retry)
                 self._clean_later = getattr(self, "_clean_later", set()) | {jid}
             res = fut.result()
+            record_usage(self.db, "claude", j["kind"], job_id=jid, piece_id=j["piece_id"], source_id=j["source_id"],
+                         model=os.environ.get("CLAUDE_MODEL", "claude-opus-5-5"), **(res.get("usage") or {}))
             made = self.db.execute("SELECT count(*) n FROM jobs WHERE kind='render' AND payload->>'plan_job_id'=%s",
                                    (jid,)).fetchone()["n"]
             res["render_jobs_found"] = made
@@ -1127,6 +1144,26 @@ class Orchestrator:
                 first, after = self.est("transcribe") + float(s["duration_s"] or 0) / 30, plan + render_phase
             self.db.execute(f"UPDATE sources SET eta_at = greatest(coalesce(%s, now() + interval '{int(first)} seconds'), "
                             f"now()) + interval '{int(after)} seconds' WHERE id=%s", (s["job_eta"], s["id"]))
+
+    def budget_alerts(self) -> None:
+        """WhatsApp/Telegram once per provider per UTC day when today's metered spend passes 80 % and 100 % of
+        usage_budgets.daily_usd (the app's meter shows the same numbers live)."""
+        if time.time() - getattr(self, "_last_budget", 0) < 300:
+            return
+        self._last_budget = time.time()
+        rows = self.db.execute(
+            "SELECT b.provider, b.daily_usd::float8 AS budget, coalesce(sum(u.usd), 0)::float8 AS usd "
+            "FROM usage_budgets b LEFT JOIN usage_events u ON u.provider = b.provider AND u.ts >= date_trunc('day', now()) "
+            "WHERE b.daily_usd > 0 GROUP BY 1, 2").fetchall()
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        for r in rows:
+            level = 100 if r["usd"] >= r["budget"] else 80 if r["usd"] >= r["budget"] * 0.8 else 0
+            key = f"budget_alert:{r['provider']}"
+            if not level or (self.state(key) or "") >= f"{day}:{level:03d}":
+                continue
+            self.set_state(key, f"{day}:{level:03d}")
+            alert(f"Creator OS: {r['provider']} spend today ${r['usd']:.2f} is {level}% of its ${r['budget']:.0f} daily "
+                  f"budget. Factory -> Live -> usage meter has the detail.")
 
     def piece_alerts(self) -> None:
         """Big batches: "N more ready (x/total)" as pieces land, each piece once, at most every 5 min."""
@@ -1439,6 +1476,10 @@ class Orchestrator:
                 got = fut.result()
             except Exception as e:  # noqa: BLE001
                 got = {k: {"ok": False, "error": str(e)[:200]} for k in p["want"]}
+            for w, g in got.items():
+                if g.get("usage"):
+                    record_usage(self.db, "claude" if w == "opus" else "openrouter", "copy", piece_id=pid,
+                                 model=g.get("model"), **g.pop("usage"))
             cur = self.db.execute("SELECT title, caption, coalesce(meta,'{}') meta FROM pieces WHERE id=%s", (pid,)).fetchone()
             if not cur:
                 continue
@@ -1507,6 +1548,7 @@ class Orchestrator:
         self.copy_pieces()
         self.update_etas()
         self.piece_alerts()
+        self.budget_alerts()
         self.disk_check()
         self.collect_drive()
         self.drive_sync()

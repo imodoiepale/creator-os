@@ -1,8 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Factory as Data, Station, StationId } from '@/lib/reports';
-import { useReview } from './review';
-import { useNav } from './nav';
 import { dur } from './JobsView';
 
 // Factory -> Live: the pipeline as an isometric conveyor (CSS 3D, no library). One machine per station, a belt to
@@ -23,7 +21,6 @@ const META: Record<StationId, { label: string; where: string; w: Where; what: st
   posted: { label: 'Posted', where: 'IG · TikTok · YouTube', w: 'live', what: 'live on the platforms' },
 };
 const ORDER: StationId[] = ['inbox', 'intake', 'transcribe', 'plan', 'render', 'qa', 'copy', 'ready', 'scheduled', 'posted'];
-const GEN: StationId[] = ['transcribe', 'plan', 'render', 'qa'];
 
 const ago = (iso: string | null, now: number) => (iso ? `${dur((now - new Date(iso).getTime()) / 1000)} ago` : '');
 
@@ -35,50 +32,16 @@ function slot(i: number): { c: number; r: number; out: 'r' | 'l' | 'd' | null } 
   return { c, r, out };
 }
 
-export function Factory({ onGenerating }: { onGenerating: () => void }) {
-  const { brand } = useReview();
-  const nav = useNav();
-  const [data, setData] = useState<Data | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+/** The conveyor view of Factory -> Live. Data comes from CommandCenter (snapshot + /api/events), not its own poll. */
+export function Factory({ data, onPick }: { data: Data; onPick: (d: string) => void }) {
   const [now, setNow] = useState(() => Date.now());
-  const busy = useRef(false);
-
-  const load = useCallback(async () => {
-    if (busy.current) return; // never stack polls on a slow database
-    busy.current = true;
-    try {
-      const r = await fetch(`/api/factory${brand === 'all' ? '' : `?brand=${brand}`}`, { cache: 'no-store' });
-      if (r.status === 401) { location.href = '/login'; return; }
-      const d = await r.json().catch(() => ({})); // a crashed route can answer with no body
-      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-      setData(d as Data);
-      setErr(null);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      busy.current = false;
-    }
-  }, [brand]);
-
-  // live: every 5 s while on screen and the app is visible (same cadence as Generating)
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); setNow(Date.now()); }, 5000);
-    const v = () => document.visibilityState === 'visible' && void load();
-    document.addEventListener('visibilitychange', v);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', v); };
-  }, [load]);
-
-  if (err && !data) return <div className="empty small">Could not load the factory: {err}</div>;
-  if (!data) return <div className="empty small">Starting the belts…</div>;
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
 
   const by = Object.fromEntries(data.stations.map((s) => [s.id, s])) as Record<StationId, Station>;
   // inbox -> QA; Copy works on pieces that are already Ready, so counting it too would count them twice
   const inside = ORDER.slice(0, 6).reduce((a, id) => a + (by[id]?.count || 0), 0);
   const running = data.stations.reduce((a, s) => a + s.running, 0);
   const quiet = inside === 0;
-  const action = (id: StationId): (() => void) | undefined =>
-    GEN.includes(id) ? onGenerating : id === 'ready' ? () => nav.setTab('home') : id === 'scheduled' ? () => nav.setTab('calendar') : undefined;
 
   return (
     <div className="factory">
@@ -94,7 +57,7 @@ export function Factory({ onGenerating }: { onGenerating: () => void }) {
           const s = by[id] || { id, count: 0, running: 0, failed: 0, median_s: null, last_s: null, last_at: null };
           const m = META[id];
           const { c, r, out } = slot(i);
-          const onClick = action(id);
+          const onClick = () => onPick(`station:${id}`);
           const tokens = Math.min(3, s.count);
           const body = (
             <>
@@ -127,7 +90,7 @@ export function Factory({ onGenerating }: { onGenerating: () => void }) {
               style={{ '--c': c, '--r': r } as CSSProperties}
               aria-label={`${m.label}, ${m.where}: ${s.count} items${s.median_s != null ? `, median ${dur(s.median_s)}` : ''}`}
             >
-              {onClick ? <button className="fx-hit" onClick={onClick}>{body}</button> : <div className="fx-hit">{body}</div>}
+              <button className="fx-hit" onClick={onClick}>{body}</button>
               {out && (
                 <div className={`fx-belt ${tokens ? 'flow' : ''}`} aria-hidden="true">
                   {Array.from({ length: tokens }, (_, k) => <i key={k} className="fx-tok" style={{ '--k': k } as CSSProperties} />)}
@@ -148,7 +111,7 @@ export function Factory({ onGenerating }: { onGenerating: () => void }) {
         <li className="w-drive">Google Drive</li><li className="w-cpu">VPS CPU</li><li className="w-gpu">RunPod GPU</li>
         <li className="w-claude">Claude</li><li className="w-you">You</li><li className="w-postiz">Postiz</li><li className="w-live">Live</li>
       </ul>
-      <p className="jobs-foot">Live · updates every 5 s · timings are medians of the last 30 days · tap a machine for its detail</p>
+      <p className="jobs-foot">Live · moves on every status change · timings are medians of the last 30 days · tap a machine for its detail</p>
     </div>
   );
 }

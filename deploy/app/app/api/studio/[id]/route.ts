@@ -1,3 +1,4 @@
+import { forbidden } from '@/lib/scope';
 import { autoImages, deleteDraft, getStudio, saveDraft, sendToReview } from '@/lib/studio';
 import { draftCarousel, draftToSlides } from '@/lib/drafter';
 import type { Slides } from '@/lib/types';
@@ -6,8 +7,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 const UUID = /^[0-9a-f-]{36}$/i;
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const p = await getStudio(id);
   return p ? Response.json(p) : Response.json({ error: 'not found' }, { status: 404 });
@@ -16,6 +19,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 // PATCH {slides?, title?, hook?, caption?, hashtags?}
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   await saveDraft(id, await req.json());
   return Response.json(await getStudio(id));
@@ -24,6 +29,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 // POST {action: 'images' | 'review' | 'delete' | 'rewrite', brief?}
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const no = await forbidden(req, 'piece', id);
+  if (no) return no;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   const b = (await req.json().catch(() => ({}))) as { action?: string; brief?: string };
   try {

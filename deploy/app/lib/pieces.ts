@@ -1,3 +1,4 @@
+import type { Scope } from './scope';
 import { DEFAULT_BRAND } from '@/lib/brands';
 import { q, tx } from './db';
 import { mediaUrl } from './storage';
@@ -33,11 +34,11 @@ async function withUrls(rows: Row[]): Promise<Piece[]> {
 /** One story per creator (UGC: the Drive subfolder) or per source. SQL over pieces p JOIN sources s. */
 export const STORY_KEY = `coalesce(p.meta->>'creator', CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) END, s.id::text)`;
 
-export async function readyFeed(format: Format | null, story: string | null, brand: Brand | null = null): Promise<Piece[]> {
+export async function readyFeed(format: Format | null, story: string | null, brand: Scope): Promise<Piece[]> {
   const rows = await q<Row>(
     `SELECT ${PIECE_COLS}, ${STORY_KEY} AS story FROM pieces p JOIN sources s ON s.id = p.source_id
      WHERE p.status = 'ready' AND ($1::text IS NULL OR p.format = $1) AND ($2::text IS NULL OR ${STORY_KEY} = $2)
-       AND ($3::text IS NULL OR p.brand = $3)
+       AND (p.brand = ANY($3::text[]))
      ORDER BY p.created_at DESC, p.id LIMIT 300`,
     [format, story, brand],
   );
@@ -45,7 +46,7 @@ export async function readyFeed(format: Format | null, story: string | null, bra
 }
 
 /** Approved / scheduled / posted (last 14 days) with the latest publish job, for the Queue tab. */
-export async function queueFeed(brand: Brand | null = null): Promise<Piece[]> {
+export async function queueFeed(brand: Scope): Promise<Piece[]> {
   const rows = await q<Row>(
     `SELECT ${PIECE_COLS},
        (SELECT json_build_object('job_id', j.id, 'status', j.status, 'attempts', j.attempts,
@@ -55,7 +56,7 @@ export async function queueFeed(brand: Brand | null = null): Promise<Piece[]> {
      FROM pieces p JOIN sources s ON s.id = p.source_id
      WHERE (p.status IN ('approved','scheduled')
         OR (p.status = 'posted' AND p.updated_at > now() - interval '14 days'))
-       AND ($1::text IS NULL OR p.brand = $1)
+       AND (p.brand = ANY($1::text[]))
      ORDER BY CASE p.status WHEN 'approved' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END,
               coalesce(p.scheduled_at, p.updated_at) ASC
      LIMIT 300`,
@@ -64,7 +65,7 @@ export async function queueFeed(brand: Brand | null = null): Promise<Piece[]> {
   return withUrls(rows);
 }
 
-export async function stats(brand: Brand | null = null): Promise<Stats> {
+export async function stats(brand: Scope): Promise<Stats> {
   const [c] = await q<Record<string, number>>(
     `SELECT count(*) FILTER (WHERE status='ready')::int AS ready,
             count(*) FILTER (WHERE status='ready' AND format='9x16')::int AS ready_9x16,
@@ -74,19 +75,19 @@ export async function stats(brand: Brand | null = null): Promise<Stats> {
             count(*) FILTER (WHERE status='scheduled')::int AS scheduled,
             count(*) FILTER (WHERE status='posted')::int AS posted,
             count(*) FILTER (WHERE status='qa_failed')::int AS qa_failed
-     FROM pieces WHERE ($1::text IS NULL OR brand = $1)`,
+     FROM pieces WHERE (brand = ANY($1::text[]))`,
     [brand],
   );
   const [f] = await q<{ failed: number }>(
     `SELECT count(DISTINCT p.id)::int AS failed FROM pieces p
      JOIN LATERAL (SELECT status FROM jobs j WHERE j.piece_id = p.id AND j.kind='publish' ORDER BY created_at DESC LIMIT 1) j ON true
-     WHERE p.status = 'approved' AND j.status = 'failed' AND ($1::text IS NULL OR p.brand = $1)`,
+     WHERE p.status = 'approved' AND j.status = 'failed' AND (p.brand = ANY($1::text[]))`,
     [brand],
   );
   const sources = await q<{ id: string; title: string; ready: number }>(
     `SELECT ${STORY_KEY} AS id, min(CASE WHEN s.track = 'ugc' THEN split_part(s.title, ' / ', 1) ELSE s.title END) AS title,
             count(p.id)::int AS ready FROM sources s
-     JOIN pieces p ON p.source_id = s.id AND p.status = 'ready' AND ($1::text IS NULL OR p.brand = $1)
+     JOIN pieces p ON p.source_id = s.id AND p.status = 'ready' AND (p.brand = ANY($1::text[]))
      GROUP BY 1 ORDER BY max(p.created_at) DESC`,
     [brand],
   );
@@ -209,11 +210,11 @@ export async function retryPublish(pieceId: string): Promise<void> {
 }
 
 /** Pieces that failed QA (any format) or whose carousel render errored: the "Needs attention" list. */
-export async function attentionFeed(brand: Brand | null = null): Promise<(Piece & { qa_issues: string[]; attempts: number })[]> {
+export async function attentionFeed(brand: Scope): Promise<(Piece & { qa_issues: string[]; attempts: number })[]> {
   const rows = await q<Row & { qa: Record<string, unknown> | null; attempts: number }>(
     `SELECT ${PIECE_COLS}, p.qa, p.attempts FROM pieces p JOIN sources s ON s.id = p.source_id
      WHERE (p.status = 'qa_failed' OR (p.status = 'planned' AND p.qa ? 'render_error'))
-       AND ($1::text IS NULL OR p.brand = $1)
+       AND (p.brand = ANY($1::text[]))
      ORDER BY p.updated_at DESC LIMIT 100`,
     [brand],
   );

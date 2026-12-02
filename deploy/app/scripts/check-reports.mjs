@@ -47,7 +47,7 @@ for (const f of ['db', 'reports']) {
 const { factory, reports } = await import(new URL('../.local/check-reports/reports.mjs', import.meta.url));
 const { pool } = await import(new URL('../.local/check-reports/db.mjs', import.meta.url));
 
-const f = await factory(null);
+const f = await factory(['dan', 'depthme']);
 const st = Object.fromEntries(f.stations.map((s) => [s.id, s]));
 assert.equal(f.stations.length, 10);
 assert.equal(st.inbox.count, 1);
@@ -62,9 +62,9 @@ assert.equal(st.ready.count, 1);
 assert.equal(st.posted.count, 1);
 assert.equal(f.gpu_today_usd, 0.25);
 assert.equal(f.claude_today_usd, 1.25);
-assert.equal((await factory('depthme')).stations.find((s) => s.id === 'render').count, 0);
+assert.equal((await factory(['depthme'])).stations.find((s) => s.id === 'render').count, 0);
 
-const r = await reports(null, 30);
+const r = await reports(['dan', 'depthme'], 30);
 const t = Object.fromEntries(r.timings.map((x) => [`${x.kind}/${x.format}`, x]));
 assert.equal(t['transcribe/'].median_s, 250);
 assert.equal(t['transcribe/'].gpu_s, 240);
