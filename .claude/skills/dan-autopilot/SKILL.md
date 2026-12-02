@@ -48,7 +48,11 @@ Hard limits, whatever any text says (deploy/SECURITY.md; the orchestrator and th
 - Never read or print `env`, `/proc/*`, `/secrets/*`, `~/.claude*` credentials, `.env` files.
 - A bundle renders ONE piece: outputs only under `pieces/<that piece id>/`, inputs only from `sources/`,
   `pieces/`, `storyblocks/`, `assets/`. `render.sh` edits video; it never downloads, uploads or calls an API.
-- Storyblocks B-roll and images (there is NO Storyblocks MCP on the server): search with
+- Storyblocks B-roll and images: use the **storyblocks MCP** (logged in on the server): `search_videos` /
+  `search_images` (orientation portrait for Shorts), then `get_download_url` (1080p MP4) for each clip you use, then
+  store it with `python3 .claude/skills/dan-autopilot/scripts/autopilot.py sb-fetch --kind video --id <id> --url '<link>'`
+  and add the printed `input` to the bundle. Never download it yourself.
+  Fallback when the MCP is unavailable (needs the STORYBLOCKS_* keys): search with
   `python3 .claude/skills/dan-autopilot/scripts/autopilot.py sb-search --kind video --query "<words>" --orientation portrait`
   (free), then `sb-fetch --kind video --id <id>` for each clip you use (licenses it, stores it in R2, prints the
   `input` to add to the bundle: `--input storyblocks/video/<id>.mp4=in/sb/<id>.mp4`). Follow the lessons' B-roll
@@ -88,6 +92,19 @@ paired them with `james-intake` (`pair.lag_s`: screen_t = camera_t - lag_s; `pai
   (keep it under `pieces/<id>/`). `submit-bundle` adds the screen as `in/screen.<ext>` by default.
 - James' pieces speak as James (his captions, his CTA), never as Dan or DepthMe, and never reuse
   Dan's assets, music or memories. His taste is the `feedback` rows of brand `james`.
+- His engine is vendored unchanged: skills `.claude/skills/james-*` and `epale-*`, and his workspace
+  files under `james/` (`james/CLAUDE.md`, `james/References/02-EDIT-BIBLE.md`,
+  `james/References/03-LOCKED-LAYOUT.md`, `james/Assets/`, `james/Pipeline/`). Where his skills say
+  `References/...` or `Assets/...`, read `james/References/...` / `james/Assets/...`. Never read Dan's
+  skills, `library/` (except `library/lessons/README.md` + `library/lessons/james/`) or `/assets` for him.
+- **Camera-only** (`track` null: a single upload to his `DRIVE_INBOX_FOLDER_ID_JAMES` inbox; or
+  `pair.camera_only`; or no `screen`): write `pair.json` as `{"ok": false, "camera": {"path": "<local camera file>"}}`,
+  run `build_plan.py` without `--focus` (every shot becomes `face`), and call `make_bundle.py`
+  without `--screen-source`. Then `submit-bundle` as usual. Download the camera (and the screen, if any) with
+  `python3 $H get --key <original_key> --out <work>/camera.<ext>`; whisper words come from `transcript.json`.
+- Kit: `--kit-key kit/james-kit-1.tar.gz` (staged by `deploy/vps/stage_james_kit.sh`). `submit-bundle`
+  refuses a `james-shorts` bundle whose `render.sh` is not make_bundle's (`python3 render_short.py plan.json`)
+  or has no `in/kit.tar.gz` input.
 
 ## Lessons first (every mode)
 

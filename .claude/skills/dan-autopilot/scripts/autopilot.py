@@ -214,6 +214,14 @@ def cmd_submit_bundle(a, db, st):
         die(f"{piece['recipe']} bundles must run the skill's builder ({' / '.join(need)} copied from "
             f".claude/skills/{piece['recipe']}/scripts, see references/server-mode.md and routes.md). Adapt only its "
             "inputs (base crop / scale for this source's geometry); do not write a new render script.")
+    # James' shorts: his make_bundle.py render.sh runs render_short.py from his kit tarball (kit/james-kit-<v>.tar.gz)
+    if piece["recipe"] == "james-shorts" and os.environ.get("DAN_ALLOW_CUSTOM_BUILDER") != "1":
+        kin = json.loads((d / "job.json").read_text()).get("inputs", []) if (d / "job.json").is_file() else []
+        if "python3 render_short.py plan.json" not in script or not any(
+                i.get("path") == "in/kit.tar.gz" and str(i.get("r2_key", "")).startswith("kit/james-kit-") for i in kin):
+            die("james-shorts bundles must come from .claude/skills/james-shorts/scripts/make_bundle.py: render.sh runs "
+                "render_short.py from James' kit (job.json input in/kit.tar.gz <- kit/james-kit-<v>.tar.gz); "
+                "do not write a new render script.")
     if "ffmpeg" in script and "DAN_VENC" not in script and "venc" not in script:
         warnings.append("render.sh calls ffmpeg without $DAN_VENC / tools/venc.py: GPU encode will be skipped")
 
@@ -293,7 +301,7 @@ def cmd_sb_search(a, db, st):
 def cmd_sb_fetch(a, db, st):
     """License + store one item in R2; add the returned r2_key to the bundle's inputs, e.g.
     --input storyblocks/video/123.mp4=in/sb/123.mp4 (make_bundle.py) or job.json "inputs"."""
-    r = _broker("/fetch", kind=a.kind, id=a.id)
+    r = _broker("/fetch-url", kind=a.kind, id=a.id, url=a.url) if a.url else _broker("/fetch", kind=a.kind, id=a.id)
     if r.get("ok"):
         r["input"] = {"r2_key": r["r2_key"], "path": f"in/sb/{Path(r['r2_key']).name}"}
     out(r)
@@ -450,7 +458,7 @@ def main() -> None:
     s.add_argument("--after", action="append", help="job id this render waits for (tts jobs are added on their own)")
     s = sub.add_parser("slots"); s.add_argument("--source")
     s = sub.add_parser("sb-search"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--query", required=True); s.add_argument("--orientation", choices=["portrait", "landscape", ""], default=""); s.add_argument("--n", type=int, default=12)
-    s = sub.add_parser("sb-fetch"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--id", required=True)
+    s = sub.add_parser("sb-fetch"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--id", required=True); s.add_argument("--url", help="download link from the storyblocks MCP get_download_url")
     s = sub.add_parser("archived-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("remake"); s.add_argument("--piece", required=True); s.add_argument("--job")
     s = sub.add_parser("seo"); s.add_argument("--piece", required=True); s.add_argument("--draft", required=True)

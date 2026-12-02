@@ -104,6 +104,29 @@ def fetch(kind: str, item_id: str, store) -> dict:
     return {"r2_key": key, "cached": False}
 
 
+CDN_HOSTS = {h for h in os.environ.get("STORYBLOCKS_CDN_HOSTS", "dm0qx8t0i9gc9.cloudfront.net").split(",") if h}
+
+
+def fetch_url(kind: str, item_id: str, url: str, store) -> dict:
+    """Store a download link the planner got from the Storyblocks MCP (get_download_url). No keys needed; only
+    https links on Storyblocks' own CDN are accepted, so this cannot be used to fetch anything else."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", item_id or ""):
+        raise ValueError("bad id")
+    u = urllib.parse.urlparse(url or "")
+    if u.scheme != "https" or u.hostname not in CDN_HOSTS:
+        raise ValueError(f"only https links on {sorted(CDN_HOSTS)} are accepted")
+    ext = "jpg" if kind == "image" else ("mov" if u.path.lower().endswith(".mov") else "mp4")
+    key = f"storyblocks/{kind}/{item_id}.{ext}"
+    if store.exists(key):
+        return {"r2_key": key, "cached": True}
+    tmp = f"/tmp/sb-{item_id}.{ext}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "creator-os"}), timeout=300) as r, open(tmp, "wb") as fh:
+        while chunk := r.read(1 << 20):
+            fh.write(chunk)
+    store.put_file(tmp, key); os.unlink(tmp)
+    return {"r2_key": key, "cached": False}
+
+
 def serve(store) -> ThreadingHTTPServer:
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):   # keep request URLs out of the logs
@@ -113,14 +136,19 @@ def serve(store) -> ThreadingHTTPServer:
             u = urllib.parse.urlparse(self.path); qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
             kind = "image" if qs.get("kind") == "image" else "video"
             try:
+                if u.path == "/fetch-url":   # from the MCP's get_download_url: no keys needed
+                    body = {"ok": True, **fetch_url(kind, qs.get("id", ""), qs.get("url", ""), store)}
+                    raise StopIteration
                 if not configured():
-                    raise RuntimeError("Storyblocks keys are not set on the server (fill-env.sh STORYBLOCKS)")
+                    raise RuntimeError("Storyblocks keys are not set on the server: use the storyblocks MCP + sb-fetch --url")
                 if u.path == "/search":
                     body = {"ok": True, "results": search(kind, qs.get("q", ""), qs.get("orientation", ""), int(qs.get("n", 12)))}
                 elif u.path == "/fetch":
                     body = {"ok": True, **fetch(kind, qs.get("id", ""), store)}
                 else:
                     body = {"ok": False, "error": "unknown path"}
+                code = 200
+            except StopIteration:
                 code = 200
             except Exception as e:  # noqa: BLE001 - the planner reads the message, the keys never leave
                 body, code = {"ok": False, "error": str(e)[:300]}, 502
@@ -144,4 +172,9 @@ if __name__ == "__main__":
         raise AssertionError("bad id accepted")
     except ValueError:
         pass
+    for bad in ("http://dm0qx8t0i9gc9.cloudfront.net/a.mp4", "https://evil.example/a.mp4", "file:///etc/passwd"):
+        try:
+            fetch_url("video", "1", bad, None); raise AssertionError(bad)
+        except ValueError:
+            pass
     print("storyblocks broker ok")
