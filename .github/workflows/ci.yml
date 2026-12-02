@@ -44,7 +44,7 @@ jobs:
     defaults: { run: { working-directory: deploy/app } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm, cache-dependency-path: deploy/app/package-lock.json }
       - run: npm ci --no-fund
       - name: npm audit (production deps, high and critical fail)
