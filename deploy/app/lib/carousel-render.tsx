@@ -67,6 +67,15 @@ const THEMES: Record<ThemeId, Theme> = {
     label: { family: 'JBMono', weight: 400, spacing: 3 }, swipe: 'text', soft: '#CBC3FF',
     glow: 'radial-gradient(circle at 50% 30%, rgba(139,107,255,0.38), rgba(5,8,20,0) 62%)',
   },
+  // EPALE (James): tech / AI / tools. Ink #0B0F1A, cobalt #1F5BFF family (as his Shorts' captions), mono labels
+  // like a terminal, white on a cobalt CTA.
+  james: {
+    id: 'james', bg: '#0B0F1A', accent: '#4D86FF', ink: '#fff', shade: '11,15,26',
+    display: { family: 'Archivo', weight: 700, upper: false, tight: 1.04 },
+    head: { family: 'Archivo', weight: 700 }, body: { family: 'Inter', weight: 400 },
+    label: { family: 'JBMono', weight: 400, spacing: 2 }, swipe: 'pill', soft: '#AFC6FF',
+    glow: 'radial-gradient(circle at 80% 12%, rgba(31,91,255,0.42), rgba(11,15,26,0) 55%)',
+  },
 };
 export const VIOLET = '#8B6BFF';
 
@@ -128,7 +137,7 @@ function Bg({ o, t, w, h }: { o: RenderOpts; t: Theme; w: number; h: number }) {
   // shadows), DepthMe cool (violet-blue). Soft-light tint + slight desaturating darken + an edge vignette
   // that keeps the eye on the centre and the corners (counter, handle) legible.
   const fill = { position: 'absolute' as const, top: 0, left: 0, width: w, height: h, display: 'flex' };
-  const tint = t.id === 'depthme' ? 'rgba(70,60,180,0.30)' : 'rgba(255,160,70,0.28)';
+  const tint = t.id === 'depthme' ? 'rgba(70,60,180,0.30)' : t.id === 'james' ? 'rgba(31,91,255,0.26)' : 'rgba(255,160,70,0.28)';
   return o.image ? (
     <div style={{ ...fill }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -285,15 +294,16 @@ function SlideView({ s, o }: { s: Slide; o: RenderOpts }) {
           </div>
         );
       }
+      // Dan: black on solid yellow. James: white on solid cobalt (#1F5BFF, 5.3:1), ink pill.
       return (
-        <div style={{ width: w, height: h, display: 'flex', position: 'relative', background: t.accent, color: '#000', fontFamily: 'Inter' }}>
-          <div style={{ position: 'absolute', top: 56, right: 72, display: 'flex', fontFamily: 'Archivo', fontWeight: 700, fontSize: 26, padding: '8px 18px', borderRadius: 999, background: 'rgba(0,0,0,0.12)' }}>{`${s.n}/${o.total}`}</div>
+        <div style={{ width: w, height: h, display: 'flex', position: 'relative', background: t.id === 'james' ? '#1F5BFF' : t.accent, color: t.ink, fontFamily: 'Inter' }}>
+          <div style={{ position: 'absolute', top: 56, right: 72, display: 'flex', fontFamily: t.label.family, fontWeight: 700, fontSize: 26, padding: '8px 18px', borderRadius: 999, background: 'rgba(0,0,0,0.12)' }}>{`${s.n}/${o.total}`}</div>
           <div style={{ position: 'absolute', left: 72, right: 72, top: 300, display: 'flex', flexDirection: 'column', ...M(o) }}>
-            <div style={{ display: 'flex', fontFamily: 'ArchivoX', fontWeight: 900, fontSize: coverSize(plain(s.text), t), lineHeight: 0.98, textTransform: 'uppercase' }}>{plain(s.text)}</div>
+            <div style={{ display: 'flex', fontFamily: t.display.family, fontWeight: t.display.weight, fontSize: coverSize(plain(s.text), t), lineHeight: t.display.tight, textTransform: t.display.upper ? 'uppercase' : 'none' }}>{plain(s.text)}</div>
             {sub ? <div style={{ display: 'flex', marginTop: 40, fontSize: 42, lineHeight: 1.35, fontWeight: 600 }}>{plain(sub)}</div> : null}
           </div>
           <div style={{ position: 'absolute', left: 72, bottom: 120, display: 'flex', alignItems: 'center' }}>
-            <div style={{ display: 'flex', background: '#000', color: t.accent, fontFamily: 'Archivo', fontWeight: 700, fontSize: 34, padding: '20px 34px', borderRadius: 999 }}>{`Follow ${o.handle || '@danmejia3d'}`}</div>
+            <div style={{ display: 'flex', background: t.id === 'james' ? t.bg : '#000', color: t.id === 'james' ? '#fff' : t.accent, fontFamily: 'Archivo', fontWeight: 700, fontSize: 34, padding: '20px 34px', borderRadius: 999 }}>{`Follow ${o.handle || '@danmejia3d'}`}</div>
           </div>
         </div>
       );

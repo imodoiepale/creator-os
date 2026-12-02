@@ -45,6 +45,11 @@ SWIPE → in lavender text (no yellow pill), midnight CTA slide with a gold foll
 Storyblocks image gets DepthMe's own guide art (`deploy/app/assets/depthme/art/`, cycling, or pin one with
 `"art": "night_reflection" | "shadow_work" | "inner_journal" | "vision_quest" | "splash-first-page-sunset-moon" | "morning_intention"`).
 
+`theme: "james"` (EPALE, brand `james`): ink `#0B0F1A`, cobalt key words (`*word*` → `#4D86FF`), Archivo
+headlines (not uppercased), Inter body, JetBrains Mono labels, cobalt SWIPE pill, a solid cobalt `#1F5BFF` CTA
+slide with white text and an ink follow pill. No image needed. James' storylines are tech only: `tech-howto`,
+`tech-list`, `tech-fix` (built from the topic of his session; see dan-autopilot "Brand james").
+
 **`mood` layout** (DepthMe's carousel device; works in both themes): the image full-bleed (brightness ~0.74,
 soft edge veil), ONE plain sentence centred at x 120-960 (cover 68 px bold, middle slides 50 px, the last
 "ask" slide 54 px semi-bold), white with a soft shadow, no box, no rule; counter + handle centred at the

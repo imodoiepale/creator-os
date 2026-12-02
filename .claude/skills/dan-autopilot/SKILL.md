@@ -102,6 +102,15 @@ paired them with `james-intake` (`pair.lag_s`: screen_t = camera_t - lag_s; `pai
   run `build_plan.py` without `--focus` (every shot becomes `face`), and call `make_bundle.py`
   without `--screen-source`. Then `submit-bundle` as usual. Download the camera (and the screen, if any) with
   `python3 $H get --key <original_key> --out <work>/camera.<ext>`; whisper words come from `transcript.json`.
+- **Carousels from the topic (2-3 per session, when the talk has steps, tools or a fix):** James' content is
+  tech, AI tools, apps, phone and computer tips, never Dan's monk or mental-health themes. Read the transcript
+  for what he actually covers (the tool names, settings, steps and results he shows on screen) and turn it
+  into carousels in the slate: `"format": "4x5", "recipe": "dan-carousel"`, `platforms: ["instagram","tiktok"]`,
+  `slides.theme: "james"`, storylines `tech-howto` (exact steps), `tech-list` (tools / tips) or `tech-fix`
+  (problem → fix), shapes in `deploy/app/lib/storylines.ts`. His words and UI names as on screen; `*word*` turns
+  cobalt; no invented features or prices. Images are optional (the EPALE look stands on its ink + cobalt
+  background); a Storyblocks image only when it shows the subject (a laptop, a phone, a desk), never people
+  meditating or nature scenes. No render bundle for 4x5 (the app renders them).
 - Kit: `--kit-key kit/james-kit-1.tar.gz` (staged by `deploy/vps/stage_james_kit.sh`). `submit-bundle`
   refuses a `james-shorts` bundle whose `render.sh` is not make_bundle's (`python3 render_short.py plan.json`)
   or has no `in/kit.tar.gz` input.

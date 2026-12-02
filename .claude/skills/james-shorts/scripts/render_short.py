@@ -31,6 +31,10 @@ LAYOUT = {
 }
 INK, COBALT, NAVY = "0B0F1A", "1F5BFF", "060A18"
 KEY_FONTS = ["Gloock", "Elsie Swash Caps Black", "Inter Tight Black"]  # family names inside the kit fonts
+# Default camera grade when no graded plate is given: a touch of contrast and saturation, cool shadows (the cobalt
+# look), skin left warm. Camera only; screen recordings keep their true colours. plan["grade"] overrides ("" = off).
+# ponytail: one global grade, no person matte; the full cobalt-wall grade still needs a graded plate (--camera-graded).
+GRADE = "eq=contrast=1.06:saturation=1.07:gamma=0.98,colorbalance=rs=-0.02:bs=0.05:rh=0.02:bh=-0.01"
 T0 = time.time()
 
 
@@ -149,9 +153,9 @@ def build_chunk(C, i, sh, dst):
         ic = inp(["-ss", f"{sh['src'] :.3f}", "-t", f"{d:.3f}", "-i", str(C.cam_pic)])
         if sh.get("hook_zoom"):
             z = f"(1.2-0.2*{ease('in/' + str(FPS), 1.05)})"
-            fl.append(f"[{ic}:v]fps={FPS},crop={cw}:{chh}:{cx}:{cy},scale={w * 2}:{h * 2},zoompan=z='{z}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={FPS},format=rgba[spk]")
+            fl.append(f"[{ic}:v]fps={FPS},crop={cw}:{chh}:{cx}:{cy},scale={w * 2}:{h * 2},zoompan=z='{z}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={FPS}{C.grade},format=rgba[spk]")
         else:
-            fl.append(f"[{ic}:v]fps={FPS},crop={cw}:{chh}:{cx}:{cy},scale={w}:{h}:flags=lanczos,format=rgba[spk]")
+            fl.append(f"[{ic}:v]fps={FPS},crop={cw}:{chh}:{cx}:{cy},scale={w}:{h}:flags=lanczos{C.grade},format=rgba[spk]")
         layers.append(("spk", x, y, w, h, r))
 
     # screen stage
@@ -385,6 +389,8 @@ def main():
     C.fonts = C.kit / "fonts"
     C.cam = rel(plan["camera"])
     C.cam_pic = rel(plan.get("camera_graded") or plan["camera"])
+    g = "" if plan.get("camera_graded") else plan.get("grade", GRADE)
+    C.grade = f",{g}" if g else ""
     C.scr = rel(plan.get("screen")) if plan.get("screen") else None
     C.lag = float(plan.get("lag_s", 0))
     C.screen_kind = plan.get("screen_kind", "desktop")

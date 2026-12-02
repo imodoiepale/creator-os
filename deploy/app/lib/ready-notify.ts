@@ -69,13 +69,17 @@ const dur = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.roun
 /** "• Title · Short · 0:42
   https://.../home?piece=<id>" per piece (max 25, then "+N more"). */
 async function pieceLines(where: string, args: unknown[], max = 25): Promise<string> {
-  const rows = await q<{ id: string; title: string | null; format: string; duration_s: number | null; n: number | null; scheduled_at: string | null }>(
-    `SELECT p.id, p.title, p.format, p.duration_s, jsonb_array_length(coalesce(p.slides->'slides','[]'::jsonb))::int AS n, p.scheduled_at
+  const rows = await q<{ id: string; title: string | null; hook: string | null; format: string; duration_s: number | null; n: number | null; scheduled_at: string | null }>(
+    `SELECT p.id, p.title, coalesce(nullif(p.hook,''), split_part(p.caption, E'\\n', 1)) AS hook, p.format, p.duration_s,
+            jsonb_array_length(coalesce(p.slides->'slides','[]'::jsonb))::int AS n, p.scheduled_at
      FROM pieces p WHERE ${where} ORDER BY p.scheduled_at NULLS LAST, p.updated_at DESC`, args);
   const out = rows.slice(0, max).map((x) => {
     const what = x.format === '4x5' ? `Carousel · ${x.n || 0} slides` : `${FMT[x.format] || x.format}${x.duration_s ? ` · ${dur(x.duration_s)}` : ''}`;
     const when = x.scheduled_at ? ` · ${new Date(x.scheduled_at).toLocaleString('en-US', { timeZone: process.env.SLOT_TZ_DEFAULT || 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '';
-    return `• ${(x.title || 'Untitled').slice(0, 80)} · ${what}${when}
+    // the topic: the piece's hook (or its caption's first line) when it says more than the title
+    const about = (x.hook || '').replace(/\*/g, '').trim();
+    const topic = about && about.toLowerCase() !== (x.title || '').toLowerCase() ? `\n  ↳ ${about.slice(0, 120)}` : '';
+    return `• ${(x.title || 'Untitled').slice(0, 80)} · ${what}${when}${topic}
   ${base()}/home?piece=${x.id}`;
   });
   if (rows.length > max) out.push(`+${rows.length - max} more: ${base()}/home`);

@@ -18,7 +18,7 @@ export interface Slide {
 }
 export type SlideLayout = 'cover' | 'point' | 'quote' | 'list' | 'story' | 'split' | 'cta' | 'mood';
 export const SLIDE_LAYOUTS: SlideLayout[] = ['cover', 'point', 'quote', 'list', 'story', 'split', 'cta', 'mood'];
-export type ThemeId = 'dan' | 'depthme';
+export type ThemeId = 'dan' | 'depthme' | 'james';
 export type SlideAspect = '4x5' | '3x4';
 export interface Slides {
   storyline: string;            // storyline template id or one-line description

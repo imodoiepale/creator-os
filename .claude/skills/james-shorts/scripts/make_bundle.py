@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import tarfile
+import shutil
 import uuid
 from pathlib import Path
 
@@ -22,6 +23,8 @@ RENDER_SH = """#!/usr/bin/env bash
 # James render bundle entry. Runs in the job folder: in/camera.*, in/screen.* (if any), in/kit.tar.gz, plan.json.
 set -euo pipefail
 tar -xzf in/kit.tar.gz            # render_short.py, fonts/, mesh_v.mp4, end_v.mp4, textures/, sfx/, music/, models/
+# the repo's render_short.py rides in the bundle so fixes (e.g. the default grade) ship without repacking the kit
+[ -f render_short_repo.py ] && cp render_short_repo.py render_short.py
 mkdir -p out
 echo "::stage render"
 python3 render_short.py plan.json # writes out/video.mp4 (+ out/video_no_music.mp4), out/thumb.jpg, out/qa.json; encodes via $DAN_VENC
@@ -69,6 +72,7 @@ def main():
         sys.exit("Mac paths left in the plan:\n" + "\n".join(left))
     (out / "plan.json").write_text(txt)
     (out / "render.sh").write_text(RENDER_SH)
+    shutil.copyfile(Path(__file__).with_name("render_short.py"), out / "render_short_repo.py")
     (out / "render.sh").chmod(0o755)
     job = {"job_id": job_id, "kind": "render", "piece_id": piece, "source_id": cam_src, "session_id": session,
            "inputs": inputs, "entry": "render.sh",
@@ -81,7 +85,7 @@ def main():
     (out / "job.json").write_text(json.dumps(job, indent=2))
     tgz = out.parent / f"{job_id}.tar.gz"
     with tarfile.open(tgz, "w:gz") as t:
-        for f in ("job.json", "render.sh", "plan.json"):
+        for f in ("job.json", "render.sh", "plan.json", "render_short_repo.py"):
             t.add(out / f, arcname=f)
     print(json.dumps({"job_id": job_id, "dir": str(out), "tar": str(tgz)}))
 

@@ -71,7 +71,7 @@ export function measure(full: Buffer, hidden: Buffer, layout: Slide['layout'], t
     }
   }
   if (!pixels) return { box: null, contrast: null, pixels };
-  if (layout === 'cta' && theme === 'dan') return { box: [x0, y0, x1, y1], contrast: null, pixels }; // black on solid yellow by design
+  if (layout === 'cta' && theme !== 'depthme') return { box: [x0, y0, x1, y1], contrast: null, pixels }; // black on solid yellow by design
   bgL.sort((p, q) => p - q);
   fgL.sort((p, q) => p - q);
   const bgP90 = bgL[Math.floor(bgL.length * 0.9)];

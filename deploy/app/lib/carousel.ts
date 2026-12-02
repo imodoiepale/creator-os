@@ -73,14 +73,15 @@ export function normalizeSlides(input: Slides): Slides {
     storyblocks_id: s.storyblocks_id != null && /^\d{1,12}$/.test(String(s.storyblocks_id)) ? s.storyblocks_id : undefined,
   }));
   const out: Slides = { ...input, slides };
-  if (input.theme !== 'dan' && input.theme !== 'depthme') delete out.theme;
+  if (input.theme !== 'dan' && input.theme !== 'depthme' && input.theme !== 'james') delete out.theme;
   if (input.aspect !== '3x4' && input.aspect !== '4x5') delete out.aspect;
   return out;
 }
 
 /** pieces.slides.theme, else the piece's brand. */
 export const themeFor = (slides: Slides | null | undefined, brand?: Brand | null): ThemeId =>
-  slides?.theme === 'dan' || slides?.theme === 'depthme' ? slides.theme : (((brand && BRANDS[brand]) as { theme?: ThemeId } | undefined)?.theme || (brand === 'depthme' ? 'depthme' : 'dan'));
+  slides?.theme === 'dan' || slides?.theme === 'depthme' || slides?.theme === 'james' ? slides.theme
+    : (((brand && BRANDS[brand]) as { theme?: ThemeId } | undefined)?.theme || (brand === 'depthme' || brand === 'james' ? brand : 'dan'));
 
 // DepthMe's own guide art (licensed with the app, copied from the depthme-daily-10 templates). DepthMe slides
 // without a Storyblocks image use it, cycling like dm-carousel-mood's default "arts" list.

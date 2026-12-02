@@ -106,8 +106,10 @@ def prompt_for(job: dict) -> str:
                     "no screen recording -> the camera-only route). Read library/lessons/README.md and library/lessons/james/, "
                     "james/References/02-EDIT-BIBLE.md and 03-LOCKED-LAYOUT.md; never Dan's skills, lessons or assets. " +
                     (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. " if geo else "") +
-                    "Plan the slate, write every piece and submit one render bundle per piece, then end with the single "
-                    "JSON line the skill asks for.")
+                    "Plan the slate: the Shorts, plus 2-3 carousels built from the topic he discusses (tech: the tools, "
+                    "settings and steps he shows; the skill's 'Carousels from the topic' rule, theme james, never Dan's "
+                    "mental-health storylines). Write every piece, submit one render bundle per video piece (none for "
+                    "carousels), then end with the single JSON line the skill asks for.")
         return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']}. " + READ_LESSONS +
                 (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. Every crop, scale and camera position "
                  "must fit THIS frame after rotation (display_w x display_h); never copy an earlier edit's work/ scripts "
