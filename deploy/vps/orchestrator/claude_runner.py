@@ -133,13 +133,25 @@ def run(job: dict) -> dict:
     env = job_env(job, work_dir)
     if os.environ.get("MOCK_CLAUDE") == "1":
         return _mock(job, env, t0)
-    problem = auth_problem()
-    if problem:
-        return {"ok": False, "error": problem, "seconds": 0}
+    fallback = bool((job.get("payload") or {}).get("fallback")) and bool(os.environ.get("OPENROUTER_API_KEY"))
+    if fallback:
+        # Opus hit its usage limit: the SAME Claude Code planner (skills, tools, helper, guards) on a free model via
+        # OpenRouter's Anthropic-compatible API. ponytail: the agent can read this free-tier key in its env; use a
+        # dedicated OpenRouter key with a low credit limit for FREE_PLANNER_* if that matters.
+        free = os.environ.get("FREE_PLANNER_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        env.update(ANTHROPIC_BASE_URL="https://openrouter.ai/api", ANTHROPIC_AUTH_TOKEN=os.environ["OPENROUTER_API_KEY"],
+                   ANTHROPIC_API_KEY="", ANTHROPIC_MODEL=free, ANTHROPIC_SMALL_FAST_MODEL=free,
+                   ANTHROPIC_DEFAULT_HAIKU_MODEL=free, ANTHROPIC_DEFAULT_SONNET_MODEL=free, ANTHROPIC_DEFAULT_OPUS_MODEL=free)
+    else:
+        problem = auth_problem()
+        if problem:
+            return {"ok": False, "error": problem, "seconds": 0}
+    model = env.get("ANTHROPIC_MODEL") if fallback else os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
     cmd = ["claude", "-p", prompt_for(job), "--output-format", "json",
-           "--model", os.environ.get("CLAUDE_MODEL", "claude-opus-5-5"),
-           "--effort", (os.environ.get("CLAUDE_REFIX_EFFORT", "low") if job["kind"] == "refix"
-                        else os.environ.get("CLAUDE_EFFORT", "medium")),   # plan: medium; a refix edits the last bundle: low
+           "--model", model,
+           *([] if fallback else ["--effort", (os.environ.get("CLAUDE_REFIX_EFFORT", "low") if job["kind"] == "refix"
+                                              else os.environ.get("CLAUDE_EFFORT", "medium"))]),   # plan medium, refix low
            "--max-turns", os.environ.get("CLAUDE_MAX_TURNS", "400"),
            "--allowedTools", os.environ.get("CLAUDE_ALLOWED_TOOLS", DEFAULT_TOOLS),
            "--disallowedTools", DISALLOWED,
@@ -164,7 +176,8 @@ def run(job: dict) -> dict:
             return {"ok": False, "error": "claude printed no JSON", "log_tail": (raw[-800:] + tail)[-2000:],
                     "seconds": round(time.time() - t0)}
         final = _last_json_line(res.get("result") or "")
-        return {"ok": p.returncode == 0 and not res.get("is_error") and bool(final.get("ok", True)),
+        return {"model": model, "fallback": fallback,
+                "ok": p.returncode == 0 and not res.get("is_error") and bool(final.get("ok", True)),
                 "result": final, "text": (res.get("result") or "")[-1500:],
                 "cost_usd": res.get("total_cost_usd"), "turns": res.get("num_turns"),
                 "session_id": res.get("session_id"), "seconds": round(time.time() - t0)}

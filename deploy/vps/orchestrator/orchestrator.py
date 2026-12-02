@@ -1020,7 +1020,15 @@ class Orchestrator:
                 log.info("claude %s job %s done: %d render job(s), $%s", j["kind"], jid, made, res.get("cost_usd"))
                 continue
             err = res.get("error") or f"finished but made {made} render job(s)"
-            if re.search(r"hit your .{0,40}limit|usage limit", str(res.get("text") or "") + err, re.I):
+            limited = re.search(r"hit your .{0,40}limit|usage limit", str(res.get("text") or "") + err, re.I)
+            if limited and os.environ.get("FREE_PLANNER_FALLBACK", "1") == "1" and os.environ.get("OPENROUTER_API_KEY")                     and not (j["payload"] or {}).get("fallback"):
+                # Opus is out: the same job runs NOW on the free model (claude_runner fallback), no 30-min wait
+                self.db.execute("UPDATE jobs SET status='queued', attempts=greatest(attempts-1,0), result=%s, "
+                                "payload = payload || jsonb_build_object('fallback', true), updated_at=now() WHERE id=%s",
+                                (Jsonb(res), jid))
+                log.warning("claude %s job %s: Opus usage limit -> re-queued on the free planner model", j["kind"], jid)
+                continue
+            if limited:
                 # Claude account usage limit: not the plan's fault. Wait 30 min and try again, no attempt used.
                 self.db.execute("UPDATE jobs SET status='queued', attempts=greatest(attempts-1,0), result=%s, "
                                 "payload = payload || jsonb_build_object('not_before', now() + interval '30 minutes'), "
