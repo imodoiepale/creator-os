@@ -5,5 +5,7 @@
 # dan's files; it can write /work (group "work") and its own ~/.claude.
 umask 002
 export HOME=/home/agent
+# ~/.claude.json (project + MCP approvals, e.g. the Storyblocks /mcp login) lives in the persisted ~/.claude volume
+[ -e "$HOME/.claude.json" ] || ln -s "$HOME/.claude/claude.json" "$HOME/.claude.json" 2>/dev/null || true
 cd "${ENGINE_DIR:-/engine}" || exit 1
 exec /usr/local/bin/claude "$@"
