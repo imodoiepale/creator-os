@@ -111,12 +111,18 @@ Optional `storyblocks_id` pins an exact image. `png_key` is set by the renderer.
 2. Write each into the slate with `"format": "4x5", "recipe": "dan-carousel"`, `title`, `hook`,
    `caption`, `hashtags` (3-5), `platforms: ["instagram","tiktok"]` (DepthMe slots: the slot's platforms,
    plus `slot` and `meta`), and `slides` as above (no
-   `png_key`, no `duration_s`). Pick `storyblocks_id` only if you searched Storyblocks yourself;
-   otherwise give a good `image_query` and leave the id out (the app's Studio "Auto-pick images"
-   or Dan picks one).
+   `png_key`, no `duration_s`). **Images via the Storyblocks MCP (the server has no API keys):** for
+   every slide that shows a photo (all but a Dan `cta`), search with `mcp__storyblocks__search_images`
+   (portrait, 2-5 word query matching the slide's mood; prefer one consistent light across the set:
+   all warm golden-hour or all cool blue-hour, no busy text-heavy images, space for the text), then
+   `mcp__storyblocks__get_download_url` for the chosen id and store it:
+   `python3 .claude/skills/dan-autopilot/scripts/autopilot.py sb-fetch --kind image --id <id> --url '<link>'`
+   (stores `storyblocks/image/<id>.jpg` in R2; a cached id costs nothing). Then set `storyblocks_id`
+   on the slide. The renderer uses that R2 copy first. Only if the MCP is unavailable, give a good
+   `image_query` and leave the id out (Studio "Auto-pick images" or Dan picks one).
 3. **Do not submit a render bundle for 4x5 pieces** (CONTRACTS). The swipe app renders them: it picks
    up `planned` 4x5 pieces with slides (15 s after `updated_at`), licenses each Storyblocks image
-   once (shared copy `storyblocks/images/<id>.jpg`, reused by every carousel and re-render), writes
+   once (uses `storyblocks/image/<id>.jpg` from sb-fetch if present, else the API copy `storyblocks/images/<id>.jpg`, reused by every carousel and re-render), writes
    `pieces/<id>/slide-<n>.png` + `thumb.jpg`, runs QA and sets `ready` or `qa_failed`.
    A render error is in `pieces.qa.render_error` and is retried every 10 min.
    **QA** (`pieces.qa`, `{pass, renderer:"app", issues[], slides:[{n, ok, issues, box, contrast, dim}]}`):

@@ -1,6 +1,7 @@
 import { brandName } from './brands';
 import { q } from './db';
 import { alertReady } from './push';
+import { notify } from './notify';
 import { BRANDS, DEFAULT_BRAND, type Brand } from './brands';
 
 // Watches for pieces that became ready (GPU renders, app-rendered carousels) and alerts once per batch:
@@ -45,7 +46,64 @@ export async function checkReady(): Promise<void> {
     const body = batchDone
       ? `${info.title}${info.brand === DEFAULT_BRAND ? '' : ` (${BRANDS[info.brand]?.name || info.brand})`}: everything rendered. Swipe through them now.`
       : `${info.title}${info.brand === DEFAULT_BRAND ? '' : ` (${BRANDS[info.brand]?.name || info.brand})`}: ${info.open} still rendering.`;
-    const r = await alertReady({ title, body, url: '/home?tab=home', tag: `ready-${src}` }, info.brand, `ready:${src}:${batchDone ? 'batch' : p.ids[0]}`);
-    console.log(`[ready] ${title} (${info.title}) -> push ${r.push}${r.whatsapp ? ', whatsapp' : ''}`);
+    const key = `ready:${src}:${batchDone ? 'batch' : p.ids[0]}`;
+    const r = await alertReady({ title, body, url: p.ids.length === 1 ? `/home?piece=${p.ids[0]}` : '/home?tab=home', tag: `ready-${src}` }, info.brand, key);
+    // WhatsApp: every new piece with its own deep link (unless the push path above already sent WhatsApp)
+    let wa = r.whatsapp;
+    if (!wa && process.env.NOTIFY_READY_WA !== 'off') {
+      const list = await pieceLines(batchDone
+        ? `p.source_id = $1 AND p.status = 'ready'`
+        : `p.id = ANY($1::uuid[])`, [batchDone ? src : p.ids]);
+      wa = await notify(`✅ ${title}
+${body}
+
+${list}`, { dedupeKey: `${key}:wa` });
+    }
+    console.log(`[ready] ${title} (${info.title}) -> push ${r.push}${wa ? ', whatsapp' : ''}`);
   }
+}
+
+const FMT: Record<string, string> = { '9x16': 'Short', '16x9': 'Long-form', '4x5': 'Carousel' };
+const base = () => (process.env.APP_PUBLIC_URL || 'https://engine.depthme.app').replace(/\/+$/, '');
+const dur = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
+/** "• Title · Short · 0:42
+  https://.../home?piece=<id>" per piece (max 25, then "+N more"). */
+async function pieceLines(where: string, args: unknown[], max = 25): Promise<string> {
+  const rows = await q<{ id: string; title: string | null; format: string; duration_s: number | null; n: number | null; scheduled_at: string | null }>(
+    `SELECT p.id, p.title, p.format, p.duration_s, jsonb_array_length(coalesce(p.slides->'slides','[]'::jsonb))::int AS n, p.scheduled_at
+     FROM pieces p WHERE ${where} ORDER BY p.scheduled_at NULLS LAST, p.updated_at DESC`, args);
+  const out = rows.slice(0, max).map((x) => {
+    const what = x.format === '4x5' ? `Carousel · ${x.n || 0} slides` : `${FMT[x.format] || x.format}${x.duration_s ? ` · ${dur(x.duration_s)}` : ''}`;
+    const when = x.scheduled_at ? ` · ${new Date(x.scheduled_at).toLocaleString('en-US', { timeZone: process.env.SLOT_TZ_DEFAULT || 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '';
+    return `• ${(x.title || 'Untitled').slice(0, 80)} · ${what}${when}
+  ${base()}/home?piece=${x.id}`;
+  });
+  if (rows.length > max) out.push(`+${rows.length - max} more: ${base()}/home`);
+  return out.join('\n') || '(none)';
+}
+
+const gd = globalThis as unknown as { __danDaily?: string };
+/** Once a day (DAILY_SUMMARY_HOUR, default 8, in SLOT_TZ_DEFAULT): what is waiting, scheduled and posted, with links. */
+export async function dailySummary(now = new Date()): Promise<boolean> {
+  const hour = Number(process.env.DAILY_SUMMARY_HOUR ?? 8);
+  if (process.env.DAILY_SUMMARY === 'off' || !(hour >= 0)) return false;
+  const tz = process.env.SLOT_TZ_DEFAULT || 'America/New_York';
+  const [d, h] = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .format(now).split(', ');
+  if (Number(h) < hour || gd.__danDaily === d) return false;
+  gd.__danDaily = d;
+  const [c] = await q<{ waiting: number; scheduled: number; posted: number }>(
+    `SELECT count(*) FILTER (WHERE status='ready')::int AS waiting,
+            count(*) FILTER (WHERE status IN ('approved','scheduled'))::int AS scheduled,
+            count(*) FILTER (WHERE status='posted' AND updated_at > now() - interval '24 hours')::int AS posted
+     FROM pieces`);
+  const text = [
+    `☀️ Creator OS daily summary (${d})`,
+    `${c.waiting} waiting for review · ${c.scheduled} scheduled · ${c.posted} posted in the last 24 h`,
+    '', `*Waiting for review*`, await pieceLines(`p.status = 'ready'`, [], 15),
+    '', `*Scheduled*`, await pieceLines(`p.status IN ('approved','scheduled')`, [], 10),
+    '', `*Posted (24 h)*`, await pieceLines(`p.status = 'posted' AND p.updated_at > now() - interval '24 hours'`, [], 10),
+    '', `Open the app: ${base()}/home`,
+  ].join('\n');
+  return notify(text, { dedupeKey: `daily:${d}`, dedupeMin: 20 * 60 });
 }

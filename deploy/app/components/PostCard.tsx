@@ -190,7 +190,7 @@ function ShortMedia({ piece, onDoubleTap }: { piece: Piece; onDoubleTap: () => v
   useFeedAutoplay(
     ref,
     () => !document.querySelector('.screen'),
-    () => { setLive(true); const el = v.current; if (el && el.paused) void safePlay(el, soundOn); },
+    () => { setLive(true); const el = v.current; if (el && el.paused) void safePlay(el); },
     () => { const el = v.current; if (el && !el.paused) el.pause(); },
   );
   const tap = useTaps(() => nav.setTab('reels', { reelStart: piece.id }), onDoubleTap);

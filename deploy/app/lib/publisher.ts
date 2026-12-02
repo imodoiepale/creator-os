@@ -11,7 +11,7 @@ import { renderCarousel, renderPlannedCarousels } from './carousel';
 import { maybeCollect } from './analytics';
 import { notify } from './notify';
 import { planDate } from './slots';
-import { checkReady } from './ready-notify';
+import { checkReady, dailySummary } from './ready-notify';
 
 // Publisher: approved pieces -> Postiz. Runs inside the app container (instrumentation.ts starts it).
 //
@@ -428,7 +428,9 @@ export function startPublisher(): void {
   setInterval(() => {
     if (checking) return;
     checking = true;
-    checkReady().catch((e) => log('ready alerts', (e as Error).message)).finally(() => { checking = false; });
+    checkReady().catch((e) => log('ready alerts', (e as Error).message))
+      .then(() => dailySummary()).catch((e) => log('daily summary', (e as Error).message))
+      .finally(() => { checking = false; });
   }, Number(process.env.NOTIFY_READY_CHECK_S || 15) * 1000);
   log(`started, every ${every / 1000}s, limit ${rateLimit()}/h`);
 }

@@ -1316,3 +1316,10 @@ button.fx-hit:active { background: rgba(255, 255, 255, 0.04); }
   .cc-sky.open { left: 8px; }
   .cc-sky-now { cursor: pointer; }
 }
+/* Recorder: the second recording (camera + screen of one session) */
+.pair-slot { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+.pair-slot .pair-prev { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: #000; flex: none; }
+.pair-slot span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pair-slot span i { font-style: normal; font-size: 12px; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair-slot .btn-secondary { flex: 1; text-align: center; cursor: pointer; }
+.post-focus { scroll-margin-top: 64px; } .post-focus > * { box-shadow: 0 0 0 2px var(--accent, #FFD400); border-radius: 12px; }

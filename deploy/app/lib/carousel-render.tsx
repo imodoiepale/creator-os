@@ -124,9 +124,19 @@ const coverSize = (t: string, th: Theme) => (th.display.upper
 const headSize = (t: string) => (t.length <= 30 ? 74 : t.length <= 60 ? 62 : 52);
 
 function Bg({ o, t, w, h }: { o: RenderOpts; t: Theme; w: number; h: number }) {
+  // One grade per brand so every slide of a set reads as one shoot: Dan warm (amber highlights, teal-free
+  // shadows), DepthMe cool (violet-blue). Soft-light tint + slight desaturating darken + an edge vignette
+  // that keeps the eye on the centre and the corners (counter, handle) legible.
+  const fill = { position: 'absolute' as const, top: 0, left: 0, width: w, height: h, display: 'flex' };
+  const tint = t.id === 'depthme' ? 'rgba(70,60,180,0.30)' : 'rgba(255,150,60,0.22)';
   return o.image ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={o.image} width={w} height={h} style={{ position: 'absolute', top: 0, left: 0, width: w, height: h, objectFit: 'cover' }} />
+    <div style={{ ...fill }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={o.image} width={w} height={h} style={{ ...fill, objectFit: 'cover' }} />
+      <div style={{ ...fill, background: tint, mixBlendMode: 'soft-light' }} />
+      <div style={{ ...fill, background: `rgba(${t.shade},0.12)` }} />
+      <div style={{ ...fill, backgroundImage: `radial-gradient(circle at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%)` }} />
+    </div>
   ) : (
     <div style={{ position: 'absolute', top: 0, left: 0, width: w, height: h, display: 'flex', backgroundImage: t.glow }} />
   );
@@ -137,7 +147,7 @@ function Frame({ s, o, overlay, children }: { s: Slide; o: RenderOpts; overlay: 
   const { w, h } = dims(o.aspect);
   const lab: React.CSSProperties = { display: 'flex', fontFamily: t.label.family, fontWeight: t.label.weight, fontSize: 26 };
   return (
-    <div style={{ width: w, height: h, display: 'flex', position: 'relative', background: t.bg, fontFamily: t.body.family, fontWeight: t.body.weight, color: '#fff' }}>
+    <div style={{ width: w, height: h, display: 'flex', position: 'relative', background: t.bg, fontFamily: t.body.family, fontWeight: t.body.weight, color: '#fff', textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}>
       <Bg o={o} t={t} w={w} h={h} />
       <div style={{ position: 'absolute', top: 0, left: 0, width: w, height: h, display: 'flex', backgroundImage: overlay }} />
       {o.dim ? <div style={{ position: 'absolute', top: 0, left: 0, width: w, height: h, display: 'flex', background: `rgba(${t.shade},${o.dim})` }} /> : null}
