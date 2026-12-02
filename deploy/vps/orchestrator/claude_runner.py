@@ -166,10 +166,11 @@ from common import claude_usage  # noqa: E402
 
 def fast_slate(job: dict, work_dir: Path) -> str:
     """tools/fastedit (library/FAST_EDIT_STRATEGIES.md): learn weights from swiped pieces, draft the Shorts slate in
-    seconds from the transcript, and hand it to Claude as the plan. Dan/DepthMe footage plans only; FASTEDIT=0 turns
-    it off. Never fails the job: any error just means Claude plans from scratch as before."""
+    seconds from the transcript, and hand it to Claude as the plan. Footage plans of every brand (james: windows from
+    the camera transcript inside the pair's shared span, screen/camera layout per piece); FASTEDIT=0 turns it off.
+    Never fails the job: any error just means Claude plans from scratch as before."""
     p = job.get("payload") or {}
-    if job["kind"] != "plan" or p.get("skill") or p.get("brand") == "james" or os.environ.get("FASTEDIT", "1") == "0":
+    if job["kind"] != "plan" or p.get("skill") or os.environ.get("FASTEDIT", "1") == "0":
         return ""
     try:
         import importlib.util
@@ -178,22 +179,37 @@ def fast_slate(job: dict, work_dir: Path) -> str:
         spec = importlib.util.spec_from_file_location("fastedit", Path(ENGINE, "tools/fastedit/plan.py"))
         fe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fe)
-        w = Path(WORK, "fastedit-weights.json")   # /engine is re-synced; learned weights live in /work
-        if not w.exists():
-            shutil.copy(fe.WEIGHTS, w)
-        fe.WEIGHTS = w
         with connect() as db:
-            rows = db.execute("SELECT status, meta, reject_reason, fix_note FROM pieces WHERE format='9x16'").fetchall()
-        W = fe.learn([dict(r) for r in rows])
+            src = db.execute("SELECT brand, pair FROM sources WHERE id=%s", (job["source_id"],)).fetchone() or {}
+            brand = src.get("brand") or p.get("brand") or "dan"
+            rows = db.execute("SELECT status, meta, reject_reason, fix_note, brand FROM pieces "
+                              "WHERE format='9x16' AND brand=%s", (brand,)).fetchall()
+        seed = fe.weights_path(brand)
+        # /engine is re-synced; learned weights live in /work, one file per brand (weights.json / weights-<brand>.json)
+        fe.WEIGHTS = Path(WORK, "fastedit-weights.json")
+        w = fe.weights_path(brand)
+        if not w.exists() and seed.exists():
+            shutil.copy(seed, w)
+        W = fe.learn([dict(r) for r in rows], fe.load_weights(brand), brand)
         w.write_text(json.dumps(W, indent=1) + "\n")
         t = work_dir / "transcript.json"
         st = Storage()
-        st.s3.download_file(st.bucket, f"sources/{job['source_id']}/transcript.json", str(t)) if not st.local else \
-            shutil.copy(st._p(f"sources/{job['source_id']}/transcript.json"), t)
-        pcs = fe.plan(fe.load_words(t), [], W, p.get("brand") or "dan")
+        key = f"sources/{job['source_id']}/transcript.json"
+        if st.local:
+            shutil.copy(st._p(key), t)
+        else:
+            st.s3.download_file(st.bucket, key, str(t))
+        pair = src.get("pair") if brand == "james" else None
+        pcs = fe.plan(fe.load_words(t), [], W, brand, pair=pair)
         if not pcs:
             return ""
         (work_dir / "fast_slate.json").write_text(json.dumps(pcs, indent=1))
+        if brand == "james":
+            return (f"FAST DRAFT: tools/fastedit already drafted {len(pcs)} James shorts at $DAN_WORK_DIR/fast_slate.json "
+                    "(camera-time windows meta.camera_spans, meta.lag_s, and meta.layout: face / split_top / split_bottom / "
+                    "screen per stretch with screen times). Use them as the pieces: pass meta.camera_spans as build_plan.py "
+                    "--spans, check the layout against screen_focus.py and fix any wrong state, keep meta (meta.strategy "
+                    "feeds the learner), write James' titles/hooks/captions. Do not re-pick the stretches from scratch. ")
         return (f"FAST DRAFT: tools/fastedit already drafted {len(pcs)} Shorts at $DAN_WORK_DIR/fast_slate.json "
                 "(windows, spans, cuts, B-roll spots, meta.strategy). Use it as the Shorts plan: keep its windows and "
                 "meta (meta.strategy must stay on each piece, it feeds the learner), write real titles/hooks/captions, "
