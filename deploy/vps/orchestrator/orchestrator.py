@@ -1392,17 +1392,23 @@ class Orchestrator:
                     checks[k] = {"ok": True if ok else checks.get(k, {}).get("ok", False), "value": m[k], "postfix": True}
             qa.update(checks=checks, postfix=m, **({"pass": True, "fail": []} if ok else {}))
             self.db.execute("UPDATE pieces SET qa=%s, meta = coalesce(meta,'{}') || %s, status = CASE WHEN %s THEN 'ready' ELSE status END, "
+                            "video_key = CASE WHEN %s THEN coalesce(video_key, 'pieces/' || id || '/video.mp4') ELSE video_key END, "
+                            "thumb_key = CASE WHEN %s THEN coalesce(thumb_key, 'pieces/' || id || '/thumb.jpg') ELSE thumb_key END, "
                             "stage_times = stage_times || jsonb_build_object('ready', now()), updated_at=now() WHERE id=%s",
-                            (Jsonb(qa), Jsonb({"postfix_tried": True}), ok, pid))
+                            (Jsonb(qa), Jsonb({"postfix_tried": True}), ok, ok, ok, pid))
             log.info("postfix %s: %s %s", pid, "READY" if ok else "still failing", m)
         if self.postfix_tasks:
             return
-        for r in self.db.execute("SELECT id, video_key, qa FROM pieces WHERE status='qa_failed' AND video_key IS NOT NULL "
+        for r in self.db.execute("SELECT id, coalesce(video_key, 'pieces/' || id || '/video.mp4') video_key, qa FROM pieces "
+                                 "WHERE status='qa_failed' "
                                  "AND NOT coalesce((meta->>'postfix_tried')::boolean, false) ORDER BY updated_at LIMIT 3").fetchall():
             fails = set((r["qa"] or {}).get("fail") or [])
             if not fails or not fails <= postfix_encode.ENCODE_ONLY:
                 continue
             pid, key = str(r["id"]), r["video_key"]
+            if not self.store.exists(key):
+                self.db.execute("UPDATE pieces SET meta = coalesce(meta,'{}') || %s WHERE id=%s", (Jsonb({"postfix_tried": True}), pid))
+                continue
 
             def job(pid=pid, key=key):
                 import tempfile
