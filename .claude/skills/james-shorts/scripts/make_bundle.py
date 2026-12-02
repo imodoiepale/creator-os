@@ -3,7 +3,7 @@
 
     python3 make_bundle.py --plan plan.json --piece-id <uuid> --session-id <uuid> \
         --camera-source <uuid> --camera-ext mov [--screen-source <uuid> --screen-ext mp4] \
-        [--kit-key kit/james-kit-1.tar.gz] [--job-id <uuid>] [--timeout 900] --out bundles
+        [--kit-key kit/james-kit-2.tar.gz] [--job-id <uuid>] [--timeout 900] --out bundles
 
 Writes bundles/<job_id>/{job.json, render.sh, plan.json} and bundles/<job_id>.tar.gz (files at the archive root).
 The plan is rewritten for the worker: camera -> in/camera.<ext>, screen -> in/screen.<ext>, kit -> "." (render.sh
@@ -42,7 +42,7 @@ def main():
     piece, session = arg(a, "--piece-id"), arg(a, "--session-id")
     cam_src, cam_ext = arg(a, "--camera-source"), arg(a, "--camera-ext").lstrip(".")
     scr_src, scr_ext = arg(a, "--screen-source"), (arg(a, "--screen-ext") or "mp4").lstrip(".")
-    kit_key = arg(a, "--kit-key", "kit/james-kit-1.tar.gz")
+    kit_key = arg(a, "--kit-key", "kit/james-kit-2.tar.gz")
     out = Path(arg(a, "--out", "bundles")) / job_id
     out.mkdir(parents=True, exist_ok=True)
 

@@ -13,7 +13,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:   # a worker without numpy still renders: studio, no auto grade
+    np = None
 
 _here = Path(__file__).resolve().parent   # house.json sits next to this file in the kit, one up in the repo
 HOUSE = json.loads(next(p for p in (_here / "house.json", _here.parent / "house.json") if p.exists()).read_text())
@@ -51,6 +54,8 @@ def detect(video, start=0.0, dur=None):
     """studio = still framing (phone/camera on a stand); handheld = the frame wanders. Phase correlation of edge
     images 0.25 s apart: a fixed camera peaks at 0 (the still background outweighs the moving person), a hand-held
     one at 1-25 px nearly every step (bigger jumps are scene changes or noise and are ignored)."""
+    if np is None:
+        return {"style": "studio", "moving_share": None, "luma": None, "grade": grade(HOUSE["grade"]["target_luma"])}
     f = frames(video, 32, start, dur)
     s = [shift(edges(a), edges(b)) for a, b in zip(f, f[1:])]
     moving = float(np.mean([1 <= x <= 25 for x in s])) if s else 0.0
