@@ -33,9 +33,10 @@ DISALLOWED = "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*),Bash(git:*),Bash(dock
 
 
 # the lessons loop (library/lessons/README.md): every plan and fix starts from Dan's corrections
-READ_LESSONS = ("Before planning, read every file in library/lessons/ (README.md first, then all the others, "
-                "including subfolders) and library/REFERENCES.md, and follow them; before you finish, check "
-                "the result against each lesson that applies to this brand and format. ")
+READ_LESSONS = ("Before planning, read library/lessons/INDEX.md (one line per lesson: name, formats, rule), then open ONLY "
+                "the lessons whose formats match this source's brand and output formats, plus library/REFERENCES.md; follow "
+                "them and check the result against them before you finish. The skills' Python builders do the detailed "
+                "work: plan, pick, and pass inputs; don't re-derive what a script already computes. ")
 
 
 def lesson_prompt(job: dict) -> str:
@@ -47,7 +48,7 @@ def lesson_prompt(job: dict) -> str:
             f"{p['dir']}/<short-kebab-name>.md in the README's file format (type feedback, added {p['date']}, "
             f"source: {p['source']} proposal #{p['id']}), with the rule, **Why:** and **How to apply:**. "
             "Then add a one-line link to it in the affected skill(s) under .claude/skills/*/SKILL.md (a "
-            "'Lessons' list near the top; create the list if missing). Change nothing else, do not run git. "
+            "'Lessons' list near the top; create the list if missing). Then run python3 library/lessons/make_index.py to refresh the index. Change nothing else, do not run git. "
             'End with one JSON line: {"ok": true, "name": "<short-kebab-name>", "lesson_file": '
             '"<path from the engine root>", "skills": ["<skill dirs you linked>"]}.')
 
@@ -64,12 +65,31 @@ def prompt_for(job: dict) -> str:
                 "that needs a voice, one HyperFrames render bundle per video piece, then end with the single "
                 "JSON line the skill asks for.")
     if job["kind"] == "plan":
+        geo = (job["payload"] or {}).get("source_probe")
+        if (job["payload"] or {}).get("brand") == "james":
+            return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']} BRAND=james. "
+                    "This is James Epale's (EPALE) session, not Dan's: follow the skill's 'Brand james' section and the "
+                    "james-shorts skill's Server mode with this skill's helper (recipe james-shorts, format 9x16, platforms "
+                    "instagram+tiktok, bundles from james-shorts/scripts/make_bundle.py with --kit-key kit/james-kit-1.tar.gz; "
+                    "no screen recording -> the camera-only route). Read library/lessons/README.md and library/lessons/james/, "
+                    "james/References/02-EDIT-BIBLE.md and 03-LOCKED-LAYOUT.md; never Dan's skills, lessons or assets. " +
+                    (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. " if geo else "") +
+                    "Plan the slate, write every piece and submit one render bundle per piece, then end with the single "
+                    "JSON line the skill asks for.")
         return (f"Use the dan-autopilot skill. MODE=plan JOB_ID={job['id']} SOURCE_ID={job['source_id']}. " + READ_LESSONS +
+                (f"SOURCE GEOMETRY (ffprobe of the raw file): {json.dumps(geo)}. Every crop, scale and camera position "
+                 "must fit THIS frame after rotation (display_w x display_h); never copy an earlier edit's work/ scripts "
+                 "or hard-coded crops (e.g. a 4K expand-mind crop) onto a different shoot. " if geo else "") +
                 "Plan the full slate for this source, write every piece and submit one render bundle per "
                 "piece with the skill's helper, then end with the single JSON line the skill asks for.")
     return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
+            f"FIRST run: python3 {HELPER_REL} last-bundle --piece {job['piece_id']} --out $DAN_WORK_DIR/b . That is the plan "
+            "that already exists: keep it. Change ONLY what the failure / fix note names (the log tail shows the exact "
+            "error), smoke-test the changed file, then submit-bundle --dir $DAN_WORK_DIR/b. Do not re-plan the piece "
+            "and do not re-read every lesson; open a lesson only if the failure is about it. "
             f"SOURCE_ID={job['source_id']} REASON={job['payload'].get('reason', 'fix')}. " + READ_LESSONS +
-            "Read the piece (fix_note or QA failures), fix the edit, submit one new render bundle, "
+            "Read the piece (fix_note or QA failures; a 'render:' failure carries the GPU log tail with the exact "
+            "command that broke), fix the edit at its cause, submit one new render bundle, "
             "then end with the single JSON line the skill asks for.")
 
 
@@ -118,7 +138,8 @@ def run(job: dict) -> dict:
         return {"ok": False, "error": problem, "seconds": 0}
     cmd = ["claude", "-p", prompt_for(job), "--output-format", "json",
            "--model", os.environ.get("CLAUDE_MODEL", "claude-opus-5-5"),
-           "--effort", os.environ.get("CLAUDE_EFFORT", "low"),  # planning: Opus at low effort (fast, cheap)
+           "--effort", (os.environ.get("CLAUDE_REFIX_EFFORT", "low") if job["kind"] == "refix"
+                        else os.environ.get("CLAUDE_EFFORT", "medium")),   # plan: medium; a refix edits the last bundle: low
            "--max-turns", os.environ.get("CLAUDE_MAX_TURNS", "400"),
            "--allowedTools", os.environ.get("CLAUDE_ALLOWED_TOOLS", DEFAULT_TOOLS),
            "--disallowedTools", DISALLOWED,

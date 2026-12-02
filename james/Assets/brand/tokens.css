@@ -1,0 +1,17 @@
+/* EPALE "Cobalt Cinema" design tokens — single source of truth. Copy into each project's assets/. */
+:root {
+  --accent:      #1F5BFF; /* Electric Cobalt: hero words, emphasis, strokes, wipes */
+  --accent-deep: #07102E; /* Midnight Navy: dark scenes, vignette, set tint */
+  --accent-glow: #5CE1FF; /* Ice Cyan: glow, light leaks, the single "break" colour */
+  --ink:         #05060A; /* black cards, text on light */
+  --paper:       #E8EEF8; /* Cool Paper: light poster scenes */
+  --white:       #FFFFFF; /* connector captions */
+
+  --font-hero:      'Anton', 'League Gothic', sans-serif;        /* ultra-condensed hero word */
+  --font-connector: 'Poppins', 'Montserrat', sans-serif;         /* word-synced captions */
+  --font-accent:    'Allura', 'Playfair Display', serif;         /* small script / italic filler */
+}
+@font-face { font-family:'Anton';  src:url('fonts/Anton-Regular.ttf'); font-weight:400; }
+@font-face { font-family:'Allura'; src:url('fonts/Allura-Regular.ttf'); font-weight:400; }
+@font-face { font-family:'Poppins'; src:url('fonts/Poppins-SemiBold.ttf'); font-weight:600; }
+@font-face { font-family:'Poppins'; src:url('fonts/Poppins-Bold.ttf'); font-weight:700; }

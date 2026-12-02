@@ -1,0 +1,13 @@
+{
+  "name": "EPALE",
+  "email": "ijepale@gmail.com",
+  "phone": "+254 743 854 888",
+  "phone_tel": "+254743854888",
+  "end_emails": ["ijepale@gmail.com", "info@nsait.co.ke"],
+  "palette": "Cobalt Cinema (see tokens.css)",
+  "formats": {
+    "vertical":   { "width": 1080, "height": 1920, "fps": 30, "targets": ["Instagram Reels", "TikTok", "YouTube Shorts"] },
+    "horizontal": { "width": 1920, "height": 1080, "fps": 30, "targets": ["YouTube", "Instagram feed (optional)"] }
+  },
+  "note": "Same style system in both aspect ratios; layout scales via per-format tokens (type scale x1.35 vertical, safe zones differ)."
+}

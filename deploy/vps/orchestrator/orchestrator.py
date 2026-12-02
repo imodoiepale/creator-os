@@ -353,6 +353,25 @@ def task_pair(a: dict) -> dict:
     return res
 
 
+def probe_source(store: Storage, key: str) -> dict:
+    """Size, rotation, display size, codec and HDR transfer of a raw file in R2 (ffprobe reads only the header)."""
+    try:
+        src = store.presign(key)
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height,codec_name,color_transfer,r_frame_rate:stream_side_data=rotation:format=duration",
+                            "-of", "json", src], capture_output=True, text=True, timeout=120)
+        d = json.loads(r.stdout or "{}"); s = (d.get("streams") or [{}])[0]
+        rot = next((int(x.get("rotation")) for x in s.get("side_data_list") or [] if x.get("rotation") is not None), 0)
+        w, h = int(s.get("width") or 0), int(s.get("height") or 0)
+        dw, dh = (h, w) if rot % 180 else (w, h)
+        return {"width": w, "height": h, "rotation": rot, "display_w": dw, "display_h": dh,
+                "orientation": "portrait" if dh > dw else "landscape", "codec": s.get("codec_name"),
+                "hdr": s.get("color_transfer") in ("arib-std-b67", "smpte2084"), "transfer": s.get("color_transfer"),
+                "fps": s.get("r_frame_rate"), "duration_s": float((d.get("format") or {}).get("duration") or 0)}
+    except Exception as e:  # noqa: BLE001 - planning still works without it
+        return {"error": str(e)[:200]}
+
+
 def task_ugc(s: dict) -> dict:
     """UGC (track 'ugc'): strip metadata + a light per-file grade (ugc.py), upload as the piece's video."""
     import ugc
@@ -419,12 +438,19 @@ class Orchestrator:
         self.ugc_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ugc")
         self.ugc_tasks: dict[str, tuple[dict, Future]] = {}
         self.copy_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="copy")
+        self.postfix_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postfix")
+        self.postfix_tasks: dict[str, Future] = {}
         self.copy_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
         self.est_cache: dict[str, float] = {}
         self.last_eta = 0.0
         self.last_disk = 0.0   # source id -> when its R2 files were last seen
         self.recover()
+        try:   # Storyblocks for the planner without its keys (localhost only; storyblocks_broker.py)
+            import storyblocks_broker
+            storyblocks_broker.serve(self.store)
+        except Exception as e:  # noqa: BLE001 - planning still works, just without Storyblocks
+            log.warning("storyblocks broker not started: %s", e)
 
     def state(self, key: str) -> str | None:
         r = self.db.execute("SELECT value FROM autopilot_state WHERE key=%s", (key,)).fetchone()
@@ -533,7 +559,7 @@ class Orchestrator:
                 log.info("paired %s + %s (%s, lag %.2f s)", a["cam_title"], a["scr_title"], res.get("method"),
                          float(res.get("lag_s") or 0))
             else:
-                alert(f"Dan Autopilot: James' \"{a['cam_title']}\" and \"{a['scr_title']}\" could not be paired "
+                alert(f"Creator OS: James' \"{a['cam_title']}\" and \"{a['scr_title']}\" could not be paired "
                       f"({res.get('reason')}). Pair them by hand in the app (Needs pairing).")
         rows = self.db.execute("SELECT id, title, track, r2_key, brand, created_at, pair, "
                                "extract(epoch FROM now() - created_at) age FROM sources WHERE status='uploaded' "
@@ -649,6 +675,17 @@ class Orchestrator:
         return True
 
     def dispatch_gpu(self) -> None:
+        paused = self.state("gpu_paused")
+        if paused:   # circuit breaker (gpu_error): nothing goes to RunPod until it is cleared
+            # a "N failed in a row" pause lifts itself once a NEW bundle arrives after it (Opus repaired the edit);
+            # the per-plan canary below still sends only one render first. Missing assets stay paused (manual).
+            fresh = "in a row" in paused and self.db.execute(
+                "SELECT 1 FROM jobs j, autopilot_state s WHERE s.key='gpu_paused' AND j.kind='render' "
+                "AND j.status='queued' AND j.created_at > s.updated_at LIMIT 1").fetchone()
+            if not fresh:
+                return
+            self.db.execute("DELETE FROM autopilot_state WHERE key='gpu_paused'")
+            log.info("GPU pause lifted: a repaired bundle arrived after it (%s)", paused[:120])
         limit = None
         if MAX_IN_FLIGHT > 0:
             running = self.db.execute("SELECT count(*) n FROM jobs WHERE status='running' AND kind = ANY(%s)",
@@ -663,13 +700,31 @@ class Orchestrator:
         if not rows:
             self.budget_blocked = False
             return
+        # canary, PER PLAN: until one render of a source's newest plan has succeeded, that source sends one render at
+        # a time, so a broken worker, image or new recipe fails once instead of burning the whole batch in parallel
+        proven = {str(r["source_id"]) for r in self.db.execute(
+            "SELECT DISTINCT r.source_id FROM jobs r WHERE r.kind='render' AND r.status='done' AND r.finished_at > "
+            "coalesce((SELECT max(p.finished_at) FROM jobs p WHERE p.kind='plan' AND p.source_id=r.source_id), '-infinity')").fetchall()}
+        busy = {str(r["source_id"]): r["n"] for r in self.db.execute(
+            "SELECT source_id, count(*) n FROM jobs WHERE kind='render' AND status='running' GROUP BY 1").fetchall()}
+        keep = []
+        for r in rows:
+            sid = str(r["source_id"])
+            if r["kind"] == "render" and sid not in proven:
+                if busy.get(sid, 0) >= 1:
+                    continue
+                busy[sid] = busy.get(sid, 0) + 1
+            keep.append(r)
+        rows = keep
+        if not rows:
+            return
         spent = self.spent_today()
         if spent >= DAILY_BUDGET:
             self.budget_blocked = True
             day = time.strftime("%Y-%m-%d", time.gmtime())
             if self.state("budget_alerted") != day:
                 self.set_state("budget_alerted", day)
-                alert(f"Dan Autopilot: RunPod daily budget reached (${spent:.2f} of ${DAILY_BUDGET:.2f}). "
+                alert(f"Creator OS: RunPod daily budget reached (${spent:.2f} of ${DAILY_BUDGET:.2f}). "
                       f"{len(rows)} GPU job(s) wait until tomorrow (UTC), or raise RUNPOD_DAILY_BUDGET_USD.")
             return
         self.budget_blocked = False
@@ -687,7 +742,7 @@ class Orchestrator:
                 log.warning("refused GPU job %s: %s", j["id"], why)
                 self.db.execute("UPDATE jobs SET status='failed', result=%s, updated_at=now() WHERE id=%s",
                                 (Jsonb({"error": f"refused by the security gate: {why}"}), j["id"]))
-                alert(f"Dan Autopilot: refused a GPU job ({j['kind']}) that broke the job rules: {why}")
+                alert(f"Creator OS: refused a GPU job ({j['kind']}) that broke the job rules: {why}")
                 continue
             try:
                 rid = self.gpu.run(payload)
@@ -702,7 +757,7 @@ class Orchestrator:
                 self.db.execute("UPDATE pieces SET status='rendering', updated_at=now(), stage_times = stage_times "
                                 "|| jsonb_build_object('rendering', now()) WHERE id=%s", (j["piece_id"],))
             if j["kind"] == "transcribe" and j["attempts"] == 0:
-                alert(f"Dan Autopilot: got \"{j['title']}\". Transcribing on the GPU now.")
+                alert(f"Creator OS: got \"{j['title']}\". Transcribing on the GPU now.")
             log.info("sent %s job %s -> RunPod %s", j["kind"], j["id"], rid)
 
     # ------------------------------------------------------------ 3. GPU poll
@@ -745,8 +800,11 @@ class Orchestrator:
                                 (Jsonb(res), j["id"]))
                 self.db.execute("UPDATE sources SET status='planning', updated_at=now(), stage_times = stage_times "
                                 "|| jsonb_build_object('planning', now()) WHERE id=%s", (j["source_id"],))
+                raw = self.db.execute("SELECT r2_key, brand FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
+                geo = probe_source(self.store, raw["r2_key"]) if raw and raw["r2_key"] else {}
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
-                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"])})))
+                                (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo,
+                                                           "brand": (raw or {}).get("brand")})))
             log.info("transcript ready for source %s -> plan job", j["source_id"])
             return
         if j["kind"] != "render" or not j["piece_id"]:
@@ -777,24 +835,50 @@ class Orchestrator:
             r = self.db.execute("SELECT p.title FROM pieces p JOIN sources s ON s.id=p.source_id "
                                 "WHERE p.id=%s AND s.status='done'", (j["piece_id"],)).fetchone()
             if r:
-                alert(f"Dan Autopilot: your fix is done. \"{r['title']}\" is back in the feed at {APP_URL}.")
+                alert(f"Creator OS: your fix is done. \"{r['title']}\" is back in the feed at {APP_URL}.")
 
     def qa_failed(self, j: dict, qa: dict) -> None:
         p = self.db.execute("UPDATE pieces SET status='qa_failed', qa=%s, attempts=attempts+1, updated_at=now(), "
                             "stage_times = stage_times || jsonb_build_object('qa', now(), 'qa_failed', now()) "
                             "WHERE id=%s RETURNING attempts, title", (Jsonb(qa), j["piece_id"])).fetchone()
+        import postfix_encode
+        fails = set(qa.get("fail") or [])
+        if fails and fails <= postfix_encode.ENCODE_ONLY:
+            log.info("piece %s failed only encoder checks %s -> postfix on the VPS (no re-edit)", j["piece_id"], sorted(fails))
+            return
         if p["attempts"] <= QA_RETRIES:
             self.db.execute("INSERT INTO jobs (kind, source_id, piece_id, payload) VALUES ('refix',%s,%s,%s)",
                             (j["source_id"], j["piece_id"], Jsonb({"reason": "qa", "qa": qa})))
             log.info("piece %s QA retry %d/%d -> refix job", j["piece_id"], p["attempts"], QA_RETRIES)
         else:
-            alert(f"Dan Autopilot: \"{p['title']}\" failed QA {p['attempts']} times and is parked. "
+            alert(f"Creator OS: \"{p['title']}\" failed QA {p['attempts']} times and is parked. "
                   f"Last failures: {', '.join(map(str, qa.get('failures') or qa.get('fail') or []))[:300]}")
 
     def gpu_error(self, j: dict, err: str, out: dict | None = None, cost: float = 0.0) -> None:
         """Infrastructure failure: re-sent to the GPU as is. Claude is never involved here; it only
         re-edits after a real QA failure or Dan's fix note."""
         res = {"error": err, "log_tail": (out or {}).get("log_tail"), "cost_usd": cost}
+        tail = f"{err} {(out or {}).get('log_tail') or ''}"
+        recent = [r["status"] for r in self.db.execute(
+            "SELECT status FROM jobs WHERE kind='render' AND status IN ('done','failed') AND id<>%s "
+            "ORDER BY finished_at DESC NULLS LAST LIMIT 2", (j["id"],)).fetchall()]
+        why = ("the worker is missing assets" if "ASSETS MISSING" in tail
+               else "3 renders in a row failed" if j["kind"] == "render" and len(recent) == 2 and set(recent) == {"failed"}
+               else None)
+        if why and not self.state("gpu_paused"):
+            self.set_state("gpu_paused", f"{why}: {err[:300]}")
+            alert(f"Creator OS: GPU work PAUSED ({why}). Last error: {err[:300]} - fix it, then resume with: "
+                  "docker compose exec postgres psql -U dan dan -c \"DELETE FROM autopilot_state WHERE key='gpu_paused'\"")
+        if "ASSETS MISSING" in tail:
+            j = {**j, "attempts": GPU_RETRIES + 1}   # deterministic: retrying the same worker cannot help
+        if j["kind"] == "render" and j["piece_id"] and "entry exited" in err and "ASSETS MISSING" not in tail:
+            # the EDIT broke (a recipe command failed), not the GPU: the same bundle would fail again, so Opus
+            # repairs it from the log tail (qa_failed -> refix job), up to QA_RETRIES times
+            self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() "
+                            "WHERE id=%s", (Jsonb(res), j["id"]))
+            log_tail = ((out or {}).get("log_tail") or "")[-2500:]
+            self.qa_failed(j, {"pass": False, "failures": [f"render: {err}", f"render log tail: {log_tail}"]})
+            return
         if j["attempts"] <= GPU_RETRIES:
             self.db.execute("UPDATE jobs SET status='queued', runpod_id=NULL, started_at=NULL, eta_at=NULL, result=%s, updated_at=now() "
                             "WHERE id=%s", (Jsonb(res), j["id"]))
@@ -806,13 +890,13 @@ class Orchestrator:
         if j["kind"] == "transcribe":
             s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now(), eta_at=NULL, stage_times = stage_times || jsonb_build_object('failed', now()) WHERE id=%s "
                                 "RETURNING title", (f"transcribe: {err}"[:2000], j["source_id"])).fetchone()
-            alert(f"Dan Autopilot: transcribing \"{s['title']}\" failed 3 times. {err[:300]}")
+            alert(f"Creator OS: transcribing \"{s['title']}\" failed 3 times. {err[:300]}")
         elif j["piece_id"]:
             p = self.db.execute(
                 "UPDATE pieces SET status='qa_failed', attempts=GREATEST(attempts, %s), qa=%s, updated_at=now() "
                 "WHERE id=%s RETURNING title", (QA_RETRIES + 1, Jsonb({"pass": False, "failures": [f"render: {err[:500]}"]}),
                                                 j["piece_id"])).fetchone()
-            alert(f"Dan Autopilot: rendering \"{p['title']}\" crashed 3 times on the GPU. {err[:300]}")
+            alert(f"Creator OS: rendering \"{p['title']}\" crashed 3 times on the GPU. {err[:300]}")
 
     # ------------------------------------------------------------ 3b. hard stop
     def hard_stop(self) -> None:
@@ -879,7 +963,7 @@ class Orchestrator:
             if problem:
                 # keep the jobs queued (no retries burnt) and tell Dan once per hour
                 if time.time() - self.auth_alerted > 3600:
-                    alert(f"Dan Autopilot: {len(rows)} edit job(s) waiting. {problem}")
+                    alert(f"Creator OS: {len(rows)} edit job(s) waiting. {problem}")
                     self.auth_alerted = time.time()
                 return
         for j in rows:
@@ -931,7 +1015,7 @@ class Orchestrator:
                                         (j["piece_id"],))
                 if carousel:
                     t = self.db.execute("SELECT title FROM pieces WHERE id=%s", (j["piece_id"],)).fetchone()
-                    alert(f"Dan Autopilot: your fix is done. New slides for \"{t['title']}\"; the app redraws "
+                    alert(f"Creator OS: your fix is done. New slides for \"{t['title']}\"; the app redraws "
                           f"them and they come back in the feed at {APP_URL}.")
                 log.info("claude %s job %s done: %d render job(s), $%s", j["kind"], jid, made, res.get("cost_usd"))
                 continue
@@ -954,7 +1038,7 @@ class Orchestrator:
             if j["kind"] == "plan":
                 s = self.db.execute("UPDATE sources SET status='failed', error=%s, updated_at=now(), eta_at=NULL, stage_times = stage_times || jsonb_build_object('failed', now()) WHERE id=%s "
                                     "RETURNING title", (f"plan: {err}"[:2000], j["source_id"])).fetchone()
-                alert(f"Dan Autopilot: planning \"{s['title']}\" failed. {err[:300]}")
+                alert(f"Creator OS: planning \"{s['title']}\" failed. {err[:300]}")
             else:
                 p = self.db.execute("SELECT title, status, format, video_key, thumb_key FROM pieces WHERE id=%s",
                                     (j["piece_id"],)).fetchone()
@@ -962,8 +1046,12 @@ class Orchestrator:
                     # the old render is still in R2: put it back in the feed rather than strand it
                     back = "ready" if (p["video_key"] or (p["format"] == "4x5" and p["thumb_key"])) else "qa_failed"
                     self.db.execute("UPDATE pieces SET status=%s, updated_at=now() WHERE id=%s", (back, j["piece_id"]))
-                alert(f"Dan Autopilot: re-editing \"{p['title'] if p else j['piece_id']}\" failed; "
-                      f"the previous version is back in the feed. {err[:300]}")
+                if p and p["status"] == "ready" and "made 0" in err:
+                    # a later render already passed QA, so Claude rightly changed nothing: not a failure
+                    log.info("refix %s: piece already ready, nothing to re-edit", jid)
+                else:
+                    alert(f"Creator OS: re-editing \"{p['title'] if p else j['piece_id']}\" failed; "
+                          f"the previous version is back in the feed. {err[:300]}")
 
     # ------------------------------------------------------------ 5. batches
     def finish_sources(self) -> None:
@@ -986,7 +1074,7 @@ class Orchestrator:
             if c["carousels"]:
                 parts.append(f"{c['carousels']} carousels (the app draws them)")
             who = "" if s["brand"] == DEFAULT_BRAND else f" ({BRAND_DIR.get(s['brand'], s['brand'])})"
-            msg = (f"Dan Autopilot: batch ready for \"{s['title']}\"{who}: {' + '.join(parts)} "
+            msg = (f"Creator OS: batch ready for \"{s['title']}\"{who}: {' + '.join(parts)} "
                    f"waiting for your swipe at {APP_URL}.")
             if c["failed"]:
                 msg += f" {c['failed']} piece(s) failed QA and are parked."
@@ -1052,7 +1140,7 @@ class Orchestrator:
                 continue
             names = ", ".join(f"\"{r['title']}\"" for r in fresh[:4]) + (" ..." if len(fresh) > 4 else "")
             who = f" ({BRAND_DIR.get(s['brand'], s['brand']).split()[0]})" if s["brand"] != DEFAULT_BRAND else ""
-            alert(f"Dan Autopilot: {len(fresh)} more ready for \"{s['title']}\"{who} ({s['ready']}/{s['total']}): "
+            alert(f"Creator OS: {len(fresh)} more ready for \"{s['title']}\"{who} ({s['ready']}/{s['total']}): "
                   f"{names}. Swipe at {APP_URL}.")
             self.set_state(f"piece_alerted:{s['id']}", json.dumps(sorted(sent | {str(r['id']) for r in fresh})))
             self.set_state(f"piece_alert_at:{s['id']}", str(time.time()))
@@ -1071,7 +1159,7 @@ class Orchestrator:
             day = time.strftime("%Y-%m-%d", time.gmtime())
             if pct >= DISK_ALERT_PCT and self.state("disk_alerted") != day:
                 self.set_state("disk_alerted", day)
-                alert(f"Dan Autopilot: the VPS disk is {pct:.0f}% full ({u.free / 2**30:.1f} GB free at {path}). "
+                alert(f"Creator OS: the VPS disk is {pct:.0f}% full ({u.free / 2**30:.1f} GB free at {path}). "
                       "Run deploy/vps/maintenance.sh or check `docker system df`.")
                 return
 
@@ -1138,7 +1226,7 @@ class Orchestrator:
                 if kind == "restore" and ("no copy on Drive" in str(e) or tries >= 3):
                     self.restore_failed(oid, str(e))
                 elif tries >= DRIVE_MAX_TRIES:
-                    alert(f"Dan Autopilot: copying {kind} {oid} to Drive failed {tries} times: {str(e)[:200]}")
+                    alert(f"Creator OS: copying {kind} {oid} to Drive failed {tries} times: {str(e)[:200]}")
                 continue
             self.db.execute("DELETE FROM autopilot_state WHERE key=%s", (f"drive_retry:{key}",))
             if kind == "piece":
@@ -1196,7 +1284,7 @@ class Orchestrator:
             else:
                 self.db.execute("UPDATE jobs SET status='failed', finished_at=now(), eta_at=NULL, result=%s, updated_at=now() WHERE id=%s",
                                 (Jsonb({"error": f"input missing: {err}"}), j["id"]))
-        alert(f"Dan Autopilot: a source's raw file is gone from R2 and Drive ({err[:200]}). Its waiting jobs are parked.")
+        alert(f"Creator OS: a source's raw file is gone from R2 and Drive ({err[:200]}). Its waiting jobs are parked.")
 
     # ------------------------------------------------------------ 7. lessons loop
     def lessons(self) -> None:
@@ -1283,6 +1371,58 @@ class Orchestrator:
             self.ugc_tasks[sid] = (s, self.ugc_pool.submit(task_ugc, s))
             log.info("ugc %s (%s) -> refresh", r["title"], r["brand"])
 
+    # ------------------------------------------------------------ 5a. encode-only QA fixes (no Claude, no GPU)
+    def postfix_pieces(self) -> None:
+        """A render whose only QA failures are loudness / bitrate is re-encoded here (postfix_encode.py) and goes
+        to the feed; the edit and the plan are kept as they are."""
+        import postfix_encode
+        for pid, fut in list(self.postfix_tasks.items()):
+            if not fut.done():
+                continue
+            del self.postfix_tasks[pid]
+            try:
+                m = fut.result(); ok = postfix_encode.passes(m)
+            except Exception as e:  # noqa: BLE001
+                m, ok = {"error": str(e)[:300]}, False
+            row = self.db.execute("SELECT qa FROM pieces WHERE id=%s", (pid,)).fetchone()
+            qa = dict(row["qa"] or {}) if row else {}
+            checks = dict(qa.get("checks") or {})
+            for k in ("loudness_lufs", "true_peak_dbtp", "bitrate_peak_mbps"):
+                if m.get(k) is not None:
+                    checks[k] = {"ok": True if ok else checks.get(k, {}).get("ok", False), "value": m[k], "postfix": True}
+            qa.update(checks=checks, postfix=m, **({"pass": True, "fail": []} if ok else {}))
+            self.db.execute("UPDATE pieces SET qa=%s, meta = coalesce(meta,'{}') || %s, status = CASE WHEN %s THEN 'ready' ELSE status END, "
+                            "video_key = CASE WHEN %s THEN coalesce(video_key, 'pieces/' || id || '/video.mp4') ELSE video_key END, "
+                            "thumb_key = CASE WHEN %s THEN coalesce(thumb_key, 'pieces/' || id || '/thumb.jpg') ELSE thumb_key END, "
+                            "stage_times = stage_times || jsonb_build_object('ready', now()), updated_at=now() WHERE id=%s",
+                            (Jsonb(qa), Jsonb({"postfix_tried": True}), ok, ok, ok, pid))
+            log.info("postfix %s: %s %s", pid, "READY" if ok else "still failing", m)
+        if self.postfix_tasks:
+            return
+        for r in self.db.execute("SELECT id, coalesce(video_key, 'pieces/' || id || '/video.mp4') video_key, qa FROM pieces "
+                                 "WHERE status='qa_failed' "
+                                 "AND NOT coalesce((meta->>'postfix_tried')::boolean, false) ORDER BY updated_at LIMIT 3").fetchall():
+            fails = set((r["qa"] or {}).get("fail") or [])
+            if not fails or not fails <= postfix_encode.ENCODE_ONLY:
+                continue
+            pid, key = str(r["id"]), r["video_key"]
+            if not self.store.exists(key):
+                self.db.execute("UPDATE pieces SET meta = coalesce(meta,'{}') || %s WHERE id=%s", (Jsonb({"postfix_tried": True}), pid))
+                continue
+
+            def job(pid=pid, key=key):
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmp:
+                    a, b_ = os.path.join(tmp, "in.mp4"), os.path.join(tmp, "out.mp4")
+                    self.store.get_file(key, a)
+                    m = postfix_encode.fix(a, b_)
+                    if postfix_encode.passes(m):
+                        self.store.put_file(b_, key)
+                    return m
+            self.postfix_tasks[pid] = self.postfix_pool.submit(job)
+            log.info("postfix %s queued (%s)", pid, sorted(fails))
+            break
+
     # ------------------------------------------------------------ 5b. copy: two writers, 3 options each
     def copy_pieces(self) -> None:
         """Every ready piece gets meta.copy = {opus, free} (3 titles + 3 captions each). Opus waits out a
@@ -1359,6 +1499,7 @@ class Orchestrator:
         self.collect_claude()
         self.start_claude()
         self.finish_sources()
+        self.postfix_pieces()
         self.copy_pieces()
         self.update_etas()
         self.piece_alerts()

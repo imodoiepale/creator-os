@@ -190,6 +190,19 @@ def default_outputs(piece) -> list[dict]:
 MAC_PATH = re.compile(r"/Users/|/Volumes/|C:\\\\")
 
 
+def hidden_code_lines(src: str) -> list[int]:
+    """Lines whose real comment (tokenizer, not strings) contains '; return' / '; raise': code that never runs."""
+    import io, tokenize
+    out = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type == tokenize.COMMENT and re.search(r";\s*(return|raise)\b", tok.string) and tok.start[1] > 0:
+                out.append(tok.start[0])
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        pass
+    return out
+
+
 def cmd_submit_bundle(a, db, st):
     piece = db.execute("SELECT * FROM pieces WHERE id=%s", (a.piece,)).fetchone()
     if not piece:
@@ -206,6 +219,29 @@ def cmd_submit_bundle(a, db, st):
             if MAC_PATH.search(f.read_text(errors="ignore")):
                 warnings.append(f"{f.relative_to(d)} mentions a Mac path; the worker only has /assets and the bundle")
     script = (d / "render.sh").read_text(errors="ignore")
+    # Dan's Shorts must be built by the skill's own builders (the look Dan approved: fonts, giant word cut-out,
+    # zooms, SFX, B-roll, outro), never a hand-written replacement script (2026-12-02: a new build.py lost all of it)
+    BUILDERS = {"dan-shorts-chop": ("sb.py", "shorts_render.py", "shorts_build.py")}
+    need = BUILDERS.get(piece["recipe"])
+    if need and not any(f.name in need for f in d.rglob("*.py")) and os.environ.get("DAN_ALLOW_CUSTOM_BUILDER") != "1":
+        die(f"{piece['recipe']} bundles must run the skill's builder ({' / '.join(need)} copied from "
+            f".claude/skills/{piece['recipe']}/scripts, see references/server-mode.md and routes.md). Adapt only its "
+            "inputs (base crop / scale for this source's geometry); do not write a new render script.")
+    # James' shorts: his make_bundle.py render.sh runs render_short.py from his kit tarball (kit/james-kit-<v>.tar.gz)
+    if piece["recipe"] == "james-shorts" and os.environ.get("DAN_ALLOW_CUSTOM_BUILDER") != "1":
+        kin = json.loads((d / "job.json").read_text()).get("inputs", []) if (d / "job.json").is_file() else []
+        if "python3 render_short.py plan.json" not in script or not any(
+                i.get("path") == "in/kit.tar.gz" and str(i.get("r2_key", "")).startswith("kit/james-kit-") for i in kin):
+            die("james-shorts bundles must come from .claude/skills/james-shorts/scripts/make_bundle.py: render.sh runs "
+                "render_short.py from James' kit (job.json input in/kit.tar.gz <- kit/james-kit-<v>.tar.gz); "
+                "do not write a new render script.")
+    # code hidden in a comment (2026-12-02: "...axes([900, 125])   # Archivo axes; return f" made bm() return None)
+    hidden = []
+    for f in d.rglob("*.py"):
+        hidden += [f"{f.relative_to(d)}:{n}" for n in hidden_code_lines(f.read_text(errors="ignore"))]
+    if hidden:
+        die("code after a # comment never runs (put it before the comment, on its own line): " + ", ".join(hidden[:8]) +
+            ". Then import the module and call the function once (lesson smoke-test-builder-edits).")
     if "ffmpeg" in script and "DAN_VENC" not in script and "venc" not in script:
         warnings.append("render.sh calls ffmpeg without $DAN_VENC / tools/venc.py: GPU encode will be skipped")
 
@@ -262,6 +298,33 @@ def cmd_submit_bundle(a, db, st):
         db.execute("INSERT INTO jobs (id, kind, source_id, piece_id, payload, status) "
                    "VALUES (%s,'render',%s,%s,%s,'queued')", (job_id, src["id"], pid, Jsonb(payload)))
     out({"ok": True, "job_id": job_id, "bundle_key": bundle_key, "after": after, "warnings": warnings})
+
+
+def _broker(path: str, **q) -> dict:
+    """Storyblocks through the orchestrator's localhost broker: the keys never reach this process."""
+    import urllib.parse, urllib.request
+    url = f"http://127.0.0.1:{os.environ.get('STORYBLOCKS_BROKER_PORT', '8765')}{path}?{urllib.parse.urlencode(q)}"
+    try:
+        with urllib.request.urlopen(url, timeout=600) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}") or {"ok": False, "error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"broker unreachable: {e}"}
+
+
+def cmd_sb_search(a, db, st):
+    """Free search. Pick by title/duration/preview, then sb-fetch the ids you use (each fetch licenses one item)."""
+    out(_broker("/search", kind=a.kind, q=a.query, orientation=a.orientation or "", n=a.n))
+
+
+def cmd_sb_fetch(a, db, st):
+    """License + store one item in R2; add the returned r2_key to the bundle's inputs, e.g.
+    --input storyblocks/video/123.mp4=in/sb/123.mp4 (make_bundle.py) or job.json "inputs"."""
+    r = _broker("/fetch-url", kind=a.kind, id=a.id, url=a.url) if a.url else _broker("/fetch", kind=a.kind, id=a.id)
+    if r.get("ok"):
+        r["input"] = {"r2_key": r["r2_key"], "path": f"in/sb/{Path(r['r2_key']).name}"}
+    out(r)
 
 
 def cmd_slots(a, db, st):
@@ -344,6 +407,30 @@ def cmd_feedback(a, db, st):
     out({"ok": True, "feedback": rows})
 
 
+def cmd_last_bundle(a, db, st):
+    """The piece's most recent render bundle from R2, unpacked into --out: a refix edits THIS (same plan, same
+    builder, same inputs) and changes only what the failure names, then submit-bundle --dir <out>."""
+    row = db.execute("SELECT id, payload->>'bundle_key' bk FROM jobs WHERE piece_id=%s AND kind='render' "
+                     "ORDER BY created_at DESC LIMIT 1", (a.piece,)).fetchone()
+    if not row:
+        die("no render bundle for this piece yet: plan it")
+    key = row["bk"] or f"bundles/{row['id']}.tar.gz"
+    out_dir = Path(a.out); out_dir.mkdir(parents=True, exist_ok=True)
+    tgz = out_dir.parent / f"{row['id']}.tar.gz"
+    st.get_file(key, str(tgz))
+    import tarfile
+    with tarfile.open(tgz) as t:
+        for m in t.getmembers():   # no absolute paths or .. in a bundle
+            if m.name.startswith("/") or ".." in Path(m.name).parts:
+                die(f"unsafe path in bundle: {m.name}")
+        t.extractall(out_dir)
+    tgz.unlink(missing_ok=True)
+    job = json.loads((out_dir / "job.json").read_text()) if (out_dir / "job.json").is_file() else {}
+    log_tail = db.execute("SELECT right(coalesce(result->>'log_tail', result->>'error', ''), 3000) t FROM jobs WHERE id=%s",
+                          (row["id"],)).fetchone()["t"]
+    out({"ok": True, "dir": str(out_dir), "job_id": str(row["id"]), "entry": job.get("entry"), "last_log_tail": log_tail})
+
+
 def cmd_archived_bundle(a, db, st):
     import tarfile
     import drive_out   # from DAN_ORCH_DIR
@@ -414,6 +501,9 @@ def main() -> None:
     s = sub.add_parser("submit-bundle"); s.add_argument("--piece", required=True); s.add_argument("--dir", required=True)
     s.add_argument("--after", action="append", help="job id this render waits for (tts jobs are added on their own)")
     s = sub.add_parser("slots"); s.add_argument("--source")
+    s = sub.add_parser("sb-search"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--query", required=True); s.add_argument("--orientation", choices=["portrait", "landscape", ""], default=""); s.add_argument("--n", type=int, default=12)
+    s = sub.add_parser("sb-fetch"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--id", required=True); s.add_argument("--url", help="download link from the storyblocks MCP get_download_url")
+    s = sub.add_parser("last-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("archived-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("remake"); s.add_argument("--piece", required=True); s.add_argument("--job")
     s = sub.add_parser("seo"); s.add_argument("--piece", required=True); s.add_argument("--draft", required=True)
@@ -429,7 +519,7 @@ def main() -> None:
     a = ap.parse_args()
     db, st = connect(), Storage()
     {"context": cmd_context, "set-kind": cmd_set_kind, "slate": cmd_slate,
-     "submit-bundle": cmd_submit_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts,
+     "submit-bundle": cmd_submit_bundle, "last-bundle": cmd_last_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts, "sb-search": cmd_sb_search, "sb-fetch": cmd_sb_fetch,
      "archived-bundle": cmd_archived_bundle, "remake": cmd_remake, "seo": cmd_seo, "set-slides": cmd_set_slides, "piece": cmd_piece, "get": cmd_get,
      "feedback": cmd_feedback}[a.cmd](a, db, st)
 

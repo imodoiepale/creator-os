@@ -49,6 +49,12 @@ class Storage:
     def _p(self, key: str) -> Path:
         return Path(self.local, key)
 
+    def presign(self, key: str, seconds: int = 600) -> str:
+        """A short-lived GET URL (ffprobe reads only the header of a multi-GB raw file); a path in mock mode."""
+        if self.local:
+            return str(self._p(key))
+        return self.s3.generate_presigned_url("get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=seconds)
+
     def put_file(self, path: str, key: str) -> None:
         if self.local:
             self._p(key).parent.mkdir(parents=True, exist_ok=True)
