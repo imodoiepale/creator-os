@@ -24,7 +24,7 @@ RENDER_SH = """#!/usr/bin/env bash
 set -euo pipefail
 tar -xzf in/kit.tar.gz            # render_short.py, fonts/, mesh_v.mp4, end_v.mp4, textures/, sfx/, music/, models/
 # the repo's render code + house look ride in the bundle (repo/), so look and code fixes ship without repacking the kit
-if [ -d repo ]; then cp -f repo/* .; fi
+for f in repo/*.py repo/*.json; do if [ -f "$f" ]; then cp -f "$f" .; fi; done
 mkdir -p out
 echo "::stage render"
 python3 render_short.py plan.json # writes out/video.mp4 (+ out/video_no_music.mp4), out/thumb.jpg, out/qa.json; encodes via $DAN_VENC

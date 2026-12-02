@@ -52,8 +52,26 @@ def run(cmd, **kw):
     return r
 
 
+_NVENC = None
+
+
+def nvenc_ok():
+    """some GPU types / drivers refuse to open h264_nvenc ("Generic error in an external library"): test once with a
+    1-frame encode and fall back to libx264 for the whole render instead of failing it"""
+    global _NVENC
+    if _NVENC is None:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x256:d=0.1", "-frames:v", "1",
+                            "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True, text=True)
+        _NVENC = r.returncode == 0
+        if not _NVENC:
+            log("h264_nvenc unavailable on this worker, encoding with libx264:", r.stderr.strip()[-200:])
+    return _NVENC
+
+
 def venc(kind):
     v = os.environ.get("DAN_VENC", "libx264")
+    if v == "h264_nvenc" and not nvenc_ok():
+        v = "libx264"
     if v == "h264_nvenc":
         if kind == "inter":
             return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "15", "-b:v", "0", "-pix_fmt", "yuv420p"]
@@ -759,7 +777,7 @@ def main():
     pi = probe(final)
     loud = measure(final)
     qa = {"duration_s": round(pi["dur"], 3), "planned_s": round(total, 3), "width": pi["w"], "height": pi["h"], **loud,
-          "chunks": len(files), "captions": len(plan.get("captions", [])), "encoder": os.environ.get("DAN_VENC", "libx264"),
+          "chunks": len(files), "captions": len(plan.get("captions", [])), "encoder": "libx264" if os.environ.get("DAN_VENC") == "h264_nvenc" and not nvenc_ok() else os.environ.get("DAN_VENC", "libx264"),
           "render_seconds": round(time.time() - T0, 1)}
     checks = {"size": pi["w"] == W and pi["h"] == H, "duration": abs(pi["dur"] - total) < 0.25,
               "loudness": loud["lufs"] is not None and abs(loud["lufs"] + 14) <= 1.0,
