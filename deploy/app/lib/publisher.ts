@@ -37,6 +37,7 @@ type JobRow = {
     when: 'now' | 'slot';
     youtube?: { type: 'public' | 'unlisted' | 'private' };
     tiktok?: { privacy_level: TikTokPrivacy };
+    draft?: 'publish' | 'postiz' | 'platform';
     next_try_at?: string;
     not_before?: string;
   };
@@ -120,7 +121,7 @@ export function buildPosts(
         settings: {
           __type: 'youtube',
           title: clip((piece.title || piece.hook || 'Untitled').trim(), 100),
-          type: job.payload.youtube?.type || 'public',
+          type: job.payload.draft === 'platform' ? 'private' : (job.payload.youtube?.type || 'public'), // platform draft = private upload
           selfDeclaredMadeForKids: 'no',
           tags: (piece.meta?.tags ? piece.meta.tags.split(/\s*,\s*/).filter(Boolean) : tags).slice(0, 30).map((t) => ({ value: t, label: t })),
           ...(media.thumb ? { thumbnail: media.thumb } : {}),
@@ -154,7 +155,7 @@ export function buildPosts(
           brand_organic_toggle: false,
           video_made_with_ai: false,
           // UPLOAD = TikTok inbox draft Dan finishes in the app (Postiz then reports it PUBLISHED).
-          content_posting_method: process.env.POSTIZ_TIKTOK_METHOD === 'UPLOAD' ? 'UPLOAD' : 'DIRECT_POST',
+          content_posting_method: job.payload.draft === 'platform' || process.env.POSTIZ_TIKTOK_METHOD === 'UPLOAD' ? 'UPLOAD' : 'DIRECT_POST', // UPLOAD = TikTok inbox draft
         },
       });
     }
@@ -309,7 +310,14 @@ async function publishOne(): Promise<boolean> {
     if (plan.rolled) log(`job ${job.id}: ${plan.rolled.reason} -> ${plan.rolled.to}`);
 
     // 3. Create (rate-limited). Record the call before sending so a crash still counts it.
-    const body: CreatePostRequest = { type, date: date.toISOString(), shortLink: false, tags: [], posts: buildPosts(piece, job, targets, media) };
+    //    Drafts: 'postiz' = the whole post is a Postiz draft (nothing reaches a platform); 'platform' = TikTok inbox
+    //    draft + YouTube private now, and Instagram (no drafts API) as a separate Postiz draft.
+    const draft = job.payload.draft || 'publish';
+    const igDraft = draft === 'platform' ? targets.filter((t) => t.platform === 'instagram') : [];
+    const live = draft === 'platform' ? targets.filter((t) => t.platform !== 'instagram') : targets;
+    if (draft !== 'publish') date = new Date();
+    const body: CreatePostRequest = { type: draft === 'postiz' ? 'draft' : draft === 'platform' ? 'now' : type, date: date.toISOString(), shortLink: false, tags: [],
+                                      posts: buildPosts(piece, job, live, media) };
     const gate2 = await rateGate();
     if (gate2.wait_s > 0) {
       await q(`UPDATE jobs SET status='queued', attempts=attempts-1, updated_at=now() WHERE id=$1`, [job.id]);
@@ -319,9 +327,10 @@ async function publishOne(): Promise<boolean> {
       `UPDATE jobs SET result = jsonb_set(coalesce(result,'{}'::jsonb), '{create_calls}', coalesce(result->'create_calls','[]'::jsonb) || to_jsonb(now()::text)) WHERE id=$1`,
       [job.id],
     );
-    let created;
+    let created: Awaited<ReturnType<PostizApi['createPost']>> = [];
     try {
-      created = await pz.createPost(body);
+      if (body.posts.length) created = await pz.createPost(body);
+      if (igDraft.length) created = [...created, ...(await pz.createPost({ ...body, type: 'draft', posts: buildPosts(piece, job, igDraft, media) }))];
     } catch (e) {
       const pe = e as PostizError & { createdMaybe?: boolean };
       if (pe.status === 0) pe.createdMaybe = true; // network error or timeout after sending: outcome unknown
@@ -330,7 +339,8 @@ async function publishOne(): Promise<boolean> {
     const ids: Record<string, PostRef> = {};
     for (const tg of targets) {
       const hit = created.find((c) => c.integration === tg.integ.id);
-      if (hit) ids[tg.key] = { postId: hit.postId, integration: hit.integration, platform: tg.platform, brand: tg.brand, state: 'QUEUE', publishDate: body.date };
+      if (hit) ids[tg.key] = { postId: hit.postId, integration: hit.integration, platform: tg.platform, brand: tg.brand, publishDate: body.date,
+                               state: draft === 'postiz' || igDraft.includes(tg) ? 'DRAFT' : 'QUEUE' };
     }
     await q(
       `UPDATE pieces SET status='scheduled', postiz_post_ids=$2, scheduled_at=$3, updated_at=now() WHERE id=$1 AND status='approved'`,
@@ -338,7 +348,7 @@ async function publishOne(): Promise<boolean> {
     );
     await q(
       `UPDATE jobs SET status='done', result = coalesce(result,'{}'::jsonb) - 'error' || $2::jsonb, updated_at=now() WHERE id=$1`,
-      [job.id, JSON.stringify({ posts: created, date: body.date, type })],
+      [job.id, JSON.stringify({ posts: created, date: body.date, type: body.type, draft })],
     );
     log(`piece ${piece.id} -> ${Object.keys(ids).join(', ')} at ${body.date} (${type})`);
     return true;
