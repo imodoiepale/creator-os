@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNav } from './nav';
 import type { Piece } from '@/lib/types';
-import { api } from './api';
+import { api, withBrand } from './api';
 import { useReview, type Hooks } from './review';
 import { PostCard } from './PostCard';
 import { AppHeader } from './AppHeader';
@@ -24,6 +24,13 @@ export function HomeFeed() {
   const [pieces, setPieces] = useState<Piece[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ id: string; title: string } | null>(null);
+  // editor banner only when rejected pieces actually wait for this editor (it used to show always, then open empty)
+  const isEditor = brandsWith(me, 'editor', brand).length > 0;
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!isEditor) { setWaiting(0); return; }
+    api.get<{ pieces: Piece[] }>(withBrand('/api/editor', brand)).then((r) => setWaiting(r.pieces.length)).catch(() => setWaiting(0));
+  }, [isEditor, brand]);
 
   useEffect(() => {
     try { setSource(localStorage.getItem(SRC_KEY)); } catch {}
@@ -109,9 +116,9 @@ export function HomeFeed() {
 
       {viewing && <StoryViewer story={viewing.id} title={viewing.title} brand={brand} onClose={() => { setViewing(null); load(); }} />}
 
-      {brandsWith(me, 'editor', brand).length > 0 && (
+      {waiting > 0 && (
         <button className="editor-banner" onClick={() => nav.push({ kind: 'inbox' })}>
-          {brandsWith(me, 'owner', brand).length ? 'Editor inbox: rejected pieces waiting for your fix notes →' : 'You are the editor here: open your Editor inbox for rejected pieces →'}
+          {`Editor inbox: ${waiting} rejected piece${waiting === 1 ? '' : 's'} waiting for your fix notes →`}
         </button>
       )}
       <DailySlates daily={stats?.daily} />
