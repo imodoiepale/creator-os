@@ -28,7 +28,7 @@ Scripts are in `scripts/`. They need ffmpeg/ffprobe and numpy. On this Mac run t
 - **timestamp:** recording start times from file names (`WIN_20260110_13_47_58`, `Screen_Recording_20260110-134805`, `Screen Recording 2026-01-10 at 13.48.05`, `PXL_…`). If names have no times, it uses the `creation_time` tags. It is accurate to about 1 s and flagged `verify_offset`. Check it on a frame where he taps or clicks, and adjust `lag_s` by hand.
 - **name:** the two names share a stem once role words are removed (`lesson3-cam` / `lesson3-screen`). The lag is 0 and flagged `lag_unknown`, so set it by hand.
 - No match gives `ok: false` with a reason and exit code 2. Never guess: the session goes to "Needs pairing".
-- A camera file with no screen partner becomes a **camera-only** session. It renders face-only pieces.
+- A camera file with no screen partner becomes a **camera-only** session. It renders face-only pieces: James full frame in the house look (`james-shorts/References/04-HOUSE-LOOK.md`). Whether the camera was on a stand (studio) or in hand (handheld) is detected at render; `py .claude/skills/james-shorts/scripts/house.py detect <camera>` shows it early.
 - `--trim DIR` writes `camera_trim.mp4` and `screen_trim.mp4`, cut frame-exactly to the shared span, through `$DAN_VENC`. The renderer doesn't need these; they are for a manual look.
 
 ## 3. Proof (re-run after any change to pair.py)

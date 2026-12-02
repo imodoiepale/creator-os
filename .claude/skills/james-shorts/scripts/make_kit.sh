@@ -15,7 +15,7 @@ PY="${PY:-$ROOT/Pipeline/.venv/bin/python}"   # needs fontTools
 SFXL="$ROOT/Assets/sfx/library"
 mkdir -p "$KIT"/{fonts,textures,sfx,music,models}
 
-cp "$HERE/render_short.py" "$KIT/"
+cp "$HERE/render_short.py" "$HERE/house.py" "$HERE/../house.json" "$KIT/"
 cp "$ROOT/Assets/fonts/Gloock-Regular.ttf" "$ROOT/Assets/fonts/ElsieSwashCaps-Black.ttf" "$KIT/fonts/"
 for w in 700:Bold 900:Black; do
   [ -f "$KIT/fonts/InterTight-${w#*:}.ttf" ] || "$PY" -I -m fontTools.varLib.instancer "$ROOT/Assets/fonts/InterTight-Variable.ttf" \
@@ -41,6 +41,6 @@ find "$KIT" -name .DS_Store -delete
 echo "kit: $KIT ($(du -sh "$KIT" | cut -f1))"
 if [ "${1:-}" = "--tar" ]; then
   V="${2:?version}"; OUT="${OUT:-$ROOT/Assets/james-kit-$V.tar.gz}"
-  tar -czf "$OUT" -C "$KIT" render_short.py fonts mesh_v.mp4 end_v.mp4 textures sfx music models
+  tar -czf "$OUT" -C "$KIT" render_short.py house.py house.json fonts mesh_v.mp4 end_v.mp4 textures sfx music models
   echo "$OUT ($(du -h "$OUT" | cut -f1)) -> R2 key kit/james-kit-$V.tar.gz"
 fi

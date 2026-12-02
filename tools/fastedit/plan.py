@@ -230,6 +230,9 @@ def piece(c, words, P, brand, pair=None):
             "meta": {"strategy": c["strategy"], "why": c["why"], "score": c["score"], "planner": "fastedit",
                      "spans": [[round(x, 2), round(y, 2)] for x, y in spans], "cuts": cuts, "broll": broll,
                      "params": params, "signals": {**c["sig"], "wpm": c["wpm"], "pause_share": c["pause_share"]},
+                     # james house look: studio (tripod: captions + point graphics) or handheld (no captions);
+                     # "auto" lets render_short detect it from the frames, James can override per piece
+                     **({"style": "auto"} if brand == "james" else {}),
                      "captions": "james" if brand == "james" else "monk" if c["sig"]["saffron"] >= 0.08 else "civilian-v5",
                      **({"lag_s": pair.get("lag_s", 0), "camera_spans": [[round(x, 2), round(y, 2)] for x, y in spans],
                          "layout": layout(words, a, b, pair.get("lag_s", 0))} if pair else {})}}
@@ -356,6 +359,7 @@ def check_james(words):
     assert pcs and len(pcs) <= 10
     for p in pcs:
         m = p["meta"]
+        assert p["meta"]["style"] == "auto"
         assert p["recipe"] == "james-shorts" and 20 <= p["duration_s"] <= 62.6, p["duration_s"]
         assert m["strategy"] == "screen-split" and m["layout"][0]["state"] == "face", m["layout"][:2]
         assert all(10.0 <= x["camera_in"] and x["camera_out"] <= 280.0 for x in m["layout"])

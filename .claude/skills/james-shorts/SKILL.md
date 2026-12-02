@@ -5,7 +5,8 @@ description: Chop a paired James (EPALE) camera + screen-recording session into 
 
 # James shorts
 
-**Locked layout:** `References/03-LOCKED-LAYOUT.md`. It is measured from his approved exports. Don't change it unless James asks.
+**House look (default since 2026-12-02):** `References/04-HOUSE-LOOK.md`, swappable in `house.json`. James fills the 9:16 frame; the rounded card on the stage appears only for a point graphic about what he is saying. Two styles, auto-detected per source with an override (`--style studio|handheld`): **studio** (tripod: clean 1-3 word captions + point graphics) and **handheld** (no captions, number graphics only). A light skin-safe grade runs on every video.
+**Old layout:** `References/03-LOCKED-LAYOUT.md` (cobalt mesh wall, speaker cards), only with plan `"look": "locked"`.
 **Style rules:** `References/02-EDIT-BIBLE.md` and the `epale-motion-graphics` skill.
 **Pairing first:** the `james-intake` skill gives you `pair.json`.
 Scripts are in `scripts/`. On this Mac use `Pipeline/.venv/bin/python -I` (numpy, fontTools); on the worker, `python3`.
@@ -13,7 +14,7 @@ Scripts are in `scripts/`. On this Mac use `Pipeline/.venv/bin/python -I` (numpy
 ## The four states (details in the layout file)
 | State | Picture | Use when |
 |---|---|---|
-| `face` | Speaker card at the top, captions below | hook, opinion, result, CTA |
+| `face` | James full frame (house look; a point graphic turns it into the card beat) | hook, opinion, result, CTA |
 | `split_top` | Screen stage on top, captions between, speaker below | he names or taps something on screen (default) |
 | `split_bottom` | Speaker on top, screen stage below | the active spot sits at the bottom of the screen (keyboard, Save, bottom bar) |
 | `screen` | Big stage | typing or scrolling with no talking for 2 s or more |
@@ -26,7 +27,7 @@ Scripts are in `scripts/`. On this Mac use `Pipeline/.venv/bin/python -I` (numpy
 2. **Words:** whisper on the camera, as in the `epale-video-pipeline` skill (steps 2–3), or the server's `transcript.json`. Correct names and web addresses by hand: captions are large.
 3. **Screen focus:** `python3 scripts/screen_focus.py <screen> --out focus.json`. It lists the taps, cursor and typed text with screen coordinates, plus page changes and typing runs.
 4. **Choose the pieces.** Read the transcript and pick 20–60 s stretches. Each one opens on a hook sentence and follows one complete how-to or one idea. Cut dead air and fluff with jump cuts; the camera-time `--spans` list those stretches. Keep all of his spoken content in a step. Don't trim content just to hit a length.
-5. **Plan:** `python3 scripts/build_plan.py --pair pair.json --words words.json --spans "a-b,c-d,..." --focus focus.json --screen-kind phone|desktop --kit Assets/james-kit --title "..." --out plan.json`. Optional flags: `--camera-graded <plate>`, `--ui-terms "Chrome,Extensions"`, `--no-music`.
+5. **Plan:** `python3 scripts/build_plan.py --pair pair.json --words words.json --spans "a-b,c-d,..." --focus focus.json --screen-kind phone|desktop --kit Assets/james-kit --title "..." --out plan.json`. Optional flags: `--style auto|studio|handheld` (fastedit's `meta.style`; default auto), `--camera-graded <plate>` (old look only), `--ui-terms "Chrome,Extensions"`, `--no-music`.
    It applies the switching rules and writes shots, captions (2–4 words, one key word last), SFX (riser and sub on the hook, a click per tap, typing under typing, a whoosh or glitch on each designed transition) and the music bed.
    **Read plan.json before rendering.** Fix any shot whose focus or stage word is wrong. It is plain JSON.
 6. **Kit (once):** `bash scripts/make_kit.sh` stages `Assets/james-kit/`.
@@ -44,10 +45,10 @@ The sample is `Projects/james-sample/`. It is built from his real camera take pl
 - His face is visible in every state except `screen`, and `screen` never runs longer than 5 s.
 - Never hold one state longer than about 3 s: face punches 100% and 110%, a split re-zooms.
 - A face flash under 1.2 s between two screen steps is absorbed into the step.
-- Captions sit on the wall, never on a card or over his face.
-- Every spoken word appears on screen, with the key word last in each line.
+- Studio: captions sit on the lower third (y 70%), never over his face; every spoken word appears, 1-3 words at a time. Handheld: no captions.
+- A graphic is always the word he is saying at that moment (`house.pick_graphics`), never decoration.
 - Contact details appear only on the 2.6 s end screen. Trending sounds are never baked in.
-- **The cobalt wall grade** (brick wall blue, skin natural) needs a person matte. Pass a graded plate with `--camera-graded` when one exists. The sample used `Projects/epale-adblock/shared/assets/card_src.mp4`, which is that same take, graded. Without one, the camera renders as recorded.
+- **Old look only — the cobalt wall grade** (brick wall blue, skin natural) needs a person matte. Pass a graded plate with `--camera-graded` when one exists. The sample used `Projects/epale-adblock/shared/assets/card_src.mp4`, which is that same take, graded. Without one, the camera renders as recorded.
 
 ## Server mode (James Autopilot)
 The contracts are `deploy/CONTRACTS.md` and `deploy/schema.sql`. Use brand `james`, platforms `{instagram,tiktok}`, format `9x16` and recipe `james-shorts`. Nothing posts without a swipe-approve.
@@ -62,6 +63,7 @@ Given a session with `sessions/<id>/pair.json` and `transcript.json` (camera clo
    - `duration_s`: the planned length plus the 2.6 s end card
    - `status 'planned'`
 4. Write the bundle:
+   Build the plan with `--style` from the slate's `meta.style` (default auto). Kit `kit/james-kit-2.tar.gz` carries the house look (`make_kit.sh --tar 2`).
    `python3 scripts/make_bundle.py --plan plan.json --piece-id <piece> --session-id <session> --camera-source <src> --camera-ext <ext> --screen-source <src> --screen-ext <ext> --kit-key kit/james-kit-<v>.tar.gz --out bundles`
    It writes `job.json` and `render.sh`, and rewrites the plan for the worker:
    - inputs: camera, screen and kit from R2

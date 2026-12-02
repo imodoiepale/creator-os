@@ -1,0 +1,19 @@
+{
+  "_doc": "James' house look. Swap fonts or colours here only; render_short.py reads this file (or plan['house']). Font files go in the kit fonts/ folder; 'family' is the name inside the font file.",
+  "name": "epale-noir",
+  "palette": {
+    "ink": "0D0E11",
+    "stage": "15171B",
+    "bone": "F4F0E8",
+    "accent": "C9A86A",
+    "muted": "8A919C"
+  },
+  "fonts": {
+    "display": {"family": "Gloock", "file": "Gloock-Regular.ttf"},
+    "text": {"family": "Inter Tight", "file": "InterTight-Bold.ttf"}
+  },
+  "captions": {"words_max": 3, "y": 0.70, "size": 84, "key_size": 100},
+  "graphic": {"max_share": 0.3, "min_s": 1.8, "max_s": 3.6, "gap_s": 4.0},
+  "grade": {"target_luma": 0.46, "max_lift": 0.35, "saturation": 1.03, "contrast": 1.04, "bright_luma": 0.62},
+  "style_thresholds": {"handheld_share": 0.5}
+}
