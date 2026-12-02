@@ -445,7 +445,7 @@ services:
     networks: [temporal]
 
   temporal:
-    image: temporalio/auto-setup:1.28.1
+    image: temporalio/auto-setup:1.29.3
     <<: [*restart, *logging]
     depends_on:
       temporal-postgresql: { condition: service_healthy }
