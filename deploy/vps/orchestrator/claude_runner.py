@@ -118,6 +118,16 @@ def prompt_for(job: dict) -> str:
                 "smoke-tests any edited file and runs submit-bundle), and wait for all of them. Let the skill's Python "
                 "scripts do the measuring and cutting; you decide and pass inputs. End with the single JSON line the "
                 "skill asks for.")
+    vof = (job["payload"] or {}).get("variant_of")
+    if vof:   # squeeze.py variant: a new piece built from its parent's bundle, not a re-plan
+        return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
+                f"SOURCE_ID={job['source_id']} REASON=variant. This piece is a cheap VARIANT of piece {vof}. FIRST run: "
+                f"python3 {HELPER_REL} last-bundle --piece {vof} --out $DAN_WORK_DIR/b (for a 16x9 variant build a "
+                "fresh bundle with the named recipe's server-mode builder instead). In b/job.json delete job_id and "
+                "outputs (they belong to the parent). Change ONLY what the piece's fix_note says (spans / hook / no "
+                "outro), keep everything else, smoke-test the changed file, then submit-bundle --piece "
+                f"{job['piece_id']} --dir $DAN_WORK_DIR/b. Fix note: {job['payload'].get('fix_note', '')} "
+                "End with the single JSON line the skill asks for.")
     return (f"Use the dan-autopilot skill. MODE=refix JOB_ID={job['id']} PIECE_ID={job['piece_id']} "
             f"FIRST run: python3 {HELPER_REL} last-bundle --piece {job['piece_id']} --out $DAN_WORK_DIR/b . That is the plan "
             "that already exists: keep it. Change ONLY what the failure / fix note names (the log tail shows the exact "
