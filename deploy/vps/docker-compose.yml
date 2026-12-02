@@ -248,7 +248,7 @@ services:
   # Evolution keeps the WhatsApp link (paired once by QR). Port 8080 is published on the server's
   # loopback only: open the manager through an SSH tunnel (README step 6b), never on the internet.
   evolution:
-    image: evoapicloud/evolution-api:v2.3.7
+    image: evoapicloud/evolution-api:v2.3.8
     <<: [*restart, *logging]
     security_opt: ["no-new-privileges:true"]
     environment:
