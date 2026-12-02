@@ -438,6 +438,8 @@ class Orchestrator:
         self.ugc_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ugc")
         self.ugc_tasks: dict[str, tuple[dict, Future]] = {}
         self.copy_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="copy")
+        self.postfix_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postfix")
+        self.postfix_tasks: dict[str, Future] = {}
         self.copy_tasks: dict[str, tuple[dict, Future]] = {}
         self.inputs_ok: dict[str, float] = {}
         self.est_cache: dict[str, float] = {}
@@ -839,6 +841,11 @@ class Orchestrator:
         p = self.db.execute("UPDATE pieces SET status='qa_failed', qa=%s, attempts=attempts+1, updated_at=now(), "
                             "stage_times = stage_times || jsonb_build_object('qa', now(), 'qa_failed', now()) "
                             "WHERE id=%s RETURNING attempts, title", (Jsonb(qa), j["piece_id"])).fetchone()
+        import postfix_encode
+        fails = set(qa.get("fail") or [])
+        if fails and fails <= postfix_encode.ENCODE_ONLY:
+            log.info("piece %s failed only encoder checks %s -> postfix on the VPS (no re-edit)", j["piece_id"], sorted(fails))
+            return
         if p["attempts"] <= QA_RETRIES:
             self.db.execute("INSERT INTO jobs (kind, source_id, piece_id, payload) VALUES ('refix',%s,%s,%s)",
                             (j["source_id"], j["piece_id"], Jsonb({"reason": "qa", "qa": qa})))
@@ -1364,6 +1371,52 @@ class Orchestrator:
             self.ugc_tasks[sid] = (s, self.ugc_pool.submit(task_ugc, s))
             log.info("ugc %s (%s) -> refresh", r["title"], r["brand"])
 
+    # ------------------------------------------------------------ 5a. encode-only QA fixes (no Claude, no GPU)
+    def postfix_pieces(self) -> None:
+        """A render whose only QA failures are loudness / bitrate is re-encoded here (postfix_encode.py) and goes
+        to the feed; the edit and the plan are kept as they are."""
+        import postfix_encode
+        for pid, fut in list(self.postfix_tasks.items()):
+            if not fut.done():
+                continue
+            del self.postfix_tasks[pid]
+            try:
+                m = fut.result(); ok = postfix_encode.passes(m)
+            except Exception as e:  # noqa: BLE001
+                m, ok = {"error": str(e)[:300]}, False
+            row = self.db.execute("SELECT qa FROM pieces WHERE id=%s", (pid,)).fetchone()
+            qa = dict(row["qa"] or {}) if row else {}
+            checks = dict(qa.get("checks") or {})
+            for k in ("loudness_lufs", "true_peak_dbtp", "bitrate_peak_mbps"):
+                if m.get(k) is not None:
+                    checks[k] = {"ok": True if ok else checks.get(k, {}).get("ok", False), "value": m[k], "postfix": True}
+            qa.update(checks=checks, postfix=m, **({"pass": True, "fail": []} if ok else {}))
+            self.db.execute("UPDATE pieces SET qa=%s, meta = coalesce(meta,'{}') || %s, status = CASE WHEN %s THEN 'ready' ELSE status END, "
+                            "stage_times = stage_times || jsonb_build_object('ready', now()), updated_at=now() WHERE id=%s",
+                            (Jsonb(qa), Jsonb({"postfix_tried": True}), ok, pid))
+            log.info("postfix %s: %s %s", pid, "READY" if ok else "still failing", m)
+        if self.postfix_tasks:
+            return
+        for r in self.db.execute("SELECT id, video_key, qa FROM pieces WHERE status='qa_failed' AND video_key IS NOT NULL "
+                                 "AND NOT coalesce((meta->>'postfix_tried')::boolean, false) ORDER BY updated_at LIMIT 3").fetchall():
+            fails = set((r["qa"] or {}).get("fail") or [])
+            if not fails or not fails <= postfix_encode.ENCODE_ONLY:
+                continue
+            pid, key = str(r["id"]), r["video_key"]
+
+            def job(pid=pid, key=key):
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmp:
+                    a, b_ = os.path.join(tmp, "in.mp4"), os.path.join(tmp, "out.mp4")
+                    self.store.get_file(key, a)
+                    m = postfix_encode.fix(a, b_)
+                    if postfix_encode.passes(m):
+                        self.store.put_file(b_, key)
+                    return m
+            self.postfix_tasks[pid] = self.postfix_pool.submit(job)
+            log.info("postfix %s queued (%s)", pid, sorted(fails))
+            break
+
     # ------------------------------------------------------------ 5b. copy: two writers, 3 options each
     def copy_pieces(self) -> None:
         """Every ready piece gets meta.copy = {opus, free} (3 titles + 3 captions each). Opus waits out a
@@ -1440,6 +1493,7 @@ class Orchestrator:
         self.collect_claude()
         self.start_claude()
         self.finish_sources()
+        self.postfix_pieces()
         self.copy_pieces()
         self.update_etas()
         self.piece_alerts()

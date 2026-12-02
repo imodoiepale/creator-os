@@ -407,6 +407,30 @@ def cmd_feedback(a, db, st):
     out({"ok": True, "feedback": rows})
 
 
+def cmd_last_bundle(a, db, st):
+    """The piece's most recent render bundle from R2, unpacked into --out: a refix edits THIS (same plan, same
+    builder, same inputs) and changes only what the failure names, then submit-bundle --dir <out>."""
+    row = db.execute("SELECT id, payload->>'bundle_key' bk FROM jobs WHERE piece_id=%s AND kind='render' "
+                     "ORDER BY created_at DESC LIMIT 1", (a.piece,)).fetchone()
+    if not row:
+        die("no render bundle for this piece yet: plan it")
+    key = row["bk"] or f"bundles/{row['id']}.tar.gz"
+    out_dir = Path(a.out); out_dir.mkdir(parents=True, exist_ok=True)
+    tgz = out_dir.parent / f"{row['id']}.tar.gz"
+    st.get_file(key, str(tgz))
+    import tarfile
+    with tarfile.open(tgz) as t:
+        for m in t.getmembers():   # no absolute paths or .. in a bundle
+            if m.name.startswith("/") or ".." in Path(m.name).parts:
+                die(f"unsafe path in bundle: {m.name}")
+        t.extractall(out_dir)
+    tgz.unlink(missing_ok=True)
+    job = json.loads((out_dir / "job.json").read_text()) if (out_dir / "job.json").is_file() else {}
+    log_tail = db.execute("SELECT right(coalesce(result->>'log_tail', result->>'error', ''), 3000) t FROM jobs WHERE id=%s",
+                          (row["id"],)).fetchone()["t"]
+    out({"ok": True, "dir": str(out_dir), "job_id": str(row["id"]), "entry": job.get("entry"), "last_log_tail": log_tail})
+
+
 def cmd_archived_bundle(a, db, st):
     import tarfile
     import drive_out   # from DAN_ORCH_DIR
@@ -479,6 +503,7 @@ def main() -> None:
     s = sub.add_parser("slots"); s.add_argument("--source")
     s = sub.add_parser("sb-search"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--query", required=True); s.add_argument("--orientation", choices=["portrait", "landscape", ""], default=""); s.add_argument("--n", type=int, default=12)
     s = sub.add_parser("sb-fetch"); s.add_argument("--kind", choices=["video", "image"], default="video"); s.add_argument("--id", required=True); s.add_argument("--url", help="download link from the storyblocks MCP get_download_url")
+    s = sub.add_parser("last-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("archived-bundle"); s.add_argument("--piece", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("remake"); s.add_argument("--piece", required=True); s.add_argument("--job")
     s = sub.add_parser("seo"); s.add_argument("--piece", required=True); s.add_argument("--draft", required=True)
@@ -494,7 +519,7 @@ def main() -> None:
     a = ap.parse_args()
     db, st = connect(), Storage()
     {"context": cmd_context, "set-kind": cmd_set_kind, "slate": cmd_slate,
-     "submit-bundle": cmd_submit_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts, "sb-search": cmd_sb_search, "sb-fetch": cmd_sb_fetch,
+     "submit-bundle": cmd_submit_bundle, "last-bundle": cmd_last_bundle, "slots": cmd_slots, "submit-tts": cmd_submit_tts, "sb-search": cmd_sb_search, "sb-fetch": cmd_sb_fetch,
      "archived-bundle": cmd_archived_bundle, "remake": cmd_remake, "seo": cmd_seo, "set-slides": cmd_set_slides, "piece": cmd_piece, "get": cmd_get,
      "feedback": cmd_feedback}[a.cmd](a, db, st)
 

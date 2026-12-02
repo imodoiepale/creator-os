@@ -120,7 +120,8 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/drive.json
       MAX_CLAUDE: ${MAX_CLAUDE:-1}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
-      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-high}
+      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-medium}
+      CLAUDE_REFIX_EFFORT: ${CLAUDE_REFIX_EFFORT:-low}
       # the GPU's asset library mirrored here (sync-assets.sh): plan and test-render with the real fonts/music/SFX
       DAN_ASSETS: /assets
       # Claude Code runs on your Claude account (Pro/Max), not API credits:

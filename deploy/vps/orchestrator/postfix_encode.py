@@ -1,0 +1,69 @@
+"""Encode-only QA fixes without Claude and without the GPU: loudness to -14 LUFS (two-pass loudnorm, true peak
+-1.5 dBTP) and the bitrate cap (14 Mb/s peak, H.264 high@4.2), re-measured afterwards. Used by the orchestrator when a
+render's ONLY QA failures are these encoder settings (the edit itself passed), so a finished piece is never re-planned
+or re-rendered for them. CLI: python3 postfix_encode.py <in.mp4> <out.mp4>   ->  prints the new measurements as JSON.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+
+ENCODE_ONLY = {"bitrate_peak_mbps", "loudness_lufs", "true_peak_dbtp", "bitrate_mbps"}
+TARGET_I, TARGET_TP, MAXRATE = -14.0, -1.5, "14M"
+
+
+def _run(cmd: list[str]) -> str:
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    if r.returncode != 0:
+        raise RuntimeError(f"{cmd[0]} failed: {r.stderr[-400:]}")
+    return r.stderr + r.stdout
+
+
+def measure(path: str) -> dict:
+    out = _run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af", "ebur128=peak=true", "-f", "null", "-"])
+    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", out); tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", out)
+    pk = 0.0   # peak video bitrate over 1 s windows
+    pk_raw = _run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,size", "-of", "csv=p=0", path])
+    win: dict[int, int] = {}
+    for line in pk_raw.splitlines():
+        p = line.split(",")
+        if len(p) >= 2 and p[0] not in ("", "N/A"):
+            win[int(float(p[0]))] = win.get(int(float(p[0])), 0) + int(p[1])
+    if win:
+        pk = max(win.values()) * 8 / 1e6
+    return {"loudness_lufs": float(i[-1]) if i else None, "true_peak_dbtp": float(tp[-1]) if tp else None,
+            "bitrate_peak_mbps": round(pk, 2)}
+
+
+def fix(src: str, dst: str) -> dict:
+    first = _run(["ffmpeg", "-hide_banner", "-i", src, "-af",
+                  f"loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA=11:print_format=json", "-f", "null", "-"])
+    st = json.loads(first[first.rindex("{"):first.rindex("}") + 1])
+    af = (f"loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA=11:measured_I={st['input_i']}:measured_TP={st['input_tp']}:"
+          f"measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}:offset={st['target_offset']}:linear=true")
+    _run(["ffmpeg", "-y", "-hide_banner", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-af", af, "-ar", "48000",
+          "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", MAXRATE, "-bufsize", "14M",
+          "-profile:v", "high", "-level:v", "4.2", "-pix_fmt", "yuv420p", "-g", "60",
+          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst])
+    return measure(dst)
+
+
+def passes(m: dict) -> bool:
+    return (m["loudness_lufs"] is not None and abs(m["loudness_lufs"] - TARGET_I) <= 1.0
+            and (m["true_peak_dbtp"] is None or m["true_peak_dbtp"] <= -1.0) and m["bitrate_peak_mbps"] <= 16.0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3:
+        print(json.dumps(fix(sys.argv[1], sys.argv[2])))
+    else:   # self-check on a generated clip: loud tone + noise video
+        import os, tempfile
+        d = tempfile.mkdtemp(); a = os.path.join(d, "a.mp4"); b = os.path.join(d, "b.mp4")
+        _run(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=30:duration=4", "-f", "lavfi",
+              "-i", "sine=frequency=440:duration=4:sample_rate=48000", "-af", "volume=-24dB", "-c:v", "libx264",
+              "-crf", "1", "-c:a", "aac", "-shortest", a])
+        m = fix(a, b)
+        assert passes(m), m
+        print("postfix ok", m)
