@@ -25,6 +25,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import sys
@@ -299,6 +300,22 @@ class Watcher:
         dur = None
         if f.get("videoMediaMetadata", {}).get("durationMillis"):
             dur = int(f["videoMediaMetadata"]["durationMillis"]) / 1000
+        if not resume:
+            # the same video arriving twice (app upload + a Drive copy of the same IMG_xxxx, 2026-12-03 rendered a whole
+            # slate twice): same brand, same name stem, last 3 days, same length when both are known -> recorded, skipped
+            stem = re.sub(r"\s+-\s+(camera|screen)$", "", Path(name).stem, flags=re.I).strip().lower()
+            dup = self.db.execute(
+                "SELECT id FROM sources WHERE brand=%s AND drive_file_id<>%s AND created_at > now() - interval '3 days' "
+                "AND lower(regexp_replace(regexp_replace(title, '\\.[A-Za-z0-9]+$', ''), '\\s+-\\s+(camera|screen)$', '', 'i'))=%s "
+                "AND (%s::float8 IS NULL OR duration_s IS NULL OR abs(duration_s - %s::float8) < 1) LIMIT 1",
+                (brand, fid, stem, dur, dur)).fetchone()
+            if dup:
+                self.db.execute(
+                    "INSERT INTO sources (drive_file_id, title, duration_s, status, brand, track, error) "
+                    "VALUES (%s,%s,%s,'done',%s,%s,%s) ON CONFLICT (drive_file_id) DO NOTHING",
+                    (fid, name, dur, brand, track or None, f"duplicate of {dup[0]}"))
+                log.info("skip %s (%s): same video as source %s", name, fid, dup[0])
+                return 0
         row = self.db.execute(
             "INSERT INTO sources (drive_file_id, title, duration_s, status, brand, track) VALUES (%s,%s,%s,'new',%s,%s) "
             "ON CONFLICT (drive_file_id) DO NOTHING RETURNING id", (fid, name, dur, brand, track or None)).fetchone()
