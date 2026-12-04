@@ -394,7 +394,7 @@ services:
     networks: [postiz]
 
   postiz-redis:
-    image: redis:7.2.17
+    image: redis:8.12.0
     <<: [*restart, *logging]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
