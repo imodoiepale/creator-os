@@ -326,7 +326,7 @@ services:
 
   # ---------------------------------------------------------------- Postiz, per gitroomhq/postiz-docker-compose
   postiz:
-    image: ghcr.io/gitroomhq/postiz-app:v2.26.0
+    image: ghcr.io/gitroomhq/postiz-app:v2.26.2
     <<: [*restart, *logging]
     security_opt: ["no-new-privileges:true"]
     environment:
