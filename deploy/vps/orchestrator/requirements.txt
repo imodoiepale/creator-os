@@ -2,5 +2,5 @@ psycopg[binary]==3.3.9
 boto3==1.44.13
 requests==2.34.2
 google-api-python-client==2.202.0
-google-auth==2.63.1
+google-auth==2.63.3
 numpy==2.2.6   # james-intake pair.py (CPU pairing)
