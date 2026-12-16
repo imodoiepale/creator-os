@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Piece } from '@/lib/types';
 
 type Set = { ok?: boolean; model?: string; titles?: string[]; captions?: string[]; hashtags?: string[]; ms?: number; limited?: boolean; error?: string };
-type Copy = { opus?: Set; free?: Set; picked?: { title?: { writer: string; i: number }; caption?: { writer: string; i: number } } };
+type Copy = { opus?: Set; free?: Set; picked?: { title?: { writer: string; i: number }; caption?: { writer: string; i: number } }; template?: boolean };
 const WRITERS = [['opus', 'Claude Opus 5.5'], ['free', 'Free model']] as const;
 
 /** Both writers' 3 titles + 3 captions, side by side. Tap one to use it (it becomes the post's text). */
@@ -33,11 +33,12 @@ export function CopyPicker({ piece, onUse }: { piece: Piece; onUse: (field: 'tit
     const n = WRITERS.filter(([w]) => copy[w]?.ok).length;
     return <button className="copy-open" onClick={() => setOpen(true)}>✍️ {n * 3} titles · {n * 3} captions from {n} writer{n === 1 ? '' : 's'} · choose</button>;
   }
+  const writers = copy.template ? [['free', 'Ready-made'] as const] : WRITERS; // lyric videos: fixed texts, no writer ran
   const on = (f: 'title' | 'caption', w: string, i: number) => copy.picked?.[f]?.writer === w && copy.picked?.[f]?.i === i;
   return (
     <div className="copy-pick">
       <div className="copy-cols">
-        {WRITERS.map(([w, label]) => {
+        {writers.map(([w, label]) => {
           const s = copy[w];
           return (
             <section key={w} className="copy-col">

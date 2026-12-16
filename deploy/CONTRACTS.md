@@ -194,7 +194,7 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
   to the allowlist on purpose (and then it is in SECURITY.md).
 - **GPU jobs are gated twice**: `validate_gpu_payload()` in the orchestrator before RunPod, `allowed_output()` in the
   handler. A job writes only `pieces/<its piece_id>/...` (transcribe: `sources/<source_id>/transcript.json`), reads
-  only `sources/ pieces/ storyblocks/ assets/`, carries its own `bundles/<job_id>.tar.gz`, no secret-like or loader
+  only `sources/ pieces/ storyblocks/ assets/`, carries its own `bundles/<job_id>.tar.gz` (tts: none; transcribe: only a song's), no secret-like or loader
   env names (`LD_*`, `*KEY*`, `*TOKEN*`...), timeout <= 7200 s. The bundle runs as uid 1001 with an allowlisted env.
 - **The app publishes only a piece's own files**: `video_key`/`thumb_key` under `pieces/<id>/`, slides
   `pieces/<id>/slide-<n>.png`. Slide JSON never carries URLs or keys from Claude: `image_query` / `storyblocks_id`
@@ -224,6 +224,32 @@ Goal: pay only for work that produces a piece. Nothing runs or is stored "just i
   camera-only (`pair` = {"camera_only": true}).
 - Planning: brand `james` routes to `james-shorts` (format 9x16, platforms `{instagram,tiktok}`); render bundles take
   camera, screen and the kit (`kit/james-kit-<v>.tar.gz` in R2) as inputs. James' pieces speak as James, never as Dan.
+
+## Songs: lyric videos with no model in the loop
+
+One song in, one 9x16 lyric video per template out, then the normal swipe -> approve -> Postiz path. No Claude job is ever
+made for a song: no plan, no refix, no copy, no squeeze variants. Code: `orchestrator/songs.py` (the lane) and the
+`kinetic-lyric-video` skill (`engine/lvs/shorts.py`, `templates/*.toml`), which the worker gets inside each bundle, so a new
+template or a fix needs an engine sync, not a new GPU image.
+
+- **Intake:** Studio -> Song. `POST /api/uploads` with `kind:'song'` + the fields of `app/lib/songs.ts` `songFrom()` (rights
+  box required); the finished upload inserts `sources` with `kind='song'`, `track` NULL, status `uploaded` and
+  `song = {title, artist, lyrics, templates[], image_id | image_key, length 'full'|'hook', lang, rights}`.
+- **Listening:** the transcribe job carries its own bundle (`run.sh` -> `python3 -m lvs.wordtime`), because the worker's built-in
+  transcriber filters for speech and loses sung choruses. Same output key, nothing else allowed (`validate_gpu_payload`).
+- **Lyrics:** pasted lyrics are aligned to the heard words (under `SONG_MIN_HEARD`, 45 %, the song fails with a reason); an empty
+  box means the heard words are used and the card says "check the words". Pasted lines
+  that are not sung in this recording are left out and the card says how many. Latin letters only (accents included: a template
+  without a letter switches to a bundled face that has it).
+- **Picture:** the chosen one (Storyblocks id or an upload under `assets/ugc/`) in every template, else each template searches
+  Storyblocks with its own `queries` (one download per template, `STORYBLOCKS_DAILY_CAP` applies), else a drawn sky.
+- **Pieces:** recipe `lyric-video`; `meta.lyric = {template, spec_key, image_key, heard}`; the whole plan is `pieces/<id>/spec-<job>.json`;
+  `meta.copy` is prefilled (3 titles, 3 captions) so no writer runs.
+- **Something is down** (storage, Storyblocks cap): the song stays `planning` and is tried again for about a day.
+- **Fix notes are commands:** `+0.2` / `-0.2` (words later / earlier), `old words => new words`, `title: ...`, `artist: ...`,
+  `hook`, `full`, or a template name; several at once with `;`. Anything else puts the piece back with an alert that lists these.
+- **Failed checks** (size, 30 fps, level 4.2, loudness -14, peak, text inside the safe zone, contrast >= 3, length) park the piece.
+- Test: `python3 deploy/vps/tests/test_songs.py` (real Postgres, mock GPU).
 
 ## Live events and the usage meter (Factory -> Live command center)
 - **Events:** `schema.sql` triggers NOTIFY channel `creator_events` on every `status` change of `sources`, `pieces`, `jobs`

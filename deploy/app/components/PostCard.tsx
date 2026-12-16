@@ -14,6 +14,7 @@ import { BRANDS } from '@/lib/brands';
 import { ThumbSheet } from './ThumbSheet';
 import { RegenSheet, textOf, type PieceText, type TextField } from './Regenerate';
 import { IconSparkle } from './Icons';
+import { SONG_TEMPLATES } from '@/lib/songs';
 import { CopyPicker } from './CopyPicker';
 import { DetailSheet } from './DetailSheet';
 
@@ -39,6 +40,8 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
     setTimeout(() => void review.quickApprove(piece, hooks), 650);
   };
   const label = piece.format === '9x16' ? 'Short' : piece.format === '16x9' ? 'Long-form' : 'Carousel';
+
+  const lyric = piece.meta?.lyric as { template?: string; heard?: number | null; skipped?: number } | undefined;
 
   return (
     <article className="post">
@@ -100,6 +103,7 @@ export function PostCard({ piece: base, hooks }: { piece: Piece; hooks: Hooks })
         <p className="post-status">
           Ready for review{piece.duration_s ? ` · ${fmtDur(piece.duration_s)}` : ''}{count ? ` · ${count} slides` : ''}
           {piece.slot != null && <span className="slot-chip" title={piece.meta?.device ? `${piece.meta.device} · ${piece.meta.trigger || ''}` : undefined}>Slot {piece.slot}{piece.meta?.guide ? ` · ${String(piece.meta.guide).replace(/-/g, ' ')}` : ''}</span>}
+          {lyric && <span className="slot-chip" title={lyric.heard == null ? 'No lyrics were pasted: the words are what the computer heard' : lyric.skipped ? 'Pasted lines that are not sung in this recording were left out' : undefined}>{SONG_TEMPLATES.find((t) => t.id === lyric.template)?.label || 'Lyrics'}{lyric.heard == null ? ' · check the words' : lyric.skipped ? ` · ${lyric.skipped} line${lyric.skipped > 1 ? 's' : ''} not heard` : ''}</span>}
         </p>
         {piece.format === '16x9' && piece.title && <p className="post-title">{piece.title}</p>}
         {piece.format === '16x9' && <button className="post-thumb-btn" onClick={() => setThumbs(true)}>Thumbnail variations</button>}

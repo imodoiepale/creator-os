@@ -68,6 +68,12 @@ jobs:
           done
       - name: py_compile deploy/
         run: git ls-files 'deploy/*.py' | xargs python -m py_compile
+      - name: lyric videos (song lane, word alignment) and the GPU job gate
+        run: |
+          pip install numpy
+          python deploy/vps/orchestrator/songs.py
+          PYTHONPATH=.claude/skills/kinetic-lyric-video/engine python -m lvs.wordtime
+          python deploy/vps/tests/test_agent_env.py
       - name: wa-bridge selftest (command parser + injection guard)
         run: cd deploy/vps/wa-bridge && python bridge.py selftest
 

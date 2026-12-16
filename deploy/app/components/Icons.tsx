@@ -94,6 +94,9 @@ export const IconQueue = ({ filled, size, ...p }: P) => (
 export const IconCamera = ({ size, ...p }: P) => (
   <svg {...base(size)} {...p}><rect x="2.5" y="6" width="13.5" height="12" rx="3" /><path d="m16 10 5.5-3v10L16 14" /></svg>
 );
+export const IconMusic = ({ size, ...p }: P) => (
+  <svg {...base(size)} {...p}><path d="M9 17.5V5.5l10.5-2v12" /><circle cx="6.3" cy="17.5" r="2.7" /><circle cx="16.8" cy="15.5" r="2.7" /></svg>
+);
 export const IconUpload = ({ size, ...p }: P) => (
   <svg {...base(size)} {...p}><path d="M12 15.5V4M7 8.5 12 3.5l5 5M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15" /></svg>
 );

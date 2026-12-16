@@ -1,3 +1,4 @@
+import { gate } from '@/lib/gate';
 import { addRef, MAX_ASSET, quote, Refused, setConsent, startTraining } from '@/lib/characters';
 import { readJsonLimited } from '@/lib/security';
 
@@ -8,11 +9,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // GET ?steps=N -> the quote. POST multipart {action: ref, file, caption?} | {action: consent, file, by, at, rights}
 // POST JSON {action: train, steps, rank, base, approved_by, quote_usd} -> {lora_id}: starts a paid GPU pod on the next tick.
 export async function GET(req: Request) {
+  const shut = await gate(req);
+  if (shut) return shut;
   const steps = Math.max(100, Math.min(20000, Number(new URL(req.url).searchParams.get('steps')) || 3000));
   return Response.json({ quote: quote(steps) });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const shut = await gate(req);
+  if (shut) return shut;
   const { id } = await params;
   if (!UUID.test(id)) return Response.json({ error: 'bad id' }, { status: 400 });
   try {

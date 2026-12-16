@@ -191,6 +191,10 @@ ALTER TABLE sources ADD CONSTRAINT sources_track_check CHECK (track IS NULL OR t
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair_id uuid REFERENCES sources(id) ON DELETE SET NULL;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS pair jsonb;
 
+-- Songs -> lyric videos (vps/orchestrator/songs.py, CONTRACTS "Songs"): kind 'song', track NULL, and
+-- song = {title, artist, lyrics, templates[], image_id | image_key, length 'full'|'hook', lang, rights:true}.
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS song jsonb;
+
 -- Lessons loop (library/lessons/README.md): "hermes lesson: <rule>" (WhatsApp), the app's Rules tab, or a fix
 -- note repeated 3+ times -> a proposal; approve/reject; the orchestrator writes + commits approved ones. Re-runnable.
 CREATE TABLE IF NOT EXISTS lesson_proposals (

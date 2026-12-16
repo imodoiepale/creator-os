@@ -55,6 +55,7 @@ import tempfile
 import threading
 
 import characters
+import songs
 import squeeze
 import claude_runner
 from agent_env import validate_gpu_payload
@@ -453,6 +454,8 @@ class Orchestrator:
         self.last_eta = 0.0
         self.last_disk = 0.0   # source id -> when its R2 files were last seen
         self.p5 = characters.Lane(self)   # lora_train + ugc_gen (characters.py)
+        self.songs = songs.Lane(self)     # lyric videos, no Claude (songs.py)
+        self.song_alerts: set[str] = set()
         self.squeeze = squeeze.Squeeze(self)   # variants, then R2 cleanup (library/REPURPOSE_STRATEGY.md)
         self.recover()
         try:   # Storyblocks for the planner without its keys (localhost only; storyblocks_broker.py)
@@ -516,11 +519,23 @@ class Orchestrator:
     def intake_uploaded(self) -> None:
         """The only writer of transcribe jobs (CONTRACTS "Brands and intake"). Idempotent: the source
         moves uploaded -> transcribing in the same transaction, and never gets a second job."""
-        rows = self.db.execute("SELECT id, r2_key FROM sources WHERE status='uploaded' AND r2_key IS NOT NULL "
+        rows = self.db.execute("SELECT id, r2_key, kind, to_jsonb(sources)->'song' AS song FROM sources WHERE status='uploaded' AND r2_key IS NOT NULL "
                                "AND (track IS NULL OR (track='camera' AND (pair ? 'ok' OR pair ? 'camera_only'))) "   # James: paired first
                                "ORDER BY created_at").fetchall()
         for r in rows:
-            sid = str(r["id"])
+            sid, jid = str(r["id"]), str(uuid.uuid4())
+            if r["kind"] == "song":   # listens with its own script (bundle): the built-in one filters for speech
+                try:
+                    self.store.put_bytes(songs.bundle(songs.LISTEN), f"bundles/{jid}.tar.gz")
+                except Exception as e:  # noqa: BLE001 - stays 'uploaded' and is tried again; the other brands' videos go on
+                    log.warning("song %s cannot be sent yet: %s", sid, e)
+                    if sid not in self.song_alerts:
+                        self.song_alerts.add(sid)
+                        alert(f"Creator OS: a song is waiting, its lyric kit could not be sent: {e}. Run sync_engine.sh if the kit is missing."[:500])
+                    continue
+                payload = songs.transcribe_job(jid, sid, r["r2_key"], r["song"] or {})
+            else:
+                payload = transcribe_job(jid, sid, r["r2_key"])
             with self.db.transaction():
                 moved = self.db.execute(
                     "UPDATE sources SET status='transcribing', error=NULL, updated_at=now(), stage_times = stage_times "
@@ -529,9 +544,8 @@ class Orchestrator:
                 if not moved or self.db.execute("SELECT 1 FROM jobs WHERE source_id=%s AND kind='transcribe'",
                                                 (sid,)).fetchone():
                     continue
-                jid = str(uuid.uuid4())
                 self.db.execute("INSERT INTO jobs (id, kind, source_id, payload) VALUES (%s,'transcribe',%s,%s)",
-                                (jid, sid, Jsonb(transcribe_job(jid, sid, r["r2_key"]))))
+                                (jid, sid, Jsonb(payload)))
             log.info("source %s uploaded -> transcribe job %s", sid, jid)
 
     # ------------------------------------------------------------ 0a. James pairing
@@ -631,6 +645,7 @@ class Orchestrator:
         to `planned`), so the app never re-renders the old slides in between."""
         rows = self.db.execute(
             "SELECT p.id, p.source_id, p.fix_note, p.format FROM pieces p WHERE p.status='fix_requested' "
+            "AND p.recipe IS DISTINCT FROM 'lyric-video' "   # songs.py does those itself
             "AND p.updated_at < now() - make_interval(secs => %s) "
             "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.piece_id=p.id AND j.kind='refix' "
             "                AND (j.status IN ('queued','running') OR j.created_at >= p.updated_at)) "
@@ -822,7 +837,10 @@ class Orchestrator:
                                 (Jsonb(res), j["id"]))
                 self.db.execute("UPDATE sources SET status='planning', updated_at=now(), stage_times = stage_times "
                                 "|| jsonb_build_object('planning', now()) WHERE id=%s", (j["source_id"],))
-                raw = self.db.execute("SELECT r2_key, brand FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
+                raw = self.db.execute("SELECT r2_key, brand, kind FROM sources WHERE id=%s", (j["source_id"],)).fetchone()
+                if raw and raw["kind"] == "song":   # songs.py lays the lyrics on it; nothing to plan
+                    log.info("song %s heard -> lyric videos", j["source_id"])
+                    return
                 geo = probe_source(self.store, raw["r2_key"]) if raw and raw["r2_key"] else {}
                 self.db.execute("INSERT INTO jobs (kind, source_id, payload) VALUES ('plan',%s,%s)",
                                 (j["source_id"], Jsonb({"transcribe_job_id": str(j["id"]), "source_probe": geo,
@@ -864,13 +882,17 @@ class Orchestrator:
     def qa_failed(self, j: dict, qa: dict) -> None:
         p = self.db.execute("UPDATE pieces SET status='qa_failed', qa=%s, attempts=attempts+1, updated_at=now(), "
                             "stage_times = stage_times || jsonb_build_object('qa', now(), 'qa_failed', now()) "
-                            "WHERE id=%s RETURNING attempts, title", (Jsonb(qa), j["piece_id"])).fetchone()
+                            "WHERE id=%s RETURNING attempts, title, recipe", (Jsonb(qa), j["piece_id"])).fetchone()
         import postfix_encode
         fails = set(qa.get("fail") or [])
         if fails and fails <= postfix_encode.ENCODE_ONLY:
             log.info("piece %s failed only encoder checks %s -> postfix on the VPS (no re-edit)", j["piece_id"], sorted(fails))
             return
-        if p["attempts"] <= QA_RETRIES:
+        if p["recipe"] == songs.RECIPE:   # fixed rules: the same spec renders the same video, and there is no edit for Claude to repair
+            self.db.execute("UPDATE pieces SET attempts=%s WHERE id=%s", (QA_RETRIES + 1, j["piece_id"]))
+            alert(f"Creator OS: the lyric video \"{p['title']}\" failed its checks and is parked: "
+                  f"{', '.join(map(str, qa.get('failures') or qa.get('fail') or []))[:300]}")
+        elif p["attempts"] <= QA_RETRIES:
             self.db.execute("INSERT INTO jobs (kind, source_id, piece_id, payload) VALUES ('refix',%s,%s,%s)",
                             (j["source_id"], j["piece_id"], Jsonb({"reason": "qa", "qa": qa})))
             log.info("piece %s QA retry %d/%d -> refix job", j["piece_id"], p["attempts"], QA_RETRIES)
@@ -1350,7 +1372,7 @@ class Orchestrator:
             norm = "lower(regexp_replace(btrim({}), '\\s+', ' ', 'g'))"
             for r in self.db.execute(
                     f"SELECT p.brand, {norm.format('f.note')} n, count(*) c FROM feedback f JOIN pieces p ON p.id=f.piece_id "
-                    "WHERE f.kind='fix' AND coalesce(btrim(f.note), '') <> '' GROUP BY 1, 2 HAVING count(*) >= %s",
+                    "WHERE f.kind='fix' AND p.recipe IS DISTINCT FROM 'lyric-video' AND coalesce(btrim(f.note), '') <> '' GROUP BY 1, 2 HAVING count(*) >= %s",
                     (LESSON_AUTO_MIN,)).fetchall():
                 row = self.db.execute(
                     "INSERT INTO lesson_proposals (brand, text, source) SELECT %s, %s, 'auto' WHERE NOT EXISTS "
@@ -1587,6 +1609,7 @@ class Orchestrator:
         self.daily_sources()
         self.sweep_fix_requests()
         self.p5.tick()
+        self.songs.tick()
         self.warm_workers()
         self.dispatch_gpu()
         self.poll_gpu()

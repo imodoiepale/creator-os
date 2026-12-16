@@ -10,7 +10,9 @@ import { BRANDS, type Brand } from '@/lib/brands';
 import { BrandAvatar } from './BrandAvatar';
 import { pending } from './AppHeader';
 import { useReview } from './review';
-import { IconCamera, IconCarousel, IconChevron, IconSparkle, IconUpload } from './Icons';
+import { IconCamera, IconCarousel, IconChevron, IconMusic, IconSparkle, IconUpload } from './Icons';
+import { AnimatePresence } from 'motion/react';
+import { SongSheet } from './SongSheet';
 
 type Pair = { ok?: boolean; lag_s?: number; reason?: string; flags?: string[]; camera_only?: boolean };
 type Upload = { id: string; title: string; brand: string; status: string; error: string | null; created_at: string; pieces: number; ready: number; track?: string | null; pair?: Pair | null };
@@ -47,6 +49,7 @@ export function StudioHome() {
   const [topic, setTopic] = useState('');
   const [brief, setBrief] = useState('');
   const [busy, setBusy] = useState<'ai' | 'blank' | null>(null);
+  const [song, setSong] = useState(false);
 
   useEffect(() => {
     api.get<typeof data & object>(withBrand('/api/studio', current)).then(setData).catch((e) => notify(e.message, true));
@@ -91,7 +94,10 @@ export function StudioHome() {
         </label>
         <a href="#new-carousel" className="qc" onClick={(e) => { e.preventDefault(); document.getElementById('new-carousel')?.scrollIntoView({ behavior: 'smooth' }); }}><span className="qc-ic"><IconCarousel size={26} /></span><b>Carousel</b><span>Slides</span></a>
         <button className="qc" onClick={() => nav.push({ kind: 'characters' })}><span className="qc-ic"><IconSparkle size={26} /></span><b>Characters</b><span>UGC &amp; LoRA</span></button>
+        <button className="qc" onClick={() => setSong(true)}><span className="qc-ic"><IconMusic size={26} /></span><b>Song</b><span>Lyric videos</span></button>
       </div>
+
+      <AnimatePresence>{song && <SongSheet key="song" onClose={() => setSong(false)} />}</AnimatePresence>
 
       {uploads && uploads.length > 0 && (
         <>

@@ -1,0 +1,19 @@
+# One sung line per line, in the order they are sung. Write every repeat of the hook out in full.
+# [Section] headers name the parts; "Hook"/"Chorus" sections get the slam treatment.
+# "display | sung" when the spelling on screen differs from how it sounds (numbers, slang, abbreviations).
+# Ad-libs fully in (brackets) become echo lines.
+
+[Verse 1]
+Kama night and day
+Nasi kama binadamu
+Moyo mashine
+
+[Hook]
+Hujui hasira silaha
+(silaha silaha)
+Hasira silaha
+
+[Verse 2 - JoJo]
+Swing na hii beat
+Nikupee hii story
+24 karat gold | twenty four karat gold

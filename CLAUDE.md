@@ -19,6 +19,7 @@ From a folder of raw clips (Insta360 .insv / 360 travel vlog, or any "make a mas
 
 Shorts / Reels / TikToks chopped from any long Dan video ("chop this", "20-30 pieces", "Shorts like Shanghai", a fix on one Short): use the `dan-shorts-chop` skill (`.claude/skills/dan-shorts-chop/SKILL.md`); worked example `edits/shanghai-wisdom/work/shorts/` (S1).
 A guided meditation (long-form or its Shorts, "like Phangan", "Come to Awareness"): use the `dan-guided-meditation` skill (`.claude/skills/dan-guided-meditation/SKILL.md`); worked example `edits/awareness/`.
+Lyric videos ("lyric video for this song", Studio -> Song, the five templates, word timing on music): use the `kinetic-lyric-video` skill (`.claude/skills/kinetic-lyric-video/SKILL.md`); the five 9:16 templates need no planning, and `deploy/CONTRACTS.md` "Songs" has the Creator OS lane.
 The faceless book documentary series (Dan's book script + voice-over, a new episode): use the `dan-book-doc` skill (`.claude/skills/dan-book-doc/SKILL.md`); worked example `edits/book-doc/` (ep 1).
 Researching the niche (top creators, what's working, their hooks, transitions and soundtracks, "study the competition"): use the `dan-niche-research` skill (`.claude/skills/dan-niche-research/SKILL.md`); it builds on the creator-teardown plugin and writes `research/<date>/`.
 When Dan names a brand or app (Uber, DiDi, Alipay...) or any graphic / text placement for TikTok, Reels or Shorts ("safe zone", "keep the top and right empty", "logos"): use the `dan-brand-callouts` skill (`.claude/skills/dan-brand-callouts/SKILL.md`).

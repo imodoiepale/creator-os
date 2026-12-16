@@ -229,9 +229,9 @@ export function StudioEditor({ id }: { id: string }) {
   );
 }
 
-type Img = { id: number; title: string; thumb: string; preview: string };
+export type Img = { id: number; title: string; thumb: string; preview: string };
 
-function ImagePicker({ initial, onClose, onPick, onClear }: { initial: string; onClose: () => void; onPick: (i: Img, q: string) => void; onClear: () => void }) {
+export function ImagePicker({ initial, onClose, onPick, onClear, note, none }: { note?: string; none?: string; initial: string; onClose: () => void; onPick: (i: Img, q: string) => void; onClear: () => void }) {
   const [q, setQ] = useState(initial);
   const [res, setRes] = useState<Img[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -250,7 +250,7 @@ function ImagePicker({ initial, onClose, onPick, onClear }: { initial: string; o
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="monk temple sunrise" />
         <button className="btn-primary sm">Search</button>
       </form>
-      <p className="muted tiny">Previews are watermarked. The clean image is licensed only when the carousel is rendered for posting.</p>
+      <p className="muted tiny">{note || 'Previews are watermarked. The clean image is licensed only when the carousel is rendered for posting.'}</p>
       {err && <p className="warn">{err}</p>}
       {!res ? <p className="muted">Searching…</p> : (
         <div className="img-grid">
@@ -261,7 +261,7 @@ function ImagePicker({ initial, onClose, onPick, onClear }: { initial: string; o
           ))}
         </div>
       )}
-      <button className="link-danger" onClick={onClear}>No image (plain black)</button>
+      <button className="link-danger" onClick={onClear}>{none || 'No image (plain black)'}</button>
     </Sheet>
   );
 }

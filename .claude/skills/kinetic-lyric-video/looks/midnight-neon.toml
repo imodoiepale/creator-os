@@ -1,0 +1,44 @@
+about = "Night drive: glowing condensed caps over dark footage, cyan + magenta, sparks. Drill, trap, dark R&B, club records."
+
+[palette]
+paper = "#0B0D1A"
+ink = "#EAF6FF"
+accent = "#FF3DA5"
+shadow = "#2A0F3D"
+shadow2 = "#05060C"
+glow = "#39D5FF"
+leak = "#7A3DFF"
+
+[type]
+font = "BebasNeue.ttf"
+variation = ""
+size = 118
+case = "upper"
+tracking = 0.04
+material = "glow"
+glow = 0.9
+grit = 0.0
+ornament = "rule"
+shadow_alpha = 0.6
+
+[motion]
+modes = { verse = "pop", verse_b = "slam", hook = "slam", soft = "type", adlib = "echo" }
+letter_wave = 0.4
+
+[camera]
+intensity = 0.8
+kick = 0.9
+shake = 0.8
+
+[reactive]
+particles = "sparks"
+particle_colors = ["#39D5FF", "#FF3DA5", "#FFFFFF"]
+chroma = 0.6
+bloom = 0.5
+vignette = 0.5
+grain = 0.06
+
+[title]
+font = "BebasNeue.ttf"
+color = "ink"
+credit_color = "glow"

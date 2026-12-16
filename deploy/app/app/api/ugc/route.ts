@@ -1,5 +1,6 @@
 import { brandParam, DEFAULT_BRAND } from '@/lib/brands';
 import { createUgc, MAX_ASSET, putUgcConsent, putUgcImage, Refused, type Subject, type UgcRequest } from '@/lib/characters';
+import { gate } from '@/lib/gate';
 import { readJsonLimited } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -7,6 +8,8 @@ export const dynamic = 'force-dynamic';
 // POST multipart {file} -> {image_key} (the one image); {action: consent, file} -> {file_key} (its signed release). POST JSON UgcRequest -> {source_id, pieces}.
 // The database refuses a one-image request whose subject has no consent record (schema.sql jobs_consent_gate).
 export async function POST(req: Request) {
+  const no = await gate(req);
+  if (no) return no;
   try {
     if ((req.headers.get('content-type') || '').startsWith('multipart/form-data')) {
       if (Number(req.headers.get('content-length') || 0) > MAX_ASSET + 64 * 1024) return Response.json({ error: 'file over 15 MB' }, { status: 413 });
