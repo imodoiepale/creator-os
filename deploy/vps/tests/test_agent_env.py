@@ -71,10 +71,15 @@ tjob = {"job_id": jid, "kind": "transcribe", "source_id": sid, "bundle_key": Non
         "outputs": [{"path": "out/transcript.json", "r2_key": f"sources/{sid}/transcript.json"}],
         "env": {"WHISPER_MODEL": "large-v3", "WORD_TIMESTAMPS": "1"}, "timeout_s": 3600}
 check("a transcribe job passes", validate_gpu_payload(trow, tjob) is None, str(validate_gpu_payload(trow, tjob)))
-check("refused: transcribe carrying a bundle", validate_gpu_payload(trow, {**tjob, "bundle_key": f"bundles/{jid}.tar.gz"}) is not None)
+song = {**tjob, "bundle_key": f"bundles/{jid}.tar.gz", "entry": "run.sh"}
+check("a song's transcribe job may carry its own bundle", validate_gpu_payload(trow, song) is None, str(validate_gpu_payload(trow, song)))
+check("refused: transcribe with someone else's bundle", validate_gpu_payload(trow, {**tjob, "bundle_key": f"bundles/{other}.tar.gz"}) is not None)
+check("refused: a song bundle writing outside its transcript", validate_gpu_payload(
+    trow, {**song, "outputs": [{"path": "out/x", "r2_key": f"sources/{sid}/original.mp4"}]}) is not None)
 ttrow = {"id": jid, "kind": "tts", "piece_id": pid, "source_id": sid}
 tts = {"job_id": jid, "kind": "tts", "piece_id": pid, "source_id": sid, "inputs": [], "entry": None, "bundle_key": None,
        "tts": {"text": "hi"}, "outputs": [{"path": "out/voice.wav", "r2_key": f"pieces/{pid}/voice.wav"}], "env": {}, "timeout_s": 600}
+check("refused: tts carrying a bundle", validate_gpu_payload(ttrow, {**tts, "bundle_key": f"bundles/{jid}.tar.gz"}) is not None)
 check("a tts job passes", validate_gpu_payload(ttrow, tts) is None, str(validate_gpu_payload(ttrow, tts)))
 print(f"\n{'FAIL' if fails else 'PASS'}: {len(fails)} failed")
 sys.exit(1 if fails else 0)

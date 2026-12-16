@@ -1,0 +1,36 @@
+about = "Warm dusk: soft serif-ish display, honey + plum, dust in the light, gentle camera. R&B, soul, love songs, ballads, afro-acoustic."
+
+[palette]
+paper = "#F4E1C1"
+ink = "#3B1F2B"
+accent = "#C8742B"
+shadow = "#E9B872"
+shadow2 = "#3B1F2B"
+glow = "#FFD08A"
+leak = "#FFC27A"
+
+[type]
+font = "ElMessiri.ttf"
+variation = "Bold"
+size = 96
+material = "solid"
+ornament = "dots"
+shadow_alpha = 0.3
+
+[motion]
+modes = { verse = "cascade", verse_b = "pop", hook = "pop", soft = "type", adlib = "echo" }
+letter_wave = 0.9
+tilt = [0.4, 1.4]
+
+[camera]
+intensity = 0.45
+kick = 0.25
+shake = 0.2
+transition_beats = 4
+
+[reactive]
+particles = "dust"
+particle_colors = ["#FFE7B8", "#FFD08A"]
+bloom = 0.45
+vignette = 0.4
+flash = 0.4

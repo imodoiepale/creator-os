@@ -142,8 +142,12 @@ def cleanup_keys(source: dict, pieces: list[dict], job_ids: list[str], listing: 
 # ------------------------------------------------------------------ DB side
 class Squeeze:
     def __init__(self, orch) -> None:
-        self.o, self.db, self.store = orch, orch.db, orch.store
+        self.o, self.store = orch, orch.store
         self.last = 0.0
+
+    @property
+    def db(self):                                       # main() reconnects after an error: never keep the old connection
+        return self.o.db
 
     def tick(self) -> None:
         if time.time() - self.last < 600:
@@ -178,7 +182,7 @@ class Squeeze:
                 t.write_bytes(raw)
                 words = fe.load_words(t)
                 t.unlink()
-            vs = plan_variants([dict(p) for p in pcs], words, fe, s["brand"] or "dan")
+            vs = [] if s["kind"] == "song" else plan_variants([dict(p) for p in pcs], words, fe, s["brand"] or "dan")   # lyric videos: no Claude variants
             report.append({"source_id": str(s["id"]), "title": s["title"], "variants": vs})
             if dry:
                 continue

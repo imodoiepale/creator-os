@@ -8,9 +8,11 @@ import ts from 'typescript';
 
 mkdirSync('.local/check-scope', { recursive: true });
 writeFileSync('.local/check-scope/brands.json', readFileSync('../brands.json'));
-for (const f of ['auth', 'scope', 'brands']) {
+// no database here: lib/team.ts then falls back to the owners in brands.json
+writeFileSync('.local/check-scope/db.mjs', "export const q = async () => { throw new Error('no database in this check'); };\n");
+for (const f of ['auth', 'scope', 'brands', 'team']) {
   const js = ts.transpileModule(readFileSync(`lib/${f}.ts`, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, resolveJsonModule: true } })
-    .outputText.replace(/from '\.\/(auth|brands)'/g, "from './$1.mjs'").replace("from '../brands.json'", "from './brands.json' with { type: 'json' }");
+    .outputText.replace(/from '\.\/(auth|brands|team|db)'/g, "from './$1.mjs'").replace("from '../brands.json'", "from './brands.json' with { type: 'json' }");
   writeFileSync(`.local/check-scope/${f}.mjs`, js);
 }
 const env = (o) => { for (const k of ['APP_USERS', 'APP_PASSWORD_HASH', 'APP_ADMINS']) delete process.env[k]; Object.assign(process.env, o); };

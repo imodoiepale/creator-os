@@ -1,0 +1,35 @@
+about = "Fly-poster on a wall: heavy rounded caps, black/red on off-white, halftone grit, punchy camera. Hip-hop, amapiano, gqom, dancehall bangers."
+
+[palette]
+paper = "#EDE6D8"
+ink = "#111111"
+accent = "#E2261C"
+shadow = "#E2261C"
+shadow2 = "#111111"
+leak = "#FFE14D"
+
+[type]
+font = "LilitaOne.ttf"
+variation = ""
+size = 104
+case = "upper"
+tracking = 0.02
+material = "print"
+grit = 0.7
+ornament = "rule"
+
+[motion]
+modes = { verse = "pop", verse_b = "slam", hook = "slam", soft = "cascade", adlib = "echo" }
+tilt = [1.5, 3.5]
+
+[camera]
+intensity = 0.85
+kick = 1.0
+shake = 0.9
+
+[reactive]
+particles = "flecks"
+particle_colors = ["#111111", "#E2261C", "#FFE14D"]
+flash = 1.4
+chroma = 0.3
+grain = 0.07

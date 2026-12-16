@@ -1,0 +1,76 @@
+about = "Rain on a night street, glowing capitals that slam on the beat, colour split on the kick. Drill, trap, dark R&B, club."
+order = 2
+label = "Midnight Neon"
+queries = ["city night neon", "night street rain", "city night"]
+
+[palette]
+paper = "#0B0D1A"
+ink = "#F2FAFF"
+accent = "#FF4FB0"
+shadow = "#05060C"
+shadow2 = "#05060C"
+glow = "#39D5FF"
+leak = "#7A3DFF"
+
+[type]
+font = "BebasNeue.ttf"
+variation = ""
+case = "upper"
+tracking = 0.03
+material = "glow"
+glow = 0.85
+grit = 0.0
+ornament = "rule"
+shadow_alpha = 0.7
+fit = true
+
+[motion]
+modes = { verse = "pop", verse_b = "slam", hook = "slam", hook_long = "slam", soft = "type", adlib = "echo" }
+letter_wave = 0.4
+tilt = [0.0, 1.6]
+jitter = [0, 14]
+
+[camera]
+intensity = 0.9
+kick = 0.9
+shake = 0.8
+push = 0.05
+
+[reactive]
+particles = "sparks"
+particle_colors = ["#39D5FF", "#FF3DA5", "#FFFFFF"]
+weather = "rain"
+weather_amount = 0.55
+weather_color = "#BFE6FF"
+chroma = 0.6
+bloom = 0.5
+vignette = 0.5
+grain = 0.06
+
+[backdrop]
+grade = { saturation = 1.2, tint = "#4A5CFF", amount = 0.30, luma = 85, contrast = 1.1 }
+
+[title]
+case = "upper"
+font = "BebasNeue.ttf"
+color = "ink"
+credit_color = "glow"
+shadow = 0.6
+credit_shadow = 0.8
+line_gap = 0.0
+
+[formats.shorts.stage]       # inside the TikTok / Reels / Shorts safe zone: nothing above y 288, right of x 888, below y 1500
+box = [0.07, 0.30, 0.83, 0.76]
+center = [0.45, 0.53]
+scrim = 0.40
+[formats.shorts.type]
+size = 196
+max_width = 0.68
+row_height = 1.02
+[formats.shorts.title]
+width = 0.70
+max_height = 560
+credit_size = 44
+[formats.shorts.tag_style]
+font = "BebasNeue.ttf"
+kicker_color = "glow"

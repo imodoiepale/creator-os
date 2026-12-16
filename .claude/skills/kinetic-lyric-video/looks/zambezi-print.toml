@@ -1,0 +1,18 @@
+about = "MIZIZI house look: ink on sun-faded paper, kanga ornament, rust accents. Afro-soul, Swahili coast, storytelling rap."
+
+[palette]
+paper = "#F2DDB5"
+ink = "#1D253C"
+accent = "#BA501A"
+shadow = "#BA501A"
+shadow2 = "#1D253C"
+leak = "#FF9A3C"
+
+[type]
+font = "Marhey.ttf"
+material = "print"
+ornament = "kanga"
+
+[reactive]
+particles = "flecks"
+particle_colors = ["#1D253C", "#BA501A", "#24497A", "#C99A3E"]

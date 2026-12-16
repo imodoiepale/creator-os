@@ -89,10 +89,11 @@ def validate_gpu_payload(row: dict, payload: dict) -> str | None:
         if payload.get(f) not in (None, "", want):
             return f"payload {f} does not match the jobs row"
     bk = payload.get("bundle_key")
-    if kind in ("transcribe", "tts"):
-        if bk:
-            return f"{kind} jobs carry no bundle"
-    elif bk != f"bundles/{jid}.tar.gz":
+    if kind == "tts" and bk:
+        return "tts jobs carry no bundle"
+    # a song's transcribe job brings its own listening script (songs.py); only ever its own bundle, and the output below
+    # stays locked to that source's transcript
+    if (kind in ("render", "qa") or bk) and bk != f"bundles/{jid}.tar.gz":
         return f"bundle_key must be bundles/{jid}.tar.gz"
     if kind == "render" and not UUID.match(pid):
         return "render job without a piece"

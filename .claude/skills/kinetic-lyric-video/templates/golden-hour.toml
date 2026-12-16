@@ -1,0 +1,71 @@
+about = "Warm dusk, soft type that cascades in letter by letter, dust in the light. Ballads, soul, R&B, gospel, love songs."
+order = 1
+label = "Golden Hour"
+queries = ["sunset sea", "golden field", "sunset sky"]
+
+[palette]
+paper = "#2A1620"
+ink = "#FFF4E0"
+accent = "#FFC24D"
+shadow = "#1E0D12"
+shadow2 = "#1E0D12"
+glow = "#FFD08A"
+leak = "#FFC27A"
+
+[type]
+font = "ElMessiri.ttf"
+variation = "Bold"
+material = "solid"
+ornament = "dots"
+shadow_alpha = 0.75
+shadow_offset = 4
+fit = true
+
+[motion]
+modes = { verse = "cascade", verse_b = "pop", hook = "pop", hook_long = "cascade", soft = "cascade", adlib = "echo" }
+letter_wave = 0.9
+tilt = [0.2, 1.0]
+jitter = [0, 10]
+
+[camera]
+intensity = 0.7
+push = 0.06
+kick = 0.25
+shake = 0.2
+transition_beats = 4
+
+[reactive]
+particles = "dust"
+particle_colors = ["#FFE7B8", "#FFD08A"]
+particle_density = 2.2
+weather = "rays"
+weather_amount = 0.5
+weather_color = "#FFD9A0"
+bloom = 0.45
+vignette = 0.4
+flash = 0.4
+
+[backdrop]
+grade = { saturation = 1.1, tint = "#FFB070", amount = 0.28, luma = 120, contrast = 1.05 }
+
+[title]
+font = "Parisienne-Regular.ttf"
+color = "ink"
+credit_color = "accent"
+shadow = 0.6
+shadow_color = "#1E0D12"
+credit_shadow = 0.8
+
+[formats.shorts.stage]       # inside the TikTok / Reels / Shorts safe zone: nothing above y 288, right of x 888, below y 1500
+box = [0.07, 0.30, 0.83, 0.76]
+center = [0.45, 0.53]
+scrim = 0.45
+[formats.shorts.type]
+size = 132
+max_width = 0.70
+[formats.shorts.title]
+width = 0.66
+max_height = 520
+credit_size = 36
+[formats.shorts.tag_style]
+font = "ElMessiri.ttf"

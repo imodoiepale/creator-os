@@ -1,0 +1,30 @@
+# Artist review notes -> timing fixes. Applied after every `lvs align`, so they survive re-alignment.
+# Match a line by its exact text (all repeats) or add occurrence = 2 for one repeat, or use index = N.
+
+# [[nudge]]                    # move a whole line: + later, - earlier (seconds)
+# line = "Swing na hii beat"
+# shift = 0.25
+
+# [[nudge]]                    # move one word's start
+# line = "(twende Medellin)"
+# word = "Medellin)"
+# shift = 0.12
+
+# [[set]]                      # pin a line exactly (word starts optional)
+# line = "Nikupee hii story"
+# start = 52.71
+# end = 54.05
+# words = [52.71, 53.27, 53.53]
+
+# [[hold]]                     # keep a held note on screen
+# line = "Kote Afrika nawatesa yeah"
+# until = 50.95
+
+# [[replace]]                  # change the text without re-timing
+# from = "wao ni majangili"
+# to = "psst! ni majangili"
+
+# [[repeat]]                   # a hook/outro that reuses the same vocal take: copy an earlier section's timing + offset
+# section = "Outro hook"       # the [section] name in lyrics.txt to fix
+# like = "Hook"                # the section it repeats
+# offset = 87.27               # seconds between them (find it from one line that aligned well in both)

@@ -8,6 +8,7 @@ import { createReadStream } from 'node:fs';
 import { q } from './db';
 import { localPath, storageMode } from './storage';
 import { looksLikeVideo } from './security';
+import { looksLikeAudio, SONG_EXT, SONG_MAX_BYTES, type Song } from './songs';
 import { BRANDS, type Brand } from './brands';
 
 // Record / upload from the phone straight into the autopilot.
@@ -28,7 +29,7 @@ const TTL_MS = 24 * 3600_000;
 const EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.insv']);
 
 export type Track = 'camera' | 'screen';
-type Up = { key: string; ext: string; size: number; maxParts: number; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null; track: Track | null };
+type Up = { key: string; ext: string; size: number; maxParts: number; uploadId?: string; etags: Map<number, string>; created: number; title: string; brand: Brand; duration_s: number | null; track: Track | null; song: Song | null };
 const g = globalThis as unknown as { __danUploads?: Map<string, Up> };
 const ups = () => (g.__danUploads ||= new Map());
 
@@ -43,8 +44,9 @@ async function s3() {
   return { client, mod, bucket: process.env.R2_BUCKET || 'dan-content' };
 }
 
-export function extOf(filename: string, type: string): string {
+export function extOf(filename: string, type: string, song = false): string {
   const e = path.extname(filename || '').toLowerCase();
+  if (song) return SONG_EXT.includes(e) ? e : '.mp3'; // only a name: ffmpeg reads the content
   if (EXT.has(e)) return e;
   if (/quicktime/.test(type)) return '.mov';
   if (/webm/.test(type)) return '.webm';
@@ -52,6 +54,11 @@ export function extOf(filename: string, type: string): string {
 }
 
 export class UploadRefused extends Error {}
+
+/** The file must be what it was sent as: audio for a song, a video container for everything else. */
+const wrongFile = (up: Up, head: Uint8Array): string | null =>
+  up.song ? (looksLikeAudio(head) ? null : 'not an audio file (mp3, wav, m4a, flac or ogg)')
+    : looksLikeVideo(head) ? null : 'not a video file (mp4, mov, m4v, insv, mkv or webm)';
 
 /** brand of an upload still in progress (no sources row yet), for the brand-scope guard */
 export const uploadBrand = (id: string): Brand | null => ups().get(id)?.brand ?? null;
@@ -65,22 +72,23 @@ function openUpload(id: string): Up {
   return up;
 }
 
-export async function startUpload(b: { filename: string; type: string; size: number; title: string; brand: Brand; duration_s?: number | null; track?: Track | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
+export async function startUpload(b: { filename: string; type: string; size: number; title: string; brand: Brand; duration_s?: number | null; track?: Track | null; song?: Song | null }): Promise<{ id: string; chunk: number; direct: boolean }> {
   if (!Number.isFinite(b.size) || b.size < 1000 || b.size > MAX_BYTES) throw new UploadRefused('bad file size');
+  if (b.song && b.size > SONG_MAX_BYTES) throw new UploadRefused('song over 300 MB');
   for (const [id, u] of ups()) if (Date.now() - u.created > TTL_MS) await abortUpload(id);
   if (ups().size >= MAX_OPEN) throw new UploadRefused('too many uploads in progress: finish or cancel one first');
-  const ext = extOf(b.filename, b.type);
+  const ext = extOf(b.filename, b.type, !!b.song);
   const title = (b.title || b.filename || 'Recorded on the phone').slice(0, 200);
   const row = { id: randomUUID() };
   const key = `sources/${row.id}/original${ext}`;
   const duration = b.duration_s && Number.isFinite(b.duration_s) ? b.duration_s : null;
-  const up: Up = { key, ext, size: b.size, maxParts: Math.ceil(b.size / CHUNK) + 1, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration, track: b.track && BRANDS[b.brand]?.tracks?.includes(b.track) ? b.track : null };
+  const up: Up = { key, ext, size: b.size, maxParts: Math.ceil(b.size / CHUNK) + 1, etags: new Map(), created: Date.now(), title, brand: b.brand, duration_s: duration, track: b.track && BRANDS[b.brand]?.tracks?.includes(b.track) ? b.track : null, song: b.song || null };
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
     const r = await client.send(new mod.CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: b.type || 'video/mp4' }));
     up.uploadId = r.UploadId;
   } else {
-    await mkdir(localPath(`uploads/${row.id}/x`).replace(/\/x$/, ''), { recursive: true });
+    await mkdir(localPath(`uploads/${row.id}`), { recursive: true });
   }
   ups().set(row.id, up);
   return { id: row.id, chunk: CHUNK, direct: storageMode() === 'r2' };
@@ -91,7 +99,8 @@ export class UploadGone extends Error {}
 export async function putPart(id: string, n: number, body: Buffer): Promise<void> {
   const up = openUpload(id);
   if (n < 1 || n > up.maxParts) throw new UploadRefused('bad part number');
-  if (n === 1 && !looksLikeVideo(body.subarray(0, 16))) throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
+  const wrong = n === 1 ? wrongFile(up, body.subarray(0, 16)) : null;
+  if (wrong) throw new UploadRefused(wrong);
   if (storageMode() === 'r2') {
     const { client, mod, bucket } = await s3();
     const r = await client.send(new mod.UploadPartCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId, PartNumber: n, Body: body }));
@@ -140,13 +149,14 @@ export async function completeUpload(id: string, parts: number, etags: Record<st
       MultipartUpload: { Parts: Array.from({ length: parts }, (_, i) => ({ PartNumber: i + 1, ETag: up.etags.get(i + 1)! })) },
     }));
     const head = await client.send(new mod.GetObjectCommand({ Bucket: bucket, Key: up.key, Range: 'bytes=0-15' }));
-    if (!looksLikeVideo(await head.Body!.transformToByteArray())) {
+    const wrong = wrongFile(up, await head.Body!.transformToByteArray());
+    if (wrong) {
       await client.send(new mod.DeleteObjectCommand({ Bucket: bucket, Key: up.key })).catch(() => {});
       ups().delete(id);
-      throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
+      throw new UploadRefused(wrong);
     }
   } else {
-    const dir = localPath(`uploads/${id}/x`).replace(/\/x$/, '');
+    const dir = localPath(`uploads/${id}`);
     const files = (await readdir(dir)).sort();
     let total = 0;
     for (const f of files) total += (await stat(path.join(dir, f))).size;
@@ -158,9 +168,10 @@ export async function completeUpload(id: string, parts: number, etags: Record<st
     const head = Buffer.alloc(16);
     await fh.read(head, 0, 16, 0);
     await fh.close();
-    if (!looksLikeVideo(head)) {
+    const wrong = wrongFile(up, head);
+    if (wrong) {
       await abortUpload(id);
-      throw new UploadRefused('not a video file (mp4, mov, m4v, insv, mkv or webm)');
+      throw new UploadRefused(wrong);
     }
     const out = localPath(up.key);
     await mkdir(path.dirname(out), { recursive: true });
@@ -171,6 +182,13 @@ export async function completeUpload(id: string, parts: number, etags: Record<st
     await rm(dir, { recursive: true, force: true });
   }
   ups().delete(id);
+  if (up.song) {
+    await q(
+      `INSERT INTO sources (id, drive_file_id, title, duration_s, status, r2_key, brand, kind, song) VALUES ($1,$2,$3,$4,'uploaded',$5,$6,'song',$7)`,
+      [id, `app-upload-${randomUUID()}`, up.title, up.duration_s, up.key, up.brand, JSON.stringify(up.song)],
+    );
+    return { key: up.key };
+  }
   await q(
     up.track
       ? `INSERT INTO sources (id, drive_file_id, title, duration_s, status, r2_key, brand, track) VALUES ($1,$2,$3,$4,'uploaded',$5,$6,$7)`
@@ -187,7 +205,7 @@ export async function abortUpload(id: string): Promise<void> {
     const { client, mod, bucket } = await s3();
     await client.send(new mod.AbortMultipartUploadCommand({ Bucket: bucket, Key: up.key, UploadId: up.uploadId })).catch(() => {});
   }
-  if (storageMode() === 'local') await rm(localPath(`uploads/${id}/x`).replace(/\/x$/, ''), { recursive: true, force: true }).catch(() => {});
+  if (storageMode() === 'local') await rm(localPath(`uploads/${id}`), { recursive: true, force: true }).catch(() => {});
 }
 
 /** Recent phone uploads with where they are in the pipeline. */

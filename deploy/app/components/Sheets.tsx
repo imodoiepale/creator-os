@@ -1,7 +1,7 @@
 'use client';
 import { isBrand } from '@/lib/brands';
 import { useMyBrands } from './me';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { m, useDragControls } from 'motion/react';
 import { api } from './api';
@@ -12,8 +12,10 @@ import { BRANDS, type Brand } from '@/lib/brands';
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const controls = useDragControls();
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // one Escape closes one sheet: the top one (a picker opened from a form must not take the form with it)
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && [...document.querySelectorAll('.sheet')].pop() === box.current) onClose(); };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -24,6 +26,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     <>
       <m.div className="sheet-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} />
       <m.div
+        ref={box}
         className="sheet"
         role="dialog"
         aria-label={title}

@@ -1,0 +1,74 @@
+about = "Fly poster: heavy rounded capitals over a black-and-white photo, yellow and red, grit, hard camera. Hip-hop, amapiano, dancehall."
+order = 3
+label = "Street Poster"
+queries = ["graffiti wall", "city street people", "concrete wall"]
+
+[palette]
+paper = "#1A1A1A"
+ink = "#FFF6E3"
+accent = "#FFD21F"
+shadow = "#D3201A"
+shadow2 = "#D3201A"
+leak = "#FF5A3C"
+
+[type]
+font = "LilitaOne.ttf"
+variation = ""
+case = "upper"
+tracking = 0.01
+material = "print"
+grit = 0.45
+ornament = "rule"
+shadow_alpha = 1.0
+shadow_offset = 8
+fit = true
+
+[motion]
+modes = { verse = "slam", verse_b = "pop", hook = "slam", hook_long = "slam", soft = "pop", adlib = "echo" }
+slam_scale = 1.12
+tilt = [1.5, 3.5]
+jitter = [6, 14]
+
+[camera]
+intensity = 1.0
+kick = 1.0
+shake = 0.9
+push = 0.05
+
+[reactive]
+particles = "flecks"
+particle_colors = ["#FFF6E3", "#D3201A", "#FFD21F"]
+particle_density = 1.4
+flash = 1.4
+chroma = 0.3
+grain = 0.10
+
+[backdrop]
+grade = { saturation = 0.0, tint = "#FF4A36", amount = 0.22, luma = 100, contrast = 1.3 }
+
+[title]
+case = "upper"
+font = "LilitaOne.ttf"
+color = "accent"
+credit_color = "ink"
+shadow = 0.7
+credit_shadow = 0.9
+line_gap = 0.02
+
+[formats.shorts.stage]       # inside the TikTok / Reels / Shorts safe zone: nothing above y 288, right of x 888, below y 1500
+box = [0.07, 0.30, 0.83, 0.76]
+center = [0.45, 0.53]
+scrim = 0.35
+[formats.shorts.type]
+size = 142
+max_width = 0.67
+row_height = 1.12
+[formats.shorts.title]
+width = 0.68
+max_height = 560
+credit_size = 38
+[formats.shorts.tag_style]
+font = "LilitaOne.ttf"
+size = 46
+kicker_color = "ink"
+color = "accent"

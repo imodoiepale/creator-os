@@ -9,6 +9,8 @@
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "hash-password": "node scripts/hash-password.mjs",
+    "check:songs": "node scripts/check-songs.mjs",
+    "check:gate": "node scripts/check-gate.mjs",
     "local:db": "node scripts/dev-db.mjs",
     "local:seed": "node scripts/seed-local.mjs",
     "local:postiz": "node scripts/mock-postiz.mjs",

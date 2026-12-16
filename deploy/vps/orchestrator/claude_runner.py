@@ -198,7 +198,7 @@ def fast_slate(job: dict, work_dir: Path) -> str:
             src = db.execute("SELECT brand, pair FROM sources WHERE id=%s", (job["source_id"],)).fetchone() or {}
             brand = src.get("brand") or p.get("brand") or "dan"
             rows = db.execute("SELECT status, meta, reject_reason, fix_note, brand FROM pieces "
-                              "WHERE format='9x16' AND brand=%s", (brand,)).fetchall()
+                              "WHERE format='9x16' AND brand=%s AND recipe IS DISTINCT FROM 'lyric-video'", (brand,)).fetchall()
         seed = fe.weights_path(brand)
         # /engine is re-synced; learned weights live in /work, one file per brand (weights.json / weights-<brand>.json)
         fe.WEIGHTS = Path(WORK, "fastedit-weights.json")
